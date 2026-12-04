@@ -912,10 +912,12 @@ def _read_params(uri: str):
 
 
 async def test_list_resources_returns_catalog() -> None:
-    from data_aggregator_mcp import resources
+    from data_aggregator_mcp import resources, skills
 
+    # The catalog, then one SKILL.md per shipped skill (the MCP skills extension).
     res = (await server._list_resources(None, None)).resources
-    assert [str(r.uri) for r in res] == [resources.CATALOG_URI]
+    expected = [resources.CATALOG_URI] + [s.uri for s in skills.load_skills()]
+    assert [str(r.uri) for r in res] == expected
 
 
 async def test_list_resource_templates_returns_record_template() -> None:

@@ -56,6 +56,7 @@ from data_aggregator_mcp import health as health_mod
 from data_aggregator_mcp import license_compat as license_mod
 from data_aggregator_mcp import resources as resources_mod
 from data_aggregator_mcp import ro_crate as ro_crate_mod
+from data_aggregator_mcp import skills as skills_mod
 from data_aggregator_mcp import trust as trust_mod
 from data_aggregator_mcp.errors import FetchNotSupportedError, ValidationError
 
@@ -165,10 +166,17 @@ async def _get_prompt(
     )
 
 
+# Usage guidance ships as Agent Skills (MCP skills extension; Claude Code lists them as
+# data-aggregator:<name>). Loaded at import so a malformed skill fails at startup.
+_SKILLS = skills_mod.SkillSet(skills_mod.load_skills())
+
+
 async def _list_resources(
     ctx: ServerRequestContext, params: types.PaginatedRequestParams | None
 ) -> types.ListResourcesResult:
-    return types.ListResourcesResult(resources=resources_mod.static_resources())
+    return types.ListResourcesResult(
+        resources=resources_mod.static_resources() + _SKILLS.resources()
+    )
 
 
 async def _list_resource_templates(
@@ -181,6 +189,8 @@ async def _read_resource(
     ctx: ServerRequestContext, params: types.ReadResourceRequestParams
 ) -> types.ReadResourceResult:
     uri = params.uri
+    if _SKILLS.owns(str(uri)):
+        return _SKILLS.read(str(uri))
     if resources_mod.is_catalog(uri):
         payload = json.dumps({"sources": _SOURCES})
     else:
@@ -414,6 +424,7 @@ server: Server = Server(
     on_list_resource_templates=_list_resource_templates,
     on_read_resource=_read_resource,
 )
+_SKILLS.register(server)
 
 
 async def _serve() -> None:
