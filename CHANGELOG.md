@@ -6,6 +6,15 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- **A `find-datasets` Agent Skill, served over MCP.** Clients that support the
+  skills extension (`io.modelcontextprotocol/skills`, protocol 2026-07-28; Claude
+  Code 2.1.331+) list it as `data-aggregator:find-datasets`: short queries and the
+  expansion parameters, paging while `errors.next_page` is present, the
+  paper-to-deposit route through `resolve` links, and how to read an empty
+  result. Older clients see no change.
+
 ## [0.76.0] - 2026-11-13
 
 ### Fixed

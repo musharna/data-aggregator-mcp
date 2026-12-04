@@ -222,6 +222,16 @@ Claude Code):
 - **`data_behind_paper`** — find the datasets / accessions behind a paper.
 - **`search_resolve_fetch`** — walk the end-to-end search → resolve → fetch flow.
 
+### Skills
+
+Clients that support the MCP skills extension (`io.modelcontextprotocol/skills`,
+protocol 2026-07-28; Claude Code 2.1.331+) list one skill as
+`data-aggregator:find-datasets`. It covers query length and the expansion
+parameters, paging, the paper-to-deposit route through `resolve` links, and how
+to read an empty result. The skill files are served as `skill://` resources next
+to `dataresource://catalog`; older clients see only the tools, prompts and
+resources above.
+
 ## Transports
 
 **stdio (default)** — the server runs as a child of the client, so `fetch()`
