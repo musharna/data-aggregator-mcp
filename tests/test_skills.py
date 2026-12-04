@@ -179,3 +179,52 @@ def test_accepted_frontmatter_reads_the_same_under_yaml(tmp_path, value):
     _write_skill(tmp_path, "ok-skill", f"---\nname: ok-skill\ndescription: {value}\n---\n")
     (loaded,) = skills.load_skills(tmp_path)
     assert loaded.frontmatter == yaml.safe_load(f"name: ok-skill\ndescription: {value}\n")
+
+
+# Values a YAML 1.1 parser (PyYAML's SafeLoader) reads as something other than
+# the literal text, plus ordinary sentences. Review on #372: a deny-list of
+# number and boolean forms missed dates, hex, octal and sexagesimal values.
+_AWKWARD = [
+    "2026-12-04",
+    "2026-12-04 10:00:00",
+    "0x1A",
+    "0755",
+    "0b101",
+    "1:20",
+    "1_000",
+    "-1",
+    "+.5",
+    "1e3",
+    ".inf",
+    ".NaN",
+    "~",
+    "null",
+    "Null",
+    "true",
+    "Yes",
+    "off",
+    "=",
+    "<<",
+    "y",
+    "n",
+    "Use when asked.",
+    "Use when asked: then go.",
+    "Covers a # b.",
+    "Ends with colon:",
+    "it's fine",
+    "A, B and C",
+    "x" * 300,
+]
+
+
+@pytest.mark.parametrize("value", _AWKWARD)
+def test_loader_rejects_or_reads_the_same_as_yaml(tmp_path, value):
+    """The invariant behind reading frontmatter without PyYAML: every value is
+    either refused at load, or read as exactly what a YAML client reads."""
+    _write_skill(tmp_path, "ok-skill", f"---\nname: ok-skill\ndescription: {value}\n---\n")
+    try:
+        (loaded,) = skills.load_skills(tmp_path)
+    except skills.SkillError as exc:
+        assert "simple, unique" in str(exc)
+        return
+    assert loaded.frontmatter == yaml.safe_load(f"name: ok-skill\ndescription: {value}\n")

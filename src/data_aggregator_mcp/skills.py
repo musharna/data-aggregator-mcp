@@ -91,20 +91,23 @@ class Skill:
 # same plain string. Anything else fails loudly at import; the round-trip test
 # re-parses each shipped SKILL.md with a real YAML parser and compares.
 _FRONTMATTER_LINE = re.compile(r"([a-z][a-z0-9_-]*):[ ]+(\S.*)")
-_YAML_SPECIAL = re.compile(
-    r"(?i:true|false|yes|no|on|off|null|~)|[-+]?(\d[\d_]*)?(\.\d*)?([eE][-+]?\d+)?|\.(?i:inf|nan)"
-)
+# An allow-list, not a list of YAML's special forms (review on #372: a deny-list
+# of numbers and booleans missed dates, hex, octal and sexagesimal values). Every
+# PyYAML implicit resolver other than bool and null needs a value that starts
+# with a digit, a sign, '.', '~', '=' or '<'; so a value that starts with a
+# letter and is not a bool or null word is read as the same string.
+_STARTS_WITH_LETTER = re.compile(r"[A-Za-z]")
+_YAML_WORDS = frozenset({"true", "false", "yes", "no", "on", "off", "y", "n", "null"})
 
 
 def _plain_scalar(value: str) -> bool:
     """True if YAML reads ``value`` as exactly this string."""
     return (
-        bool(value)
-        and value[0] not in "'\"[]{}&*!|>%@`#,?:-"
+        bool(_STARTS_WITH_LETTER.match(value))
+        and value.lower() not in _YAML_WORDS
         and ": " not in value
         and " #" not in value
         and not value.endswith(":")
-        and not _YAML_SPECIAL.fullmatch(value)
     )
 
 
