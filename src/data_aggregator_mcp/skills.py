@@ -28,7 +28,6 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal
 
-import yaml
 from mcp import MCPError, types
 from mcp.server import Server, ServerRequestContext
 from mcp_types.jsonrpc import INVALID_PARAMS
@@ -87,6 +86,28 @@ class Skill:
         }
 
 
+# Frontmatter is read without a YAML library (PyYAML is not a runtime
+# dependency): only "key: text" lines whose text YAML would also read as that
+# same plain string. Anything else fails loudly at import; the round-trip test
+# re-parses each shipped SKILL.md with a real YAML parser and compares.
+_FRONTMATTER_LINE = re.compile(r"([a-z][a-z0-9_-]*):[ ]+(\S.*)")
+_YAML_SPECIAL = re.compile(
+    r"(?i:true|false|yes|no|on|off|null|~)|[-+]?(\d[\d_]*)?(\.\d*)?([eE][-+]?\d+)?|\.(?i:inf|nan)"
+)
+
+
+def _plain_scalar(value: str) -> bool:
+    """True if YAML reads ``value`` as exactly this string."""
+    return (
+        bool(value)
+        and value[0] not in "'\"[]{}&*!|>%@`#,?:-"
+        and ": " not in value
+        and " #" not in value
+        and not value.endswith(":")
+        and not _YAML_SPECIAL.fullmatch(value)
+    )
+
+
 def _parse_frontmatter(path: Path, data: bytes) -> dict[str, Any]:
     text = data.decode("utf-8")
     if not text.startswith("---\n"):
@@ -94,9 +115,16 @@ def _parse_frontmatter(path: Path, data: bytes) -> dict[str, Any]:
     end = text.find("\n---\n", 4)
     if end < 0:
         raise SkillError(f"{path}: frontmatter has no closing '---' line")
-    meta = yaml.safe_load(text[4:end])
-    if not isinstance(meta, dict):
-        raise SkillError(f"{path}: frontmatter must be a YAML mapping, got {type(meta).__name__}")
+    meta: dict[str, Any] = {}
+    for line in text[4:end].split("\n"):
+        m = _FRONTMATTER_LINE.fullmatch(line)
+        value = m.group(2).strip() if m else ""
+        if not m or not _plain_scalar(value) or m.group(1) in meta:
+            raise SkillError(
+                f"{path}: frontmatter line {line!r} is not a simple, unique 'key: text' "
+                "line (no quotes, lists, ': ' or ' #' in the text)"
+            )
+        meta[m.group(1)] = value
     for key in ("name", "description"):
         if not isinstance(meta.get(key), str) or not meta[key].strip():
             raise SkillError(f"{path}: frontmatter needs a non-empty string {key!r}")

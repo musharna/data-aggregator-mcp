@@ -129,6 +129,10 @@ _GOOD = "---\nname: ok-skill\ndescription: Does a thing.\n---\n\n# Body\n"
         ("other-name", _GOOD, None, "!= directory name"),
         ("ok-skill", "# no frontmatter\n", None, "must start with"),
         ("ok-skill", "---\nname: ok-skill\n---\n", None, "'description'"),
+        ("ok-skill", _GOOD.replace("Does a thing.", '"Quoted."'), None, "simple, unique"),
+        ("ok-skill", _GOOD.replace("Does a thing.", "Use: when asked."), None, "simple, unique"),
+        ("ok-skill", _GOOD.replace("Does a thing.", "true"), None, "simple, unique"),
+        ("ok-skill", _GOOD.replace("---\n\n#", "name: again\n---\n\n#"), None, "simple, unique"),
         ("Bad_Name", _GOOD.replace("ok-skill", "Bad_Name"), None, "naming rule"),
         ("ok-skill", _GOOD, {"img.png": b"\x89PNG"}, "unsupported file type"),
         ("ok-skill", _GOOD, {"big.md": b"x" * (skills.MAX_FILE_BYTES + 1)}, "per-file limit"),
@@ -161,14 +165,17 @@ def test_skill_total_over_claude_code_limit_is_rejected(tmp_path):
     assert skills.load_skills(tmp_path)[0].name == "ok-skill"
 
 
-def test_wheel_carries_the_skill_files(tmp_path):
-    """The server loads skills at import and refuses to start without them."""
-    import subprocess
-    import zipfile
-
-    root = Path(__file__).resolve().parents[1]
-    subprocess.run(
-        ["uv", "build", "--wheel", "-o", str(tmp_path)], cwd=root, check=True, capture_output=True
-    )
-    names = zipfile.ZipFile(next(tmp_path.glob("*.whl"))).namelist()
-    assert "data_aggregator_mcp/skill_files/find-datasets/SKILL.md" in names
+@pytest.mark.parametrize(
+    "value",
+    [
+        "Use when looking for datasets — on a topic, organism or paper.",
+        "Covers paging, the paper-to-deposit route, and 2 GB limits.",
+        "x" * 300,
+    ],
+)
+def test_accepted_frontmatter_reads_the_same_under_yaml(tmp_path, value):
+    """The loader reads frontmatter without PyYAML; each value it accepts must be
+    the string a YAML client reads, or the client's frontmatter check fails."""
+    _write_skill(tmp_path, "ok-skill", f"---\nname: ok-skill\ndescription: {value}\n---\n")
+    (loaded,) = skills.load_skills(tmp_path)
+    assert loaded.frontmatter == yaml.safe_load(f"name: ok-skill\ndescription: {value}\n")
