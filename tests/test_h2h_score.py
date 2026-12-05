@@ -761,3 +761,58 @@ def test_the_spend_gate_stops_the_sweep_before_a_run_and_lets_it_through_under_c
     run._GATE["stopped"] = None
     monkeypatch.delenv("BENCH_SPEND_GATE")  # unset: subscription sweeps unchanged
     assert run._hold(tmp_path) is True
+
+
+SKILL_DIR = H2H.parents[1] / "src" / "data_aggregator_mcp" / "skill_files" / "find-datasets"
+
+
+def test_skill_runs_load_project_settings_and_get_the_skill_tool() -> None:
+    plain = run.command("dam", "p", Path("mcp.json"), True)
+    skills = run.command("dam", "p", Path("mcp.json"), True, skills=True)
+    assert plain[plain.index("--setting-sources") + 1] == ""
+    assert skills[skills.index("--setting-sources") + 1] == "project"
+    assert plain[plain.index("--tools") + 1] == "Read,Write"
+    assert skills[skills.index("--tools") + 1] == "Read,Write,Skill"
+    # Both conditions of the A/B load project settings; earlier rounds load none.
+    assert run.project_mode(_cfg(skill=SKILL_DIR, project_settings=False))
+    assert run.project_mode(_cfg(skill=None, project_settings=True))
+    assert not run.project_mode(_cfg())
+
+
+def test_a_run_set_holds_one_skills_condition(tmp_path: Path) -> None:
+    def args(**kw: object) -> argparse.Namespace:
+        return _cfg(out=tmp_path, arms="bare", model=run.MODEL, server_spec=None, **kw)
+
+    run.preflight([], args(skill=None, project_settings=True))
+    run.preflight([], args(skill=None, project_settings=True))  # same condition: fine
+    with pytest.raises(SystemExit, match="use another --out"):
+        run.preflight([], args(skill=SKILL_DIR, project_settings=False))
+    with pytest.raises(SystemExit, match="use another --out"):
+        run.preflight([], args(skill=None, project_settings=False))
+
+
+@pytest.mark.parametrize("skill", [SKILL_DIR, None])
+def test_only_the_skill_condition_puts_the_skill_in_the_run_dir(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, skill: Path | None
+) -> None:
+    seen: dict[str, object] = {}
+
+    def fake_claude(cmd, cwd, **kw):  # stands in for `claude -p`; looks at what it got
+        found = Path(cwd) / ".claude" / "skills" / "find-datasets" / "SKILL.md"
+        seen["skill"] = found.read_bytes() if found.exists() else None
+        seen["sources"] = cmd[cmd.index("--setting-sources") + 1]
+        return argparse.Namespace(returncode=0, stderr="")
+
+    monkeypatch.setattr(run.subprocess, "run", fake_claude)
+    cfg = _cfg(model=run.MODEL, budget_usd="1", claude_code="x", server_spec=None,
+               skill=skill, project_settings=skill is None)  # fmt: skip
+    task = {"id": "V1", "kind": "list", "prompt": "p"}
+    run_dir = run._attempt(task, "dam", 1, tmp_path, cfg)
+    meta = json.loads((run_dir / "meta.json").read_text())
+    assert seen["sources"] == "project" and meta["setting_sources"] == "project"
+    if skill is None:
+        assert seen["skill"] is None and meta["skill"] is None
+    else:
+        assert seen["skill"] == (SKILL_DIR / "SKILL.md").read_bytes()
+        assert meta["skill"] == "find-datasets"
+    assert meta["tools"] == ["Read", "Write", "Skill"]

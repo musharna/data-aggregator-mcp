@@ -124,8 +124,18 @@ ARM_TOOLS_BEFORE_READ = {
 }
 
 
-def arm_tools(arm: str, writes_list: bool) -> list[str]:
-    return [t for t in ARM_TOOLS[arm] if writes_list or t != "Write"]
+def arm_tools(arm: str, writes_list: bool, skills: bool = False) -> list[str]:
+    """``skills``: the run loads project settings (``--skill`` or ``--project-settings``),
+    so it gets the Skill tool too, whether or not a skill is present."""
+    tools = [t for t in ARM_TOOLS[arm] if writes_list or t != "Write"]
+    return [*tools, "Skill"] if skills else tools
+
+
+def project_mode(cfg: argparse.Namespace) -> bool:
+    """With/without-skill runs load project settings; every earlier round loaded none.
+    MCP-served skills do not load in ``claude -p``; a skill in the run's own
+    ``.claude/skills`` does, but only with ``--setting-sources project``."""
+    return bool(getattr(cfg, "skill", None) or getattr(cfg, "project_settings", False))
 
 
 def mcp_config(arm: str, cfg: argparse.Namespace, state: Path | None = None) -> dict:
@@ -167,6 +177,7 @@ def command(
     *,
     model: str = MODEL,
     budget: str = BUDGET_USD,
+    skills: bool = False,
 ) -> list[str]:
     cmd = [
         "claude",
@@ -179,8 +190,10 @@ def command(
         "--verbose",
         "--no-session-persistence",
         # No user, project or local settings: no hooks, plugins or permission rules.
+        # A skills run loads project settings only: the run's empty /tmp cwd, whose
+        # .claude/skills holds the skill under test (or nothing, in its control).
         "--setting-sources",
-        "",
+        "project" if skills else "",
         "--system-prompt",
         SYSTEM_PROMPT,
         "--strict-mcp-config",
@@ -193,7 +206,7 @@ def command(
     ]
     # Server arms get no built-in tool that searches or downloads: the server is their
     # only way to the archives.
-    cmd += ["--tools", ",".join(arm_tools(arm, writes_list))]
+    cmd += ["--tools", ",".join(arm_tools(arm, writes_list, skills))]
     return cmd
 
 
@@ -410,6 +423,8 @@ def _attempt(task: dict, arm: str, rep: int, root: Path, cfg: argparse.Namespace
     try:
         out = cwd / "out"
         out.mkdir()
+        if getattr(cfg, "skill", None):
+            shutil.copytree(cfg.skill, cwd / ".claude" / "skills" / cfg.skill.name)
         config = run_dir / "mcp.json"
         config.write_text(json.dumps(mcp_config(arm, cfg, state)))
         tail = LIST_TAIL if task.get("kind") == "list" else PROMPT_TAIL
@@ -425,6 +440,7 @@ def _attempt(task: dict, arm: str, rep: int, root: Path, cfg: argparse.Namespace
                         task.get("kind") == "list",
                         model=cfg.model,
                         budget=cfg.budget_usd,
+                        skills=project_mode(cfg),
                     ),
                     cwd=cwd,
                     stdout=fh,
@@ -450,7 +466,9 @@ def _attempt(task: dict, arm: str, rep: int, root: Path, cfg: argparse.Namespace
         "model_requested": cfg.model,
         "claude_code": cfg.claude_code,
         "server": server_spec(arm, cfg),
-        "tools": arm_tools(arm, task.get("kind") == "list"),
+        "tools": arm_tools(arm, task.get("kind") == "list", project_mode(cfg)),
+        "skill": cfg.skill.name if getattr(cfg, "skill", None) else None,
+        "setting_sources": "project" if project_mode(cfg) else "",
     }
     events = _events(log)
     meta["rate_limit"] = rate_limit(events)
@@ -899,6 +917,19 @@ def preflight(tasks: list[dict], args: argparse.Namespace) -> None:
         if before != model:
             raise SystemExit(f"{args.out} holds {before} runs, not {model}: use another --out")
     versions: dict[str, dict] = {"_model": {"requested": model}}
+    # One skills condition per run set, as one model: a with-skill set is never topped
+    # up with control runs, or the reverse.
+    skill = args.skill.name if getattr(args, "skill", None) else None
+    condition = {"skill": skill, "project_settings": project_mode(args)}
+    if old.exists():
+        before_c = json.loads(old.read_text()).get(
+            "_skills", {"skill": None, "project_settings": False}
+        )
+        if before_c != condition:
+            raise SystemExit(
+                f"{args.out} holds runs with {before_c}, not {condition}: use another --out"
+            )
+    versions["_skills"] = condition
     arms = args.arms.split(",")
     pins = {
         "dam": ("data-aggregator-mcp", args.dam_version),
@@ -950,12 +981,23 @@ def main() -> None:
         "--stop-at", type=float, default=STOP_AT,
         help=f"seven-day utilization that stops the sweep (default {STOP_AT})",
     )  # fmt: skip
+    ap.add_argument(
+        "--skill", type=Path,
+        help="a skill directory (with SKILL.md) copied into each run's .claude/skills; "
+        "loads project settings",
+    )  # fmt: skip
+    ap.add_argument(
+        "--project-settings", action="store_true",
+        help="load project settings with no skill: the control for --skill",
+    )  # fmt: skip
     ap.add_argument("--score-only", action="store_true")
     ap.add_argument("--adjudication", type=Path, help="list tasks: pooled additions/rejects")
     ap.add_argument(
         "--write-to", type=Path, help="where scores.json and pool.json go (default: --out)"
     )
     args = ap.parse_args()
+    if args.skill is not None and not (args.skill / "SKILL.md").is_file():
+        raise SystemExit(f"--skill {args.skill}: no SKILL.md there")
     tasks = json.loads(args.tasks.read_text())
     adjudication = json.loads(args.adjudication.read_text()) if args.adjudication else {}
     if args.only:
