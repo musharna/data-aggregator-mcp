@@ -485,6 +485,15 @@ def _sha256(path: Path) -> str:
     return h.hexdigest()
 
 
+def skill_digest(skill: Path) -> str:
+    """One hash of a skill directory's files (relative path and content), so an edited
+    SKILL.md, or another skill with the same directory name, is a different condition."""
+    h = hashlib.sha256()
+    for f in sorted(q for q in skill.rglob("*") if q.is_file()):
+        h.update(f.relative_to(skill).as_posix().encode() + b"\0" + _sha256(f).encode() + b"\0")
+    return h.hexdigest()
+
+
 def _norm(s: str) -> str:
     s = s.strip().casefold()
     for prefix in ("https://doi.org/", "http://doi.org/", "doi.org/", "doi:"):
@@ -918,12 +927,16 @@ def preflight(tasks: list[dict], args: argparse.Namespace) -> None:
             raise SystemExit(f"{args.out} holds {before} runs, not {model}: use another --out")
     versions: dict[str, dict] = {"_model": {"requested": model}}
     # One skills condition per run set, as one model: a with-skill set is never topped
-    # up with control runs, or the reverse.
-    skill = args.skill.name if getattr(args, "skill", None) else None
-    condition = {"skill": skill, "project_settings": project_mode(args)}
+    # up with control runs, or the reverse, or with runs of an edited skill.
+    skill = getattr(args, "skill", None)
+    condition = {
+        "skill": skill.name if skill else None,
+        "skill_sha256": skill_digest(skill) if skill else None,
+        "project_settings": project_mode(args),
+    }
     if old.exists():
         before_c = json.loads(old.read_text()).get(
-            "_skills", {"skill": None, "project_settings": False}
+            "_skills", {"skill": None, "skill_sha256": None, "project_settings": False}
         )
         if before_c != condition:
             raise SystemExit(
@@ -981,12 +994,13 @@ def main() -> None:
         "--stop-at", type=float, default=STOP_AT,
         help=f"seven-day utilization that stops the sweep (default {STOP_AT})",
     )  # fmt: skip
-    ap.add_argument(
+    condition = ap.add_mutually_exclusive_group()
+    condition.add_argument(
         "--skill", type=Path,
         help="a skill directory (with SKILL.md) copied into each run's .claude/skills; "
         "loads project settings",
     )  # fmt: skip
-    ap.add_argument(
+    condition.add_argument(
         "--project-settings", action="store_true",
         help="load project settings with no skill: the control for --skill",
     )  # fmt: skip

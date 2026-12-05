@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import shutil
 import sys
 from pathlib import Path
 
@@ -789,6 +790,41 @@ def test_a_run_set_holds_one_skills_condition(tmp_path: Path) -> None:
         run.preflight([], args(skill=SKILL_DIR, project_settings=False))
     with pytest.raises(SystemExit, match="use another --out"):
         run.preflight([], args(skill=None, project_settings=False))
+
+
+def test_a_run_set_refuses_an_edited_skill_of_the_same_name(tmp_path: Path) -> None:
+    # The guard first keyed on the directory name, so an edited SKILL.md resumed the set.
+    def copy(where: str) -> Path:
+        d = tmp_path / where / "find-datasets"
+        shutil.copytree(SKILL_DIR, d)
+        return d
+
+    first, same, edited = copy("a"), copy("b"), copy("c")
+    (edited / "SKILL.md").write_text((edited / "SKILL.md").read_text() + "\nOne more rule.\n")
+
+    def args(skill: Path) -> argparse.Namespace:
+        return _cfg(out=tmp_path / "set", arms="bare", model=run.MODEL, server_spec=None,
+                    skill=skill, project_settings=False)  # fmt: skip
+
+    run.preflight([], args(first))
+    run.preflight([], args(same))  # control: the same content from another path resumes
+    with pytest.raises(SystemExit, match="use another --out"):
+        run.preflight([], args(edited))
+
+
+def test_skill_and_project_settings_cannot_be_combined(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    base = ["run.py", "--tasks", str(tmp_path / "none.json"), "--out", str(tmp_path)]
+    monkeypatch.setattr(sys, "argv", [*base, "--skill", str(SKILL_DIR), "--project-settings"])
+    with pytest.raises(SystemExit) as stop:
+        run.main()
+    assert stop.value.code == 2  # argparse's usage error, before anything runs
+    # Control: either flag alone parses and goes on (to the missing tasks file).
+    for flag in (["--skill", str(SKILL_DIR)], ["--project-settings"]):
+        monkeypatch.setattr(sys, "argv", [*base, *flag])
+        with pytest.raises(FileNotFoundError, match="none.json"):
+            run.main()
 
 
 @pytest.mark.parametrize("skill", [SKILL_DIR, None])
