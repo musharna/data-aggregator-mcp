@@ -139,14 +139,18 @@ def merge(
             ids = [str(e["id"]), *[str(x) for x in e.get("same_as") or []]]
             kind, _, label = v["verdict"].partition(":")
             if kind == "alias":
+                filed = f"alias:{label.removeprefix(PRIOR)}"
                 a["alias"].setdefault(label.removeprefix(PRIOR), []).extend(ids)
             elif kind in ("add", "optional") and not label.startswith(PRIOR):
-                groups.setdefault(f"{kind}:{prefix}{label}", []).extend(ids)
+                filed = f"{kind}:{prefix}{label}"
+                groups.setdefault(filed, []).extend(ids)
             elif kind == "reject":
+                filed = "reject"
                 a["reject"].append(str(e["id"]))
             else:
                 raise SystemExit(f"{tid}: bad verdict {v['verdict']!r} for {e['id']}")
-            reasons.append({"task": tid, "id": e["id"], "verdict": v["verdict"],
+            # The key it was filed under, so the reasons file can be read against the JSON.
+            reasons.append({"task": tid, "id": e["id"], "verdict": filed,
                             "reason": v.get("reason", "")})  # fmt: skip
         for g, ids in sorted(groups.items()):
             kind, label = g.split(":")
