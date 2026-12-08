@@ -681,8 +681,10 @@ def test_a_later_adjudication_keeps_the_earlier_one_and_cannot_reuse_its_labels(
     pool = {"X": [{"id": "E-MTAB-77"}, {"id": "GSE5"}, {"id": "GSE6"}]}
     verdicts = {"X": [{"id": "E-MTAB-77", "verdict": "alias:prior-A1"},
                       {"id": "GSE5", "verdict": "add:A1"}, {"id": "GSE6", "verdict": "reject"}]}  # fmt: skip
-    adj, _ = adjudicate.merge(verdicts, pool, prior, "H")
+    adj, reasons = adjudicate.merge(verdicts, pool, prior, "H")
     assert adj["X"]["add"] == [{"key": "A1", "ids": ["E-MTAB-7"]}, {"key": "HA1", "ids": ["GSE5"]}]
+    # The audit trail names the key each id was filed under, not the judge's own label.
+    assert [r["verdict"] for r in reasons] == ["alias:A1", "add:HA1", "reject"]
     assert adj["X"]["alias"] == {"S3": ["MSV000123"], "A1": ["E-MTAB-77"]}
     assert adj["X"]["reject"] == ["GSE999", "GSE6"]
     assert prior["X"]["add"] == [{"key": "A1", "ids": ["E-MTAB-7"]}]  # the earlier file intact
@@ -695,6 +697,47 @@ def test_a_later_adjudication_keeps_the_earlier_one_and_cannot_reuse_its_labels(
     with pytest.raises(SystemExit, match="bad verdict 'add:prior-A1'"):
         adjudicate.merge({"X": [{**verdicts["X"][0], "verdict": "add:prior-A1"},
                                 *verdicts["X"][1:]]}, pool, prior, "H")  # fmt: skip
+
+
+def _reasons_mismatches(folder: Path) -> list[str]:
+    """Each reasons-file line whose verdict names a key its adjudication JSON does not
+    file that id under."""
+    out = []
+    for r in sorted(folder.glob("adjudication*reasons*.yaml")):
+        adj = json.loads(
+            r.with_name(r.name.replace("_reasons", "")).with_suffix(".json").read_text()
+        )
+        for line in r.read_text().splitlines():
+            if not line.startswith("- "):
+                continue
+            e = json.loads(line[2:])
+            a, i = adj[e["task"]], str(e["id"])
+            kind, _, label = e["verdict"].partition(":")
+            if kind in ("add", "optional"):
+                ok = any(s["key"] == label and i in s["ids"] for s in a[kind])
+            elif kind == "alias":
+                ok = i in a["alias"].get(label, [])
+            else:
+                ok = kind == "reject" and i in a["reject"]
+            if not ok:
+                out.append(f"{r.name} {e['task']} {i} {e['verdict']}")
+    return out
+
+
+def test_every_committed_reasons_line_names_the_key_its_id_is_filed_under(tmp_path: Path) -> None:
+    """2026-12-08 review: three reasons lines said optional:B1 where the JSON filed SDB1."""
+    folder = H2H / "round5"
+    assert len(list(folder.glob("adjudication*reasons*.yaml"))) >= 4
+    assert _reasons_mismatches(folder) == []
+    # Positive control: a reasons line that names the judge's own, unprefixed label is caught.
+    (tmp_path / "adjudication_x.json").write_text(json.dumps(
+        {"V1": {"add": [], "optional": [{"key": "SDB1", "ids": ["Z1"]}], "reject": [], "alias": {}}}))  # fmt: skip
+    line = {"task": "V1", "id": "Z1", "verdict": "optional:B1", "reason": ""}
+    (tmp_path / "adjudication_x_reasons.yaml").write_text(f"# header\n- {json.dumps(line)}\n")
+    assert _reasons_mismatches(tmp_path) == ["adjudication_x_reasons.yaml V1 Z1 optional:B1"]
+    line["verdict"] = "optional:SDB1"
+    (tmp_path / "adjudication_x_reasons.yaml").write_text(f"- {json.dumps(line)}\n")
+    assert _reasons_mismatches(tmp_path) == []
 
 
 def test_a_stop_line_reading_stops_the_sweep_only_if_a_fresh_probe_agrees(
