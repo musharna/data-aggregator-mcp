@@ -1062,3 +1062,37 @@ async def test_every_multi_query_variant_gets_its_own_plural_stream(monkeypatch)
         "snow leopard",
     ]
     assert sorted(set(sent)) == first
+
+
+async def test_an_archive_name_searches_every_source_that_holds_it_across_pages(
+    monkeypatch,
+) -> None:
+    """`sources=["pangaea"]` failed the whole search ("unknown source") in benchmark runs;
+    it now searches DataONE and DataCite, says so in errors.sources, and the cursor keeps
+    doing both."""
+    dataone_hits = [_dated(i, 2020).model_copy(update={"id": f"dataone:{i}"}) for i in range(3)]
+    datacite_hits = [_dated(i, 2020).model_copy(update={"id": f"datacite:{i}"}) for i in range(3)]
+    monkeypatch.setattr(
+        router,
+        "_ADAPTERS",
+        {
+            "zenodo": _adapter([_dated(9, 2020)]),
+            "dataone": _adapter(dataone_hits),
+            "datacite": _adapter(datacite_hits),
+        },
+    )
+    note = (
+        "archive names searched through the sources that hold them: pangaea -> dataone + "
+        "datacite. Results come from the whole source, not only that archive."
+    )
+    async with _client() as client:
+        first = await router.search_page(client, query="q", size=4, sources=["pangaea"])
+        rest = await router.search_page(client, cursor=first.next_cursor)
+        plain = await router.search_page(client, query="q", size=4, sources=["dataone"])
+        with pytest.raises(ValueError, match=r"^unknown source 'nope'"):
+            await router.search_page(client, query="q", sources=["pangaea", "nope"])
+    ids = [r.id for r in first.results + rest.results]
+    assert sorted(ids) == sorted(r.id for r in dataone_hits + datacite_hits)
+    assert first.errors["sources"] == rest.errors["sources"] == note
+    assert "sources" not in plain.errors  # control: a source name adds no note
+    assert {r.id for r in plain.results} == {r.id for r in dataone_hits}

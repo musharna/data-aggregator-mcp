@@ -125,6 +125,12 @@ class SourceSpec:
     # ``(q) AND ("a" OR "b")``. A keyword-only upstream answers it with 0 hits (it
     # substring-matches the literal) or an HTTP 400, so the router sends it the plain query.
     boolean_query: bool = True
+    # Archive names a caller may pass in ``search(sources=...)`` for this source: agents name
+    # the archive (``geo``, ``figshare``), not the family that searches it, and every such
+    # name failed the whole search (71 searches in 52 of 120 benchmark runs, 2026-12-08). A
+    # name may belong to more than one source (PANGAEA and Dryad mint DataCite DOIs and are
+    # DataONE member nodes); each listed here was checked live to return that archive's records.
+    aliases: frozenset[str] = frozenset()
 
     def catalog_entry(self) -> dict[str, Any]:
         """This source's ``list_sources`` row. Unset optional keys stay ABSENT rather than
@@ -206,6 +212,7 @@ def _spec(
     default_license: str | None = None,
     default_license_policy: str | None = None,
     boolean_query: bool = True,
+    aliases: Collection[str] = (),
 ) -> SourceSpec:
     prefixes = frozenset(module.PREFIXES)
     if fetchable is False:
@@ -245,6 +252,7 @@ def _spec(
         default_license=default_license,
         default_license_policy=default_license_policy,
         boolean_query=boolean_query,
+        aliases=frozenset(aliases),
     )
 
 
@@ -276,6 +284,7 @@ SOURCES: tuple[SourceSpec, ...] = (
         operable=True,
         fetchable_notes="Data objects fetched from Member Nodes with per-object MD5/SHA-256 verification.",
         id_example="dataone:doi:10.18739/A26336",
+        aliases=("pangaea", "dryad"),
         # Deliberately NO default_license. DataONE is a FEDERATION — each Member Node sets
         # its own terms — so there is no operator-level policy to cite. Its Solr index has
         # no licence field at all (`licenseName` / `licenseUrl` return "undefined field"),
@@ -346,6 +355,7 @@ SOURCES: tuple[SourceSpec, ...] = (
         operable=True,
         fetchable_notes="Figshare/Dataverse/OSF/Zenodo fetchable; OpenNeuro (10.18112/openneuro.*) datasets fetchable via the snapshot manifest; Dryad manifest-only (token/bot-gated); Mendeley + other repos discovery-only.",
         id_example="datacite:10.5061/dryad.t4b8gtjgj",
+        aliases=("figshare", "dryad", "osf", "openneuro", "dataverse", "pangaea"),
     ),
     _spec(
         "dandi",
@@ -381,6 +391,7 @@ SOURCES: tuple[SourceSpec, ...] = (
         fetchable_prefixes={"geo", "sra"},  # bioproject is routable but not fetchable
         fetchable_notes="SRA (ENA FASTQ, md5) + GEO supplementary fetchable; BioProject discovery-only (resolve attaches SRA-run links).",
         id_example="sra:SRX079566 | geo:GSE10072 | bioproject:PRJNA231221",
+        aliases=("geo", "sra", "bioproject"),
     ),
     _spec(
         "literature",
@@ -417,6 +428,7 @@ SOURCES: tuple[SourceSpec, ...] = (
         fetchable="per-repo",
         fetchable_notes="PRIDE records are fetchable (unverified - no upstream checksum); MetaboLights records are fetchable and sha-256-verified; MassIVE/jPOST/iProX/PeptideAtlas/Panorama Public/Metabolomics Workbench/GNPS are discovery-only.",
         id_example="omicsdi:pride:PXD000001",
+        aliases=("metabolights",),
         # Deliberately NO default_license, for the same reason as dataone: OmicsDI is an
         # INDEX over other repositories (PRIDE, MetaboLights, MassIVE, GNPS, ...), so the
         # terms belong to whichever repo the record came from — the `source` field says
@@ -582,6 +594,7 @@ SOURCES: tuple[SourceSpec, ...] = (
         operable=False,
         fetchable_notes="Study files stream from www.ebi.ac.uk/biostudies/files (302 -> FIRE). UNVERIFIED: the API publishes no md5/sha256 for study files, so fetch cannot check integrity here the way Zenodo/ENA fetches can.",
         id_example="biostudies:E-MTAB-12595",
+        aliases=("arrayexpress",),
         # Deliberately NO default_license. Studies carry no licence attribute (checked
         # across S-BSST/S-BIAD/E-MTAB submissions), but EMBL-EBI's terms are explicitly NOT
         # a grant: it "places no additional restrictions on the use or redistribution of
@@ -622,6 +635,15 @@ FETCHABLE_PREFIXES: tuple[str, ...] = tuple(
 )
 
 _BY_NAME: dict[str, SourceSpec] = {s.name: s for s in SOURCES}
+
+# Archive name → the sources that search it, in precedence order (see ``SourceSpec.aliases``).
+ALIASES: dict[str, tuple[str, ...]] = {
+    a: tuple(s.name for s in SOURCES if a in s.aliases)
+    for a in sorted({a for s in SOURCES for a in s.aliases})
+}
+if clash := sorted(ALIASES.keys() & _BY_NAME.keys()):
+    # A source name that is also an alias would make ``sources=[name]`` ambiguous.
+    raise ValueError(f"source aliases {clash!r} are also source names")
 
 # Sources whose search cannot parse the boolean ontology expansion (see SourceSpec).
 KEYWORD_ONLY: frozenset[str] = frozenset(s.name for s in SOURCES if not s.boolean_query)

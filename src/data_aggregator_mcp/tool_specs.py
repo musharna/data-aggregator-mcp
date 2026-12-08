@@ -114,7 +114,10 @@ TOOLS: list[types.Tool] = [
                     "DataONE), so leave this unset unless the user names the archives. "
                     "Available: zenodo, dataone, gbif, cellxgene, datacite, dandi, omics, "
                     "literature, huggingface, datagov, nasacmr, omicsdi, openml, pdb, "
-                    "uniprot, gwas, biostudies, ngdc, mwb, massive, kaggle",
+                    "uniprot, gwas, biostudies, ngdc, mwb, massive, kaggle. "
+                    "An archive name selects the sources that search it: "
+                    + "; ".join(f"{a} -> {' + '.join(ns)}" for a, ns in sources.ALIASES.items())
+                    + ".",
                 },
                 "organism": {
                     "type": "string",
