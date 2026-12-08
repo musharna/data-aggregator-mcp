@@ -88,6 +88,23 @@ def test_discover_list_get_read_round_trip_verifies_like_a_client():
         assert gets[entry["uri"]]["skill"] == entry
 
 
+_TESTED = Path(__file__).parents[1] / "benchmarks/h2h/skill_variants/desc-v2/find-datasets/SKILL.md"
+
+
+def test_served_find_datasets_description_is_the_one_benchmarked():
+    """The description decides whether an agent loads the skill: Haiku loaded the tested one
+    in 30 of 30 runs, the first in 15 of 30 (RESULTS_2026-12-07_skill_description.md)."""
+
+    async def go():
+        async with Client(server, mode="2026-07-28") as c:
+            return await c.session.send_request(_SkillsList(), _RAW)
+
+    served = {e["frontmatter"]["name"]: e["frontmatter"] for e in _run(go())["skills"]}
+    tested = _frontmatter(_TESTED.read_text())
+    assert tested["name"] == "find-datasets" and tested["description"].startswith("Use before")
+    assert served["find-datasets"]["description"] == tested["description"]
+
+
 def test_skill_files_and_dataresource_resources_share_the_handlers():
     async def go():
         async with Client(server, mode="2026-07-28") as c:
