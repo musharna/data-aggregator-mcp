@@ -490,3 +490,90 @@ def test_example_id_is_the_first_of_a_sources_examples() -> None:
     zenodo = next(s for s in sources.SOURCES if s.name == "zenodo")
     assert "|" not in zenodo.id_example  # control: a single example is returned whole
     assert sources.example_id("zenodo") == zenodo.id_example.strip()
+
+
+# --- archive names as source aliases ---
+
+# Every name a benchmark agent passed in `sources` that failed the whole search with
+# "unknown source" (round 5, 120 Haiku runs, 2026-12-08), but only the ones that name one
+# archive a wired source searches: "pangaea.repository" and "cnic.sciencedb" each appeared
+# once or twice and are not archive names an agent would type again.
+_BENCHMARK_ARCHIVE_NAMES = [
+    "bioproject",
+    "geo",
+    "figshare",
+    "osf",
+    "dryad",
+    "sra",
+    "pangaea",
+    "openneuro",
+    "metabolights",
+    "dataverse",
+]
+
+
+def test_every_archive_name_an_agent_used_selects_a_source() -> None:
+    """71 searches in 52 of 120 runs failed on these names: the agent named the archive
+    (GEO, Figshare) where the server only knew the source that searches it (omics, datacite)."""
+    for name in _BENCHMARK_ARCHIVE_NAMES:
+        errors: dict[str, str] = {}
+        picked = router._select([name], errors)
+        assert list(picked) == list(sources.ALIASES[name]), name
+        assert errors["sources"].startswith(
+            f"archive names searched through the sources that hold them: {name} -> "
+        )
+    # Controls: a source name selects itself with no note; an unknown name still fails loud.
+    errors = {}
+    assert list(router._select(["omics"], errors)) == ["omics"] and errors == {}
+    with pytest.raises(ValueError, match=r"^unknown source 'nope'; available: "):
+        router._select(["nope"])
+
+
+def test_an_alias_is_never_a_source_name_and_names_only_real_sources() -> None:
+    names = {s.name for s in sources.SOURCES}
+    assert sources.ALIASES  # control: the table is not empty
+    assert sources.ALIASES.keys().isdisjoint(names)
+    assert {n for ns in sources.ALIASES.values() for n in ns} <= names
+    # A name two sources hold selects both, in dedup-precedence order.
+    assert sources.ALIASES["pangaea"] == ("dataone", "datacite")
+    assert sources.ALIASES["dryad"] == ("dataone", "datacite")
+
+
+# alias -> (query, a mark of that archive's records in id/doi/source, lower-cased)
+_ALIAS_PROBES = {
+    "geo": ("zebrafish rna-seq", "geo:"),
+    "sra": ("zebrafish rna-seq", "sra:"),
+    "bioproject": ("zebrafish rna-seq", "bioproject:"),
+    "figshare": ("figshare zebrafish", "10.6084/"),
+    "dryad": ("dryad pollinator", "10.5061/dryad"),
+    "osf": ("osf reaction time", "osf.io"),
+    "openneuro": ("openneuro fmri", "openneuro"),
+    "dataverse": ("dataverse survey", "dataverse"),
+    "pangaea": ("pangaea sediment core", "10.1594/pangaea"),
+    "metabolights": ("metabolights metabolomics", "metabolights"),
+    "arrayexpress": ("arrayexpress rna-seq", "biostudies:e-"),
+}
+_ALIAS_PAIRS = [(a, s) for a, ss in sources.ALIASES.items() for s in ss]
+
+
+def test_every_alias_has_a_live_probe() -> None:
+    assert set(_ALIAS_PROBES) == set(sources.ALIASES)
+
+
+@pytest.mark.skipif(not _LIVE, reason="set DATA_AGGREGATOR_MCP_LIVE=1 to run")
+@pytest.mark.parametrize(
+    ("alias", "source"), _ALIAS_PAIRS, ids=[f"{a}-{s}" for a, s in _ALIAS_PAIRS]
+)
+async def test_live_each_alias_source_returns_that_archives_records(alias, source) -> None:
+    """An alias claims the source searches that archive; the claim is checked against the
+    live upstream, since a fixture would only restate it."""
+    from data_aggregator_mcp.errors import RateLimitError, UpstreamUnavailableError
+
+    query, mark = _ALIAS_PROBES[alias]
+    async with httpx.AsyncClient(timeout=90, follow_redirects=True) as client:
+        try:
+            page = await router.search_page(client, query=query, size=20, sources=[source])
+        except (RateLimitError, UpstreamUnavailableError) as e:
+            pytest.skip(f"{source}: upstream unavailable: {e}")
+    seen = [f"{r.id} {r.doi or ''} {r.source}".lower() for r in page.results]
+    assert any(mark in s for s in seen), f"{alias} via {source}: no {mark!r} in {seen[:5]}"

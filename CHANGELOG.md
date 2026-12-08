@@ -16,6 +16,12 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   result. Older clients see no change. Its description tells an agent to load it
   before the first search; on Claude Haiku that raised loading from 15 to 30 of 30
   runs (`benchmarks/h2h/RESULTS_2026-12-07_skill_description.md`).
+- **`search(sources=...)` accepts archive names.** `geo`, `sra` and `bioproject`
+  select `omics`; `figshare`, `osf`, `openneuro` and `dataverse` select
+  `datacite`; `dryad` and `pangaea` select `dataone` and `datacite`;
+  `metabolights` selects `omicsdi`; `arrayexpress` selects `biostudies`.
+  `errors.sources` names the mapping. These names used to fail the whole search
+  with "unknown source": 71 searches in 52 of 120 Claude Haiku benchmark runs.
 
 ## [0.76.0] - 2026-11-13
 

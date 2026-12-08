@@ -230,8 +230,13 @@ def test_the_advertised_limits_are_the_enforcing_modules_values() -> None:
 
 def test_the_prose_names_the_values_the_code_uses() -> None:
     """A description that states a number or a list must state the enforced one."""
-    advertised = _props("search")["sources"]["description"].split("Available: ")[1]
+    desc = _props("search")["sources"]["description"]
+    advertised, aliases = desc.split("Available: ")[1].split(". An archive name selects ")
     assert sorted(advertised.split(", ")) == sorted(s.name for s in sources.SOURCES)
+    pairs = aliases.removeprefix("the sources that search it: ").removesuffix(".").split("; ")
+    assert {a: tuple(ns.split(" + ")) for a, ns in (p.split(" -> ") for p in pairs)} == (
+        sources.ALIASES
+    )
     targets = list(health._PROBE_TARGETS)
     probe = _props("list_sources")["check_health"]["description"]
     assert f"probe {len(targets)} sources ({', '.join(targets)})" in probe

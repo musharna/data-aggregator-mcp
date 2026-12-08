@@ -112,6 +112,7 @@ def _dedup_ci(queries: list[str]) -> list[str]:
 # registry (sources.py); it also derives the fetch gate and the discovery-only set, so the
 # resolve dispatch below can never drift out of sync with them (that gap was the uniprot bug).
 _ADAPTERS: dict[str, sources.SourceAdapter] = sources.ADAPTERS
+_ALIASES: dict[str, tuple[str, ...]] = sources.ALIASES
 
 
 def _cache_ttl() -> float:
@@ -136,7 +137,12 @@ def available_sources() -> list[str]:
     return list(_ADAPTERS)
 
 
-def _select(sources: list[str] | None) -> dict[str, SourceAdapter]:
+def _select(
+    sources: list[str] | None, errors: dict[str, str] | None = None
+) -> dict[str, SourceAdapter]:
+    """The adapters ``sources`` names. An archive name (``geo``, ``figshare``) selects the
+    sources that search it (``sources.ALIASES``), and ``errors['sources']`` says so: the
+    results come from the whole source, not only from that archive."""
     if sources is None:
         return dict(_ADAPTERS)
     if not sources:
@@ -146,10 +152,21 @@ def _select(sources: list[str] | None) -> dict[str, SourceAdapter]:
             f"sources must name at least one source (or be omitted for all): {', '.join(_ADAPTERS)}"
         )
     selected: dict[str, SourceAdapter] = {}
+    aliased: dict[str, tuple[str, ...]] = {}
     for name in sources:
-        if name not in _ADAPTERS:
+        if name in _ADAPTERS:
+            selected[name] = _ADAPTERS[name]
+        elif name in _ALIASES:
+            aliased[name] = _ALIASES[name]
+            selected.update((n, _ADAPTERS[n]) for n in _ALIASES[name])
+        else:
             raise ValueError(f"unknown source {name!r}; available: {', '.join(_ADAPTERS)}")
-        selected[name] = _ADAPTERS[name]
+    if aliased and errors is not None:
+        errors["sources"] = (
+            "archive names searched through the sources that hold them: "
+            + "; ".join(f"{a} -> {' + '.join(ns)}" for a, ns in aliased.items())
+            + ". Results come from the whole source, not only that archive."
+        )
     return selected
 
 
@@ -990,7 +1007,7 @@ async def _multi_query_page(
     re-ranks the WHOLE window against ``original_query`` before emitting the top ``size``.
     Pagination advances per composite key and the cursor stores the expanded variants, so a
     continuation re-fans the frozen variants with NO LLM / NO re-expand."""
-    adapters = _select(sources)
+    adapters = _select(sources, errors)
     names = list(adapters)
     # Keyword-only sources get the variant BEFORE ontology expansion (see _query_syntax_note).
     plain = raw_variants if raw_variants is not None else variants
@@ -1368,7 +1385,7 @@ async def search_page(
         plural_streams = True
         any_words = True
 
-    adapters = _select(sources)
+    adapters = _select(sources, errors)
     names = list(adapters)
     notes: list[str] = []
     streams = _source_streams(
