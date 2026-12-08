@@ -13,7 +13,9 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   Code 2.1.331+) list it as `data-aggregator:find-datasets`: short queries and the
   expansion parameters, paging while `errors.next_page` is present, the
   paper-to-deposit route through `resolve` links, and how to read an empty
-  result. Older clients see no change.
+  result. Older clients see no change. Its description tells an agent to load it
+  before the first search; on Claude Haiku that raised loading from 15 to 30 of 30
+  runs (`benchmarks/h2h/RESULTS_2026-12-07_skill_description.md`).
 
 ## [0.76.0] - 2026-11-13
 

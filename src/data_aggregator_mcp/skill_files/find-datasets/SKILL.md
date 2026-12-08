@@ -1,6 +1,6 @@
 ---
 name: find-datasets
-description: Use when looking for research datasets or sequencing data with data-aggregator — finding data on a topic or organism, finding the data behind a paper, deciding whether data exists at all, or downloading it. Covers search strategy, paging, the paper-to-deposit route, and reading a null result.
+description: Use before the first data-aggregator search whenever a task asks you to find, list or count public datasets, deposits or accessions (on a topic, organism or method, or behind a paper), or to show that none exist. Covers query wording, paging, the paper-to-deposit route, and reading a null result.
 ---
 
 # Finding datasets with data-aggregator
