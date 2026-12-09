@@ -22,6 +22,9 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `metabolights` selects `omicsdi`; `arrayexpress` selects `biostudies`.
   `errors.sources` names the mapping. These names used to fail the whole search
   with "unknown source": 71 searches in 52 of 120 Claude Haiku benchmark runs.
+  With the fix, Haiku's mean recall on the round-5 tasks rose from 0.45 to 0.52
+  (exploratory, across days;
+  `benchmarks/h2h/RESULTS_2026-12-08_skill_content.md`).
 
 ## [0.76.0] - 2026-11-13
 
