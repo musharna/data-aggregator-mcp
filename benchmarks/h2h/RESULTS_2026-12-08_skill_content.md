@@ -6,9 +6,13 @@ f923b13 (archive-name source aliases, #376), usage gate raised to `--stop-at 0.9
 Control: the shipped skill (`skill_variants/desc-v2`). Skill: `skill_variants/content-v3`,
 the same text plus two bullets: search a group through its member genera, and cross every
 organism with every method. Runs: `~/data-aggregator-mcp-artifacts/h2h/skill-content-2026-12-08/{control,skill}`.
-20 new entries, pooled without labels, were judged blind
-(`round5/adjudication_content_2026-12-08.json`, `--prior` the 2026-12-06 file, prefix SC,
-$0.83): 5 adds (two V5 Zenodo honey studies), 3 aliases, 12 rejects. None left pending.
+20 new entries (19 records: `zenodo:24931449` was pooled under two spellings), pooled
+without labels, were judged blind (`round5/adjudication_content_2026-12-08.json`, `--prior`
+the 2026-12-06 file, prefix SC, $0.83): 5 adds naming two new V5 Zenodo honey studies,
+3 aliases, 12 rejects. None left pending. Two records an October adjudication rejected under
+one spelling were kept by later sweeps under another (`SKA2`, `SDB1`); the stale rejects are
+dropped from the 2026-12-04, 2026-12-06 and this file, which changes no score in the three
+sweeps (the scorer already let the kept verdict win).
 
 | task | control | skill |
 |---|---|---|

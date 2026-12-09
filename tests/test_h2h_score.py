@@ -895,3 +895,77 @@ def test_only_the_skill_condition_puts_the_skill_in_the_run_dir(
         assert seen["skill"] == (SKILL_DIR / "SKILL.md").read_bytes()
         assert meta["skill"] == "find-datasets"
     assert meta["tools"] == ["Read", "Write", "Skill"]
+
+
+def test_a_reject_covers_every_spelling_of_its_record() -> None:
+    """2026-12-09 review: an October reject of ``10.5281/zenodo.23584075`` did not cover
+    ``zenodo:23584075``, so the record was pooled again and a later judge added it."""
+    studies = [{"key": "S1", "ids": ["GSE123"]}]
+    rejected = [run._norm("10.5281/zenodo.23584075"), run._norm("datagov:noaa-grip-386-kyr-ions")]
+    listed = [{"id": "zenodo:23584075"}, {"id": "https://zenodo.org/records/23584075"},
+              {"id": "noaa-grip-386-kyr-ions"}, {"id": "zenodo:23584076"}, {"id": "GSE123"}]  # fmt: skip
+    s = run.score_entries(listed, studies, [], rejected)
+    assert s["irrelevant"] == 3, s
+    # Positive controls: another record stays pending; a keyed study is still found.
+    assert [e["id"] for e in s["pending"]] == ["zenodo:23584076"] and s["found_keys"] == ["S1"]
+
+
+def test_the_pool_holds_one_entry_per_record_whatever_its_spelling() -> None:
+    """2026-12-09 review: ``zenodo:24931449`` and ``10.5281/zenodo.24931449`` were pooled
+    and judged as two entries."""
+    rows = [
+        {"task": "V5", "pending": [{"id": "zenodo:24931449", "same_as": [], "title": "a"},
+                                   {"id": "GSE5", "same_as": ["PRJNA5"], "title": "b"}]},
+        {"task": "V5", "pending": [{"id": "10.5281/zenodo.24931449", "same_as": [], "title": "a"},
+                                   {"id": "PRJNA5", "same_as": [], "title": "b"},
+                                   {"id": "zenodo:24931450", "same_as": [], "title": "c"}]},
+        {"task": "V6", "pending": [{"id": "GSE5", "same_as": [], "title": "b"}]},
+    ]  # fmt: skip
+    pool = run.pool_pending(rows)
+    assert sorted(e["id"] for e in pool["V5"]) == ["GSE5", "zenodo:24931449", "zenodo:24931450"]
+    assert [e["id"] for e in pool["V6"]] == ["GSE5"]  # control: tasks are pooled apart
+    assert run.pool_pending(rows) == pool  # the shuffle is seeded by task
+
+
+def test_a_kept_verdict_supersedes_a_reject_of_the_same_record() -> None:
+    """2026-12-09 review: the union of two sweeps kept ``zenodo:4780883`` as SDB1 and
+    rejected ``10.5281/zenodo.4780883``; the scorer let the kept one win silently."""
+    import adjudicate
+
+    prior = {
+        "X": {"add": [], "optional": [], "alias": {},
+              "reject": ["10.5281/zenodo.4780883", "GSE999"]},
+        "Y": {"add": [{"key": "A1", "ids": ["zenodo:23584075"]}], "optional": [], "alias": {},
+              "reject": ["datacite:10.5281/zenodo.23584075", "GSE1"]},
+    }  # fmt: skip
+    pool = {"X": [{"id": "zenodo:4780883"}, {"id": "GSE6"}]}
+    verdicts = {"X": [{"id": "zenodo:4780883", "verdict": "optional:B1"},
+                      {"id": "GSE6", "verdict": "reject"}]}  # fmt: skip
+    adj, _ = adjudicate.merge(verdicts, pool, prior, "H")
+    assert adj["X"]["optional"] == [{"key": "HB1", "ids": ["zenodo:4780883"]}]
+    assert adj["X"]["reject"] == ["GSE999", "GSE6"]  # control: other rejects kept
+    # A task with nothing new in this sweep is cleaned too.
+    assert adj["Y"]["reject"] == ["GSE1"] and adj["Y"]["add"] == prior["Y"]["add"]
+    assert prior["X"]["reject"] == ["10.5281/zenodo.4780883", "GSE999"]  # input intact
+
+
+def _kept_and_rejected(adj: dict) -> list[str]:
+    out = []
+    for tid, a in adj.items():
+        kept = {
+            x for s in [*a.get("add", []), *a.get("optional", [])] for x in run._aliases(s["ids"])
+        }
+        kept |= {x for ids in a.get("alias", {}).values() for x in run._aliases(ids)}
+        out += [f"{tid} {r}" for r in a.get("reject", []) if set(run._aliases([r])) & kept]
+    return out
+
+
+def test_no_committed_adjudication_keeps_and_rejects_one_record() -> None:
+    files = sorted(H2H.glob("round*/adjudication*.json"))
+    assert len(files) >= 6
+    assert {f.name: _kept_and_rejected(json.loads(f.read_text())) for f in files} == {
+        f.name: [] for f in files
+    }
+    # Positive control: the two spellings of one Zenodo record are caught.
+    adj = {"V5": {"add": [{"key": "A1", "ids": ["zenodo:7"]}], "reject": ["10.5281/zenodo.7"]}}
+    assert _kept_and_rejected(adj) == ["V5 10.5281/zenodo.7"]

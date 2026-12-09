@@ -625,7 +625,8 @@ def score_entries(
             hits[key] = hits.get(key, 0) + 1
         if matched or any(any(_mentions(text, a) for a in _aliases(s["ids"])) for s in optional):
             relevant += 1
-        elif any(_mentions(text, r) for r in rejected):
+        # A reject covers its record however the agent spelled it, as a study does.
+        elif any(_mentions(text, a) for a in _aliases(rejected)):
             irrelevant += 1
         else:
             pending.append({"id": entry.get("id"), "same_as": entry.get("same_as") or [],
@@ -647,6 +648,25 @@ def score_entries(
         else None,
         "archives_listed": archives,
     }
+
+
+def pool_pending(rows: list[dict]) -> dict[str, list[dict]]:
+    """Every listed entry no key study or reject covers, once per record (``zenodo:N``
+    and ``10.5281/zenodo.N`` are one entry), with no arm or run attached and in a
+    shuffled order, so adjudication cannot favour an arm."""
+    pool: dict[str, list[tuple[set[str], dict]]] = {}
+    for row in rows:
+        for entry in row.get("pending", []):
+            names = set(_aliases([str(entry["id"]), *map(str, entry.get("same_as") or [])]))
+            seen = pool.setdefault(row["task"], [])
+            if not any(names & other for other, _ in seen):
+                seen.append((names, entry))
+    shuffled = {}
+    for task_id, entries in sorted(pool.items()):
+        items = [entry for _, entry in entries]
+        random.Random(task_id).shuffle(items)
+        shuffled[task_id] = items
+    return shuffled
 
 
 def oracle(task: dict) -> dict[str, dict]:
@@ -1044,18 +1064,7 @@ def main() -> None:
     dest = args.write_to or args.out
     dest.mkdir(parents=True, exist_ok=True)
     (dest / "scores.json").write_text(json.dumps(rows, indent=1))
-    # Pooling: every listed entry no key study or reject covers, with no arm or run
-    # attached and in a shuffled order, so adjudication cannot favour an arm.
-    pool: dict[str, dict[str, dict]] = {}
-    for row in rows:
-        for entry in row.get("pending", []):
-            pool.setdefault(row["task"], {}).setdefault(_norm(str(entry["id"])), entry)
-    shuffled = {}
-    for task_id, entries in sorted(pool.items()):
-        items = list(entries.values())
-        random.Random(task_id).shuffle(items)
-        shuffled[task_id] = items
-    (dest / "pool.json").write_text(json.dumps(shuffled, indent=1))
+    (dest / "pool.json").write_text(json.dumps(pool_pending(rows), indent=1))
     for row in rows:
         if "recall" in row:
             print(
