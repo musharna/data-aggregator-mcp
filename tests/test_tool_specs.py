@@ -247,26 +247,63 @@ def test_the_prefix_note_reads_every_parameter_description_at_any_depth():
         )
 
 
+# The note as a client reads it, written out rather than built from PREFIX_NOTE the way the
+# code builds it, so a join that drops, doubles or keeps a space fails the comparison.
+_NOTE = (
+    "Tool names in this text are this server's own; your client may list them with a "
+    "prefix (in Claude Code, mcp__data-aggregator__resolve): call the name it lists."
+)
+
+
+def _noted(description: str | None, param: str = "") -> str:
+    """The description `_with_prefix_note` gives a tool with this description and one
+    parameter described as `param`. Called, not read off TOOLS: the module applies it to
+    TOOLS once, at import, and mutmut's workers inherit that import, so a test reading TOOLS
+    sees none of its mutants (#88: 13 survived)."""
+    from mcp import types
+
+    schema = {"type": "object", "properties": {"x": {"type": "string", "description": param}}}
+    tool = types.Tool(name="probe", description=description, input_schema=schema)
+    return tool_specs._with_prefix_note(tool)
+
+
 def test_the_prefix_note_sees_a_capitalized_name_and_one_named_only_in_a_parameter():
     """Review of #336: the note's matcher was case-sensitive and read only the top-level
     description, so "Resolve ids first." and a name only in a parameter's description got
     no note. Both must get one; a description naming no tool, or only a longer word
     ("resolved"), stays as written."""
-    from mcp import types
+    capital = _noted("Reads a record. Resolve ids first.")
+    assert capital == "Reads a record. " + _NOTE + " Resolve ids first."
+    param_only = _noted("Reads a record.", "the id, as resolve returns it")
+    assert param_only == "Reads a record. " + _NOTE
+    assert _noted("Reads a record that was resolved.") == "Reads a record that was resolved."
+    assert _noted("Reads a record.", "an id") == "Reads a record."
 
-    obj = {"type": "object"}
 
-    def probe(description: str, param: str = "") -> str:
-        schema = {**obj, "properties": {"x": {"type": "string", "description": param}}}
-        tool = types.Tool(name="probe", description=description, input_schema=schema)
-        return tool_specs._with_prefix_note(tool)
+def test_the_prefix_note_opens_the_sentence_holding_the_first_name():
+    """#88: where the note goes was probed with one sentence break, right before the name,
+    so eight mutants of finding that spot survived. The note goes right after the last ". "
+    that ends before the first name, or opens the text when no break does; probed with no
+    break before the name, two before it and one after it, and one at the text's start."""
+    assert _noted("Use resolve for the full record. Then read it.") == (
+        _NOTE + " Use resolve for the full record. Then read it."
+    )
+    assert _noted("Reads a record. Lists its files. Resolve ids first. Then fetch.") == (
+        "Reads a record. Lists its files. " + _NOTE + " Resolve ids first. Then fetch."
+    )
+    assert _noted(". Resolve ids first.") == ". " + _NOTE + " Resolve ids first."
 
-    capital = probe("Reads a record. Resolve ids first.")
-    assert capital == "Reads a record. " + tool_specs.PREFIX_NOTE + "Resolve ids first."
-    param_only = probe("Reads a record.", "the id, as resolve returns it")
-    assert param_only.startswith("Reads a record.") and "mcp__data-aggregator__" in param_only
-    assert probe("Reads a record that was resolved.") == "Reads a record that was resolved."
-    assert probe("Reads a record.", "an id") == "Reads a record."
+
+def test_a_note_closing_the_description_follows_it_after_one_space():
+    """#88: the note that closes a description (a name only in a parameter) was probed for
+    being somewhere in the text, and no probe had an empty description, so four mutants
+    survived: the space before the note, whitespace the description ends with, the space
+    the note ends with, and what a missing description defaults to. The note follows the
+    description's last character after one space and ends the text; an empty or missing
+    description that names no tool comes back empty."""
+    param = "the id, as resolve returns it"
+    assert _noted("Reads a record. \n", param) == "Reads a record. " + _NOTE
+    assert _noted("", "an id") == _noted(None, "an id") == ""
 
 
 def _flagged(flag: str) -> set[str]:
