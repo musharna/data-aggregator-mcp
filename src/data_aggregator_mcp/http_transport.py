@@ -125,7 +125,8 @@ def build_app(
         stateless=stateless,
         json_response=json_response,
         security_settings=security_settings,
-        # session_idle_timeout is rejected in stateless mode by the SDK.
+        # Passed both ways: mcp 2.0/2.1 default it to None (never reaped) and reject
+        # it in stateless mode; 2.2+ default it to 1800 and ignore it there.
         session_idle_timeout=None if stateless else SESSION_IDLE_TIMEOUT,
     )
 
