@@ -29,6 +29,7 @@ import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from build_keys import audit, events_of, rate_limit  # noqa: E402
+from run import _aliases  # noqa: E402
 
 MODEL = "claude-opus-5-5"
 BRIEF = """You are adjudicating entries for a benchmark of agents that search for public
@@ -117,11 +118,17 @@ def merge(
 
     With ``prior`` (an earlier sweep's adjudication of the same tasks) the result is the
     union: the earlier verdicts stay, an ``alias:prior-A1`` adds ids to the earlier study
-    A1, and this sweep's new studies are labelled ``prefix`` + label (``HA1``)."""
+    A1, and this sweep's new studies are labelled ``prefix`` + label (``HA1``).
+
+    One record can be both kept and rejected only under two spellings (``zenodo:N``,
+    ``10.5281/zenodo.N``) judged by two sweeps. A kept verdict supersedes an earlier
+    reject of the same record, as it does in the scorer, and the dropped reject is
+    printed; a reject from this sweep that names a kept record stops the merge."""
     prior = prior or {}
     adj: dict[str, dict] = {}
     reasons = []
-    for tid, entries in pool.items():
+    for tid in sorted(set(pool) | set(prior)):
+        entries = pool.get(tid, [])
         by_id = {v["id"]: v for v in verdicts.get(tid, [])}
         old = prior.get(tid, {})
         a: dict = {
@@ -157,6 +164,14 @@ def merge(
             if label in taken:
                 raise SystemExit(f"{tid}: new study {label} collides with an earlier one")
             a[kind].append({"key": label, "ids": sorted(set(ids))})
+        kept = {x for s in [*a["add"], *a["optional"]] for x in _aliases(s["ids"])}
+        kept |= {x for ids in a["alias"].values() for x in _aliases(ids)}
+        earlier = set(old.get("reject", []))
+        for r in [r for r in a["reject"] if set(_aliases([r])) & kept]:
+            if r not in earlier:
+                raise SystemExit(f"{tid}: {r} is rejected and kept under another spelling")
+            print(f"{tid}: earlier reject {r} superseded by a kept verdict", file=sys.stderr)
+            a["reject"].remove(r)
         adj[tid] = a
     return adj, reasons
 
