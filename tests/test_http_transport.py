@@ -5,22 +5,27 @@ their own: a synthetic Starlette app can pass every one of them while the packag
 entry point fails to serve. ``test_entrypoint_serves_over_streamable_http`` closes
 that gap by launching the real console script on a real port and driving a real MCP
 initialize + list_tools handshake, mirroring the stdio check in
-``test_entrypoint_smoke.py``.
+``test_entrypoint_smoke.py``. Between the two, the in-process tests drive the app
+``build_app`` returns, which is the only place a mutant of it can be seen.
 """
 
 from __future__ import annotations
 
 import contextlib
+import json
 import socket
 import subprocess
 import sys
 import time
-from collections.abc import Generator
+from collections.abc import AsyncIterator, Generator
+from typing import Any
 
 import httpx
 import pytest
 from mcp import ClientSession
 from mcp.client.streamable_http import streamable_http_client
+from mcp.server.streamable_http_manager import StreamableHTTPSessionManager
+from starlette.applications import Starlette
 
 from data_aggregator_mcp import __version__, http_transport
 from data_aggregator_mcp.errors import ValidationError
@@ -91,13 +96,6 @@ def test_dns_rebinding_protection_is_never_disabled() -> None:
         assert settings.enable_dns_rebinding_protection is True
 
 
-def test_stateless_app_builds_without_idle_timeout() -> None:
-    # The SDK raises if session_idle_timeout is combined with stateless.
-    settings = http_transport.build_security_settings("127.0.0.1", 8000)
-    assert http_transport.build_app(settings, stateless=True) is not None
-    assert http_transport.build_app(settings, stateless=False) is not None
-
-
 async def test_lifespan_installs_the_shared_http_client() -> None:
     """E4: HTTP requests go through the same _dispatch as stdio calls, so the app's
     lifespan must scope the shared client the same way `_serve` does — otherwise the
@@ -112,6 +110,176 @@ async def test_lifespan_installs_the_shared_http_client() -> None:
         assert client is not None and not client.is_closed
     assert server_mod._SHARED_CLIENT is None
     assert client.is_closed  # shut down with the app, not leaked
+
+
+# --------------------------------------------------------------------------
+# build_app in process: its wiring, as a client sees it
+# --------------------------------------------------------------------------
+# The live tests below start the packaged entry point in a subprocess, which imports
+# the installed package. mutmut's mutants live in its own copy of src/, so nothing a
+# subprocess observes can kill one: the nightly mutation job (#88) listed 20 of
+# build_app's mutants as survivors. These drive the same Starlette app in this
+# process, through httpx's ASGI transport, with the app's own lifespan running and
+# the real SDK behind it.
+
+_LOOPBACK = "http://127.0.0.1:8000"  # its Host is on the allowlist derived for 127.0.0.1:8000
+_INITIALIZE = {
+    "jsonrpc": "2.0",
+    "id": 1,
+    "method": "initialize",
+    "params": {
+        "protocolVersion": "2025-06-18",
+        "capabilities": {},
+        "clientInfo": {"name": "probe", "version": "1"},
+    },
+}
+_POST = {"Content-Type": "application/json", "Accept": "application/json, text/event-stream"}
+
+
+@contextlib.asynccontextmanager
+async def _in_process(
+    app: Starlette, base_url: str = _LOOPBACK
+) -> AsyncIterator[httpx.AsyncClient]:
+    """A client for ``app`` with the app's lifespan running, as uvicorn runs it."""
+    async with (
+        app.router.lifespan_context(app),
+        httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url=base_url) as client,
+    ):
+        yield client
+
+
+def _reply(resp: httpx.Response) -> dict[str, Any]:
+    """The one JSON-RPC message a POST was answered with: a JSON body, or one SSE event."""
+    if resp.headers["content-type"] == "application/json":
+        return resp.json()
+    (data,) = [
+        ln.removeprefix("data: ") for ln in resp.text.splitlines() if ln.startswith("data: ")
+    ]
+    return json.loads(data)
+
+
+@pytest.mark.parametrize(
+    ("kwargs", "stateful", "media_type"),
+    [
+        ({}, True, "text/event-stream"),  # the defaults, which `--transport http` serves
+        ({"stateless": True}, False, "text/event-stream"),
+        ({"json_response": True}, True, "application/json"),
+        ({"stateless": True, "json_response": True}, False, "application/json"),
+    ],
+)
+async def test_app_answers_initialize_with_the_session_and_media_type_it_was_built_for(
+    kwargs: dict[str, bool], stateful: bool, media_type: str
+) -> None:
+    app = http_transport.build_app(
+        http_transport.build_security_settings("127.0.0.1", 8000), **kwargs
+    )
+    async with _in_process(app) as client:
+        resp = await client.post(f"{http_transport.MCP_PATH}/", json=_INITIALIZE, headers=_POST)
+    assert resp.status_code == 200, resp.text
+    assert resp.headers["content-type"] == media_type
+    # A stateful app issues a session id (the next test uses one); a stateless app issues none.
+    assert ("mcp-session-id" in resp.headers) is stateful
+    reply = _reply(resp)
+    assert reply["id"] == 1
+    info = reply["result"]["serverInfo"]
+    assert (info["name"], info["version"]) == ("data-aggregator-mcp", __version__)
+
+
+async def test_default_app_serves_the_session_it_issued_and_no_other() -> None:
+    app = http_transport.build_app(http_transport.build_security_settings("127.0.0.1", 8000))
+    url = f"{http_transport.MCP_PATH}/"
+    async with _in_process(app) as client:
+        opened = await client.post(url, json=_INITIALIZE, headers=_POST)
+        mine = {
+            **_POST,
+            "mcp-session-id": opened.headers["mcp-session-id"],
+            "mcp-protocol-version": "2025-06-18",
+        }
+        ready = await client.post(
+            url, json={"jsonrpc": "2.0", "method": "notifications/initialized"}, headers=mine
+        )
+        tools = await client.post(
+            url, json={"jsonrpc": "2.0", "id": 2, "method": "tools/list"}, headers=mine
+        )
+        # All zeros is never a uuid4 hex (its version digit is 4), so it names no session.
+        other = await client.post(
+            url,
+            json={"jsonrpc": "2.0", "id": 3, "method": "tools/list"},
+            headers={**mine, "mcp-session-id": "0" * 32},
+        )
+    assert ready.status_code == 202, ready.text
+    assert tools.status_code == 200, tools.text
+    assert {t["name"] for t in _reply(tools)["result"]["tools"]} == EXPECTED_TOOLS
+    assert other.status_code == 404
+    assert other.json() == {
+        "jsonrpc": "2.0",
+        "id": None,
+        "error": {"code": -32600, "message": "Session not found"},
+    }
+
+
+async def test_app_enforces_the_host_and_origin_allowlist_it_was_built_with() -> None:
+    """DNS-rebinding protection, in process. The live test below proves it on the wire,
+    but through a subprocess, and the SDK turns it off without a word when handed None.
+
+    The allowlist names a host other than loopback, so a loopback Host (which the
+    derived default would admit) is refused too: the app enforces the settings given.
+    """
+    settings = http_transport.build_security_settings(
+        "0.0.0.0", 8000, allow_hosts=["mcp.example.com:8000"]
+    )
+    app = http_transport.build_app(settings)
+    url = f"{http_transport.MCP_PATH}/"
+    async with _in_process(app, "http://mcp.example.com:8000") as client:
+        ok = await client.post(
+            url, json=_INITIALIZE, headers={**_POST, "Origin": "http://mcp.example.com:8000"}
+        )
+        evil_host = await client.post(
+            url, json=_INITIALIZE, headers={**_POST, "Host": "evil.example"}
+        )
+        loopback = await client.post(
+            url, json=_INITIALIZE, headers={**_POST, "Host": "127.0.0.1:8000"}
+        )
+        evil_origin = await client.post(
+            url, json=_INITIALIZE, headers={**_POST, "Origin": "https://evil.example"}
+        )
+    assert ok.status_code == 200, ok.text
+    assert (evil_host.status_code, evil_host.text) == (421, "Invalid Host header")
+    assert (loopback.status_code, loopback.text) == (421, "Invalid Host header")
+    assert (evil_origin.status_code, evil_origin.text) == (403, "Invalid Origin header")
+
+
+@pytest.fixture
+def managers(monkeypatch: pytest.MonkeyPatch) -> list[StreamableHTTPSessionManager]:
+    """Every session manager build_app makes: the SDK's own class, each instance kept."""
+    made: list[StreamableHTTPSessionManager] = []
+
+    class Kept(StreamableHTTPSessionManager):
+        def __init__(self, *args: Any, **kwargs: Any) -> None:
+            super().__init__(*args, **kwargs)
+            made.append(self)
+
+    monkeypatch.setattr(http_transport, "StreamableHTTPSessionManager", Kept)
+    return made
+
+
+@pytest.mark.parametrize("stateless", [False, True])
+def test_the_sdk_is_handed_our_idle_timeout_when_stateful_and_none_when_stateless(
+    managers: list[StreamableHTTPSessionManager], monkeypatch: pytest.MonkeyPatch, stateless: bool
+) -> None:
+    """Asserted on the manager, because no short exchange on the locked SDK can see it.
+
+    Both halves matter somewhere in ``mcp>=2,<3``. mcp 2.0 and 2.1 default the timeout
+    to None (a session is never reaped) and raise RuntimeError for any timeout in
+    stateless mode; 2.2 and later default it to 1800 and ignore it in stateless mode.
+    The constant is moved off 1800 so that passing nothing cannot read as passing it.
+    """
+    monkeypatch.setattr(http_transport, "SESSION_IDLE_TIMEOUT", 1234.5)
+    http_transport.build_app(
+        http_transport.build_security_settings("127.0.0.1", 8000), stateless=stateless
+    )
+    (manager,) = managers
+    assert manager.session_idle_timeout == (None if stateless else 1234.5)
 
 
 # --------------------------------------------------------------------------
