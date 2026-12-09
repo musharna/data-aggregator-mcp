@@ -367,6 +367,46 @@ async def test_a_multi_query_cursor_carries_every_setting_to_the_page_after_next
     assert (p1.errors["query_syntax"], p2.errors["query_syntax"]) == (note, note)
 
 
+def _only(monkeypatch, *names: str) -> None:
+    """Leave the router only the adapters ``names``, so a mutant that ignores ``sources``
+    reaches nothing a test did not fake. Searched over every source, each page waits
+    ~6.5 s on the per-host rate limits of the adapters left unfaked, and mutmut timed out
+    a mutant whose first tests were slowed that much before the one that kills it ran."""
+    monkeypatch.setattr(router, "_ADAPTERS", {n: router._ADAPTERS[n] for n in names})
+
+
+async def test_a_multi_query_cursor_names_facet_groups_only_when_a_facet_expanded_the_query(
+    monkeypatch,
+) -> None:
+    """A search with no facet mints a cursor with no ``fg``: page 2 reads a missing key
+    and an empty list alike, so an empty one only lengthens the token every page hands
+    back. Control: with a facet, the cursor holds its group."""
+    monkeypatch.setattr(router.query_understanding_mod, "expand", AsyncMock(return_value=["alt"]))
+    monkeypatch.setattr(taxonomy, "resolve_taxon", AsyncMock(return_value=_PLANT))
+    _only(monkeypatch, "zenodo")
+    _serve(monkeypatch, "zenodo")
+    async with _client() as client:
+        bare = await router.search_page(
+            client, query="rna", size=2, sources=["zenodo"], multi_query=True
+        )
+        faceted = await router.search_page(
+            client, query="rna", size=2, sources=["zenodo"], organism="Zea mays", multi_query=True
+        )
+    assert _settings(_cursor.decode(bare.next_cursor)) == {
+        "q": "rna",
+        "sources": ["zenodo"],
+        "variants": ["rna", "alt"],
+        "raw_variants": ["rna", "alt"],
+        "filters": {"published_after": None, "published_before": None, "kind": None},
+        "size": 2,
+        "collapse_mirrors": False,
+        "pd": True,
+        "pl": True,
+        "ps": True,
+    }
+    assert _cursor.decode(faceted.next_cursor)["fg"] == [["Zea mays", ["Zea mays", "maize"]]]
+
+
 # --- the multi-query first page -------------------------------------------------------
 
 
@@ -444,6 +484,62 @@ async def test_a_failed_lookup_is_recorded_for_every_multi_query_variant_not_rai
     assert down.await_count == 10  # five lookups for each of the two variants
     keys = ("taxonomy", "mesh", "uberon", "chebi", "edam")
     assert {k: page.errors[k] for k in keys} == dict.fromkeys(keys, "ConnectError: down")
+
+
+async def test_a_multi_query_search_names_the_sources_an_archive_was_searched_through(
+    monkeypatch,
+) -> None:
+    """``sources=["pangaea"]`` fans every variant out to DataONE and DataCite, and
+    errors["sources"] says so on page 1 and on the continuation, as it does for a single
+    query (test_an_archive_name_searches_every_source_that_holds_it_across_pages)."""
+    monkeypatch.setattr(router.query_understanding_mod, "expand", AsyncMock(return_value=["alt"]))
+    _only(monkeypatch, "zenodo", "dataone", "datacite")
+    zenodo = _serve(monkeypatch, "zenodo")  # holds no part of the archive: never searched
+    _serve(monkeypatch, "dataone", total=2)
+    _serve(monkeypatch, "datacite", total=2)
+    note = (
+        "archive names searched through the sources that hold them: pangaea -> dataone + "
+        "datacite. Results come from the whole source, not only that archive."
+    )
+    async with _client() as client:
+        first = await router.search_page(
+            client, query="rna", size=4, sources=["pangaea"], multi_query=True
+        )
+        rest = await router.search_page(client, cursor=first.next_cursor)
+        plain = await router.search_page(
+            client, query="rna", size=4, sources=["dataone"], multi_query=True
+        )
+    assert (first.errors.get("sources"), rest.errors.get("sources")) == (note, note)
+    assert "sources" not in plain.errors  # control: a source's own name adds no note
+    # The search itself succeeded: both sources for both variants, every record once.
+    assert sorted(r.id for r in first.results + rest.results) == [
+        f"{src}:{q}:{i}" for src in ("datacite", "dataone") for q in ("alt", "rna") for i in (0, 1)
+    ]
+    assert rest.next_cursor is None
+    assert zenodo.calls == []
+
+
+async def test_a_multi_query_total_note_splits_the_sum_over_every_variant_by_source(
+    monkeypatch,
+) -> None:
+    """``total`` adds one count per variant per source, and errors["total"] splits it by
+    source as it does for a single query (test_router_total.py)."""
+    monkeypatch.setattr(
+        router.query_understanding_mod, "expand", AsyncMock(return_value=["water bear"])
+    )
+    _only(monkeypatch, "zenodo", "datacite")
+    _serve(monkeypatch, "zenodo", total=7)  # may count records holding any one word
+    _serve(monkeypatch, "datacite", total=2)  # counts only records holding every word
+    async with _client() as client:
+        page = await router.search_page(
+            client, query="tardigrade tun", sources=["zenodo", "datacite"], multi_query=True
+        )
+    assert (page.total, len(page.results)) == (7 + 7 + 2 + 2, 10)  # a full page of 10
+    assert page.errors.get("total") == (
+        "`total` adds up the count each source reports, so it is not a count of distinct "
+        "hits: zenodo 14, datacite 4. zenodo may count records holding any one of the "
+        "query words, not all; datacite counts only records holding every word"
+    )
 
 
 # --- one client for every upstream call ----------------------------------------------
