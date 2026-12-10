@@ -252,12 +252,8 @@ _PRIVATE_DETAIL = "You do not have permission to perform this action."
 
 
 def _withheld(resp: httpx.Response) -> bool:
-    if resp.status_code != 403:
-        return False
-    try:
-        return bool(resp.json().get("detail") == _PRIVATE_DETAIL)
-    except (ValueError, AttributeError):
-        return False
+    # Read as text: only the HTTP layer parses a JSON body (test_expect_required).
+    return resp.status_code == 403 and _PRIVATE_DETAIL in resp.text
 
 
 def _refuses_caller(resp: httpx.Response) -> bool:
