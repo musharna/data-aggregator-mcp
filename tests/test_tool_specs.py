@@ -89,6 +89,7 @@ _FETCH_LABELS = {
     "pdb": "PDB",
     "uniprot": "UniProt",
     "biostudies": "BioStudies",
+    "osf": "OSF projects",
 }
 
 
@@ -127,6 +128,7 @@ _SEARCH_LABELS = {
     "mwb": "Metabolomics Workbench",
     "massive": "MassIVE",
     "kaggle": "Kaggle",
+    "osf": "OSF",
 }
 
 

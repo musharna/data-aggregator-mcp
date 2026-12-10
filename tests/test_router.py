@@ -89,6 +89,7 @@ def test_available_sources_lists_all_adapters() -> None:
         "gbif",
         "datagov",
         "cellxgene",
+        "osf",
         "datacite",
         "dandi",
         "omics",
@@ -552,6 +553,12 @@ async def test_default_search_includes_omics(httpx_mock: HTTPXMock, monkeypatch)
     # and kaggle, whose no-hit answer is a bare [] (verbatim, 2026-10-17)
     httpx_mock.add_response(
         url=re.compile(r"https://www\.kaggle\.com/api/v1/datasets/list\?.*"), json=[]
+    )
+    # and osf, whose no-hit answer is an empty card list with its count (verbatim, 2026-12-10)
+    httpx_mock.add_response(
+        url=re.compile(r"https://share\.osf\.io/trove/index-card-search\?.*"),
+        content=(Path(__file__).parent / "fixtures" / "osf_search_empty.json").read_bytes(),
+        headers={"content-type": "application/json"},
     )
     async with httpx.AsyncClient() as client:
         total, results, errors, _exp = await router.search(client, "rna")

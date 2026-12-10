@@ -1,0 +1,429 @@
+"""OSF as a source: SHARE search and OSF API resolve, beside the answers they give.
+
+Fixtures are verbatim live answers (2026-12-10): the first two pages of "stuttering"
+among projects and components (62 hits), a search with no hit, a search past SHARE's
+count ("data"), two project records and a registration with their embeds (the licence's
+legal text cut to 80 characters).
+"""
+
+from __future__ import annotations
+
+import base64
+import copy
+import json
+import os
+from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
+
+import httpx
+import pytest
+
+from data_aggregator_mcp import _http, osf, router
+from data_aggregator_mcp.errors import NotFoundError, UpstreamUnavailableError, ValidationError
+from data_aggregator_mcp.models import Creator
+
+_FIX = Path(__file__).parent / "fixtures"
+LIVE = os.environ.get("DATA_AGGREGATOR_MCP_LIVE") == "1"
+live_only = pytest.mark.skipif(not LIVE, reason="set DATA_AGGREGATOR_MCP_LIVE=1 to run")
+
+
+def _load(name: str) -> dict:
+    return json.loads((_FIX / f"{name}.json").read_text())
+
+
+@pytest.fixture(autouse=True)
+def instant_backoff(monkeypatch):
+    async def _ns(*_a, **_k):
+        return None
+
+    monkeypatch.setattr(_http.asyncio, "sleep", _ns)
+    monkeypatch.setattr(_http._ratelimit, "acquire", _ns)
+
+
+def _serving(*answers: dict | httpx.Response, seen: list[httpx.Request] | None = None):
+    queue = [a if isinstance(a, httpx.Response) else httpx.Response(200, json=a) for a in answers]
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if seen is not None:
+            seen.append(request)
+        return queue.pop(0) if len(queue) > 1 else queue[0]
+
+    return httpx.AsyncClient(transport=httpx.MockTransport(handler))
+
+
+def _cursor_of(request: httpx.Request) -> list | None:
+    raw = parse_qs(urlsplit(str(request.url)).query).get("page[cursor]")
+    return json.loads(base64.urlsafe_b64decode(raw[0])) if raw else None
+
+
+# --- search -----------------------------------------------------------------------------
+
+
+async def test_a_page_reads_whole_and_asks_for_projects_only() -> None:
+    seen: list[httpx.Request] = []
+    async with _serving(_load("osf_search_stuttering_p1"), seen=seen) as c:
+        total, hits = await osf.search(c, "stuttering")
+    assert total == 62
+    assert [h.id for h in hits] == [
+        "osf:vrsjz",
+        "osf:cwkpx",
+        "osf:rcbd4",
+        "osf:mne2u",
+        "osf:p3ahn",
+        "osf:ph73m",
+        "osf:uewph",
+        "osf:vctkj",
+        "osf:g6wya",
+        "osf:jxwha",
+    ]
+    by_id = {h.id: h for h in hits}
+    cwkpx = by_id["osf:cwkpx"]
+    assert (cwkpx.source, cwkpx.kind, cwkpx.doi, cwkpx.year, cwkpx.access) == (
+        "osf",
+        "dataset",
+        "10.17605/OSF.IO/CWKPX",
+        2024,
+        "open",
+    )
+    assert cwkpx.creators == [Creator(name="Sveta Fichman", orcid="0000-0002-4946-4506")]
+    assert cwkpx.links[0].target_id == "https://osf.io/cwkpx"
+    # A licence by its URL; "Other" and "No license" name none.
+    assert (by_id["osf:p3ahn"].license, by_id["osf:mne2u"].license) == ("CC-BY-4.0", None)
+    assert by_id["osf:jxwha"].license is None and by_id["osf:jxwha"].doi is None
+    assert by_id["osf:mne2u"].subjects[:3] == ["ADHD", "co-occurrence", "diversity"]
+    (req,) = seen
+    q = parse_qs(urlsplit(str(req.url)).query)
+    assert q == {
+        "cardSearchText": ["stuttering"],
+        "cardSearchFilter[resourceType]": ["Project,ProjectComponent"],
+        "page[size]": ["10"],
+    }
+    assert req.headers["accept"] == "application/json"
+
+
+@pytest.mark.parametrize(("offset", "size"), [(10, 10), (7, 10), (25, 3), (9990, 10)])
+async def test_an_offset_is_asked_for_as_its_own_cursor(offset, size) -> None:
+    """SHARE pages by cursor; one written for the offset serves exactly that slice
+    (live 2026-12-10: offsets 7, 10 and 25 each matched a 30-row page's slice)."""
+    seen: list[httpx.Request] = []
+    async with _serving(_load("osf_search_stuttering_p2"), seen=seen) as c:
+        total, hits = await osf.search(c, "stuttering", size=size, offset=offset)
+    assert (total, hits[0].id) == (62, "osf:48ny5")
+    assert _cursor_of(seen[0]) == ["OC", size, float("inf"), offset]
+    # Positive control: page 1 sends no cursor.
+    seen.clear()
+    async with _serving(_load("osf_search_stuttering_p1"), seen=seen) as c:
+        await osf.search(c, "stuttering", size=size)
+    assert _cursor_of(seen[0]) is None
+
+
+async def test_a_count_past_ten_thousand_is_the_window() -> None:
+    async with _serving(_load("osf_search_data_many")) as c:
+        total, hits = await osf.search(c, "data", size=2)
+    assert (total, len(hits)) == (10_000, 2)
+
+
+async def test_a_page_ending_past_the_window_is_refused_before_asking() -> None:
+    seen: list[httpx.Request] = []
+    async with _serving(_load("osf_search_stuttering_p2"), seen=seen) as c:
+        await osf.search(c, "data", size=10, offset=9990)  # control: ends at 10,000
+        with pytest.raises(
+            ValidationError,
+            match=r"^\[ValidationError\] OSF search serves only the first 10000 records",
+        ):
+            await osf.search(c, "data", size=10, offset=9991)
+    assert len(seen) == 1
+
+
+async def test_no_hit_is_an_empty_page() -> None:
+    async with _serving(_load("osf_search_empty")) as c:
+        assert await osf.search(c, "zzqqxxnotawordqq") == (0, [])
+
+
+def _broken_pages() -> list[dict]:
+    page = _load("osf_search_stuttering_p1")
+
+    def with_card(**changes: object) -> dict:
+        body = copy.deepcopy(page)
+        body["data"][0].update(changes)
+        return body
+
+    return [
+        {},
+        {"data": None, "meta": {"total": 0}},
+        {"data": [], "meta": {}},  # no count: was a total of 0
+        {"data": [], "meta": {"total": "62"}},
+        {"data": [], "meta": {"total": True}},
+        {"data": [], "meta": {"total": -1}},
+        {**page, "meta": {"total": "trove:something-else"}},
+        with_card(title=[]),
+        with_card(title="Stuttering"),
+        with_card(**{"@id": "https://example.org/vrsjz"}),
+        with_card(**{"@id": "https://osf.io/vrsjz/files"}),
+        with_card(creator=[{"name": "Angelica Bernabe"}]),
+        with_card(rights=[{"@id": 7}]),
+        with_card(isPartOf=[{"name": "parent"}]),
+        {"errors": [{"status": 500, "title": "Internal Server Error"}]},
+    ]
+
+
+@pytest.mark.parametrize("body", _broken_pages())
+async def test_a_broken_page_is_an_outage_not_no_hits(body) -> None:
+    # Positive control: the live page reads.
+    async with _serving(_load("osf_search_stuttering_p1")) as c:
+        assert (await osf.search(c, "stuttering"))[0] == 62
+    seen: list[httpx.Request] = []
+    async with _serving(body, seen=seen) as c:
+        with pytest.raises(
+            UpstreamUnavailableError,
+            match=r"^\[UpstreamUnavailableError\] OSF search returned an unparseable 200 body "
+            r"after 3 tries: UpstreamEnvelopeError\(['\"]no OSF search result list in ",
+        ):
+            await osf.search(c, "stuttering")
+    assert len(seen) == 3
+
+
+_WRONG = ["x", 7, True, 1.5, [1], {"k": 1}, None]
+
+
+def _paths(node, path=()):
+    yield path
+    if isinstance(node, dict):
+        for k, v in node.items():
+            yield from _paths(v, (*path, k))
+    elif isinstance(node, list) and node:
+        yield from _paths(node[0], (*path, 0))
+
+
+def _with(base, path, value):
+    doc = copy.deepcopy(base)
+    *parents, last = path
+    node = doc
+    for p in parents:
+        node = node[p]
+    node[last] = value
+    return doc
+
+
+def test_no_wrong_typed_card_field_escapes_as_a_bare_error() -> None:
+    """Every field of every live card set to every JSON type: the check refuses it, or
+    the card reads cleanly."""
+    cards = _load("osf_search_stuttering_p1")["data"]
+    assert all(osf._is_card(c) for c in cards)  # positive control
+    escaped, refused = [], 0
+    for card in cards:
+        for path in _paths(card):
+            if not path:
+                continue
+            for value in _WRONG:
+                doc = _with(card, path, value)
+                if not osf._is_card(doc):
+                    refused += 1
+                    continue
+                try:
+                    osf._normalize_card(doc)
+                except Exception as exc:  # noqa: BLE001 - the point is that nothing escapes
+                    escaped.append((card["@id"], path, value, type(exc).__name__))
+    assert escaped == []
+    assert refused > 0
+
+
+# --- resolve ----------------------------------------------------------------------------
+
+
+def _osf_api(records: dict[str, httpx.Response], seen: list[str] | None = None):
+    """The OSF API: a record per path; a node's lists empty; anything else 404."""
+    empty_files = {"data": [], "links": {"next": None}}
+    lists = {
+        "children/": {"data": [], "links": {"meta": {"total": 0}}},
+        "files/": {"data": []},
+        "files/osfstorage/": empty_files,
+    }
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        path = request.url.path
+        if seen is not None:
+            seen.append(path)
+        if path in records:
+            return records[path]
+        for tail, body in lists.items():
+            if path.startswith("/v2/nodes/") and path.endswith(f"/{tail}"):
+                return httpx.Response(200, json=body)
+        return httpx.Response(404, json={"errors": [{"detail": "Not found."}]})
+
+    return httpx.AsyncClient(transport=httpx.MockTransport(handler))
+
+
+async def test_a_project_resolves_with_its_contributors_licence_and_doi() -> None:
+    seen: list[str] = []
+    ok = {"/v2/nodes/p3ahn/": httpx.Response(200, json=_load("osf_node_p3ahn"))}
+    async with _osf_api(ok, seen) as c:
+        r = await osf.resolve(c, "osf:p3ahn")
+    assert (r.id, r.source, r.kind, r.doi, r.license, r.year) == (
+        "osf:p3ahn",
+        "osf",
+        "dataset",
+        "10.17605/OSF.IO/P3AHN",
+        "CC-BY-4.0",
+        2022,
+    )
+    assert r.title == "Virtual reality exposure therapy for reducing social anxiety in stuttering"
+    assert [a.name for a in r.creators] == ["Ian Chard", "Nejra van Zalk", "Lorenzo Picinali"]
+    assert r.truncated == {}
+    assert "/v2/nodes/p3ahn/files/osfstorage/" in seen
+
+
+async def test_a_registration_resolves_where_osf_serves_it() -> None:
+    """A registration answers 404 on /nodes/<guid>/ and its record on /registrations/."""
+    reg = {"/v2/registrations/jyrua/": httpx.Response(200, json=_load("osf_registration_jyrua"))}
+    async with _osf_api(reg) as c:
+        r = await osf.resolve(c, "osf:jyrua")
+    assert (r.id, r.doi, r.license, r.title) == (
+        "osf:jyrua",
+        "10.17605/OSF.IO/JYRUA",
+        "CC0-1.0",
+        "Stuttering project cross-linguistic analysis",
+    )
+
+
+async def test_resolve_says_why_a_guid_has_no_record() -> None:
+    ok = {"/v2/nodes/7gpyb/": httpx.Response(200, json=_load("osf_node_7gpyb"))}
+    async with _osf_api(ok) as c:
+        assert (await osf.resolve(c, "osf:7GPYB")).id == "osf:7gpyb"  # positive control
+        with pytest.raises(
+            NotFoundError,
+            match=r"^\[NotFoundError\] OSF has no project, component or registration zzzzz$",
+        ):
+            await osf.resolve(c, "osf:zzzzz")
+    seen: list[str] = []
+    private = {"/v2/nodes/abcde/": httpx.Response(401, json={"errors": [{"detail": "x"}]})}
+    async with _osf_api(private, seen) as c:
+        with pytest.raises(
+            NotFoundError,
+            match=r"^\[NotFoundError\] OSF withholds abcde from anonymous callers",
+        ):
+            await osf.resolve(c, "osf:abcde")
+        with pytest.raises(NotFoundError, match=r"^\[NotFoundError\] malformed OSF id"):
+            await osf.resolve(c, "osf:../x")
+    assert seen == ["/v2/nodes/abcde/"]  # the malformed id asked for nothing
+
+
+@pytest.mark.parametrize(
+    ("path", "value"),
+    [
+        (("data", "attributes", "title"), None),
+        (("data", "attributes", "tags"), "stuttering"),
+        (("data", "embeds", "contributors"), None),
+        (("data", "embeds", "contributors", "links", "meta", "total_bibliographic"), "3"),
+        (("data", "embeds", "identifiers", "data"), None),
+        (("data", "embeds", "license", "data", "attributes", "name"), 7),
+        (("data", "id"), 7),
+    ],
+)
+async def test_a_broken_record_is_an_outage_not_a_record(path, value) -> None:
+    good = _load("osf_node_p3ahn")
+    async with _osf_api({"/v2/nodes/p3ahn/": httpx.Response(200, json=good)}) as c:
+        assert (await osf.resolve(c, "osf:p3ahn")).license == "CC-BY-4.0"  # positive control
+    bad = {"/v2/nodes/p3ahn/": httpx.Response(200, json=_with(good, path, value))}
+    async with _osf_api(bad) as c:
+        with pytest.raises(
+            UpstreamUnavailableError,
+            match=r"^\[UpstreamUnavailableError\] OSF resolve returned an unparseable 200 body",
+        ):
+            await osf.resolve(c, "osf:p3ahn")
+
+
+def test_no_wrong_typed_record_field_escapes_as_a_bare_error() -> None:
+    records = [_load("osf_node_7gpyb"), _load("osf_node_p3ahn"), _load("osf_registration_jyrua")]
+    for body in records:
+        osf._check_node(body)  # positive control: every live record passes
+    escaped, refused = [], 0
+    for body in records:
+        for path in _paths(body):
+            if not path:
+                continue
+            for value in _WRONG:
+                doc = _with(body, path, value)
+                try:
+                    osf._check_node(doc)
+                except _http.UpstreamEnvelopeError:
+                    refused += 1
+                    continue
+                try:
+                    osf._normalize_node("abcde", doc)
+                except Exception as exc:  # noqa: BLE001 - the point is that nothing escapes
+                    escaped.append((path, value, type(exc).__name__))
+    assert escaped == []
+    assert refused > 0
+
+
+async def test_the_router_routes_an_osf_id_to_the_osf_source() -> None:
+    router._RESOLVE_CACHE.clear()
+    ok = {"/v2/nodes/7gpyb/": httpx.Response(200, json=_load("osf_node_7gpyb"))}
+    async with _osf_api(ok) as c:
+        r = await router.resolve(c, "osf:7gpyb")
+    assert (r.id, r.source) == ("osf:7gpyb", "osf")
+
+
+# --- live -------------------------------------------------------------------------------
+
+
+@live_only
+@pytest.mark.parametrize(
+    ("query", "guid"),
+    [
+        # Round-5 key deposits on OSF with no DOI, never found in 180 benchmark runs.
+        ("adults who stutter cortical tracking", "7gpyb"),  # V3 S4
+        ("speech-motor control speech comprehension stuttering", "5jkur"),  # V3 S5
+        ("bird-window collisions", "zpgt7"),  # V4 S22
+        ("bird-window collisions", "v5nu4"),  # V4 S23
+    ],
+)
+async def test_live_search_finds_osf_deposits_no_doi_index_holds(query, guid) -> None:
+    async with httpx.AsyncClient(timeout=60, follow_redirects=True) as c:
+        total, hits = await osf.search(c, query, size=20)
+    assert f"osf:{guid}" in [h.id for h in hits], (total, [h.id for h in hits])
+
+
+@live_only
+async def test_live_an_offset_cursor_serves_the_slice_of_a_larger_page() -> None:
+    async with httpx.AsyncClient(timeout=60, follow_redirects=True) as c:
+        total, whole = await osf.search(c, "stuttering", size=30)
+        _, part = await osf.search(c, "stuttering", size=10, offset=7)
+    assert total > 30
+    assert [h.id for h in part] == [h.id for h in whole[7:17]]
+
+
+@live_only
+async def test_live_a_project_resolves_with_files_fetch_accepts() -> None:
+    from data_aggregator_mcp import fetch_gate
+
+    async with httpx.AsyncClient(timeout=90, follow_redirects=True) as c:
+        r = await router.resolve(c, "osf:7gpyb")
+        reg = await router.resolve(c, "osf:jyrua")
+    assert r.title.startswith("Cortical tracking of speech")
+    assert len(r.files) > 100 and all(f.checksum and f.checksum.startswith("md5:") for f in r.files)
+    assert fetch_gate.refusal(r) is None
+    assert reg.doi == "10.17605/OSF.IO/JYRUA" and reg.files
+
+
+async def test_only_bibliographic_contributors_are_creators_and_only_a_doi_is_the_doi() -> None:
+    """OSF lists non-bibliographic contributors (project admins left off the citation)
+    and identifiers of other kinds (ARKs) beside the DOI."""
+    body = _load("osf_node_p3ahn")
+    data = body["data"]["embeds"]
+    data["contributors"]["data"][0]["attributes"]["bibliographic"] = False
+    data["contributors"]["links"]["meta"]["total_bibliographic"] = 2
+    data["identifiers"]["data"].insert(
+        0, {"attributes": {"category": "ark", "value": "c7605/osf.io/p3ahn"}}
+    )
+    # Positive control: the record as served reads all three and its DOI.
+    async with _osf_api(
+        {"/v2/nodes/p3ahn/": httpx.Response(200, json=_load("osf_node_p3ahn"))}
+    ) as c:
+        whole = await osf.resolve(c, "osf:p3ahn")
+    assert [a.name for a in whole.creators] == ["Ian Chard", "Nejra van Zalk", "Lorenzo Picinali"]
+    async with _osf_api({"/v2/nodes/p3ahn/": httpx.Response(200, json=body)}) as c:
+        r = await osf.resolve(c, "osf:p3ahn")
+    assert [a.name for a in r.creators] == ["Nejra van Zalk", "Lorenzo Picinali"]
+    assert (r.doi, r.truncated) == ("10.17605/OSF.IO/P3AHN", {})

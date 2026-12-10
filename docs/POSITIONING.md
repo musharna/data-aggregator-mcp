@@ -135,7 +135,7 @@ This is a discovery-and-fetch layer, not the whole stack. Today it does **not**:
   now extend reach beyond the molecular-omics core, and NASA CMR (Earthdata) adds
   earth-science discovery — though CMR is discovery-only here, since granule download
   needs an Earthdata login this server does not wire. Kaggle is searched too, also
-  discovery-only. The `DataResource` model is domain-general, and the wiring is broadening,
+  discovery-only, and OSF projects with no DOI are searched through SHARE. The `DataResource` model is domain-general, and the wiring is broadening,
   though still weighted toward the life sciences.
 - **Elicit clarification on a free-text query.** An ambiguous `query` string is
   expanded and searched, never queried back to the user. Elicitation is wired only

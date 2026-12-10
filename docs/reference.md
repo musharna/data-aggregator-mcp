@@ -64,8 +64,8 @@ within 20 s"); the page is served without it.
 #### Every-word sources
 
 DataCite, OmicsDI, NCBI omics (GEO, SRA, BioProject), CELLxGENE, the Metabolomics
-Workbench, MassIVE and Kaggle return only records holding every word of the query, so
-a longer query can find nothing there.
+Workbench, MassIVE, Kaggle and OSF return only records holding every word of the query,
+so a longer query can find nothing there.
 
 - DataCite, OmicsDI, CELLxGENE, the Workbench and MassIVE are also searched for
   records holding only some of the words. Those hits rank below hits naming more of
@@ -78,8 +78,8 @@ a longer query can find nothing there.
   it hold only some of the words.
 - A hit from these sources lists in `unshown_terms` the query words it matched in
   text the hit leaves out, such as a protocol; `resolve` shows that text.
-- NCBI omics and Kaggle have no some-words search (NCBI's would be millions of
-  records, newest first; Kaggle reads no OR), so keep queries to them short.
+- NCBI omics, Kaggle and OSF have no some-words search (NCBI's would be millions of
+  records, newest first; Kaggle and OSF read no OR), so keep queries to them short.
 
 ### `resolve(id, cite?, format?, trust?, fair?, use?)`
 
@@ -92,7 +92,8 @@ example here is a `list_sources` `id_example`, resolved by the live tests. Attac
 where available:
 
 - **`files[]`** — ENA FASTQ manifest (SRA), GEO `suppl/`, or the host repo's
-  native manifest (Figshare / Dataverse / OSF / Dryad).
+  native manifest (Figshare / Dataverse / OSF / Dryad); `osf:<guid>` lists the
+  project's own OSF storage.
 - **`links[]`** — paper → data: `pubmed:` → `sra:` / `geo:` / `bioproject:` (NCBI
   elink); `openaire:` → `datacite:` (ScholeXplorer Scholix); and, for both, the data
   accessions Europe PMC text-mines from the paper (`references`: `bioproject:`,
@@ -150,7 +151,8 @@ publishes a checksum.
   there is an HTML sniff on files declared as PDF or XML (literature full text,
   some data.gov distributions): it fails loud if the body is actually an HTML page.
 - Checksum-verified: **Zenodo**, **SRA** (ENA FASTQ), **DataONE** (Member-Node
-  objects), DataCite-hosted **Figshare** / **Dataverse** / **OSF**, **OpenML**
+  objects), DataCite-hosted **Figshare** / **Dataverse** / **OSF**, **OSF** projects
+  (`osf:`), **OpenML**
   (ARFF), **MetaboLights** (via OmicsDI; sha-256 from the study's `HASHES/`) and
   **DANDI** (sha-256; an asset whose hash DANDI has not computed yet is unverified).
 - Fetchable but unverified: **GEO** `suppl/`, **HuggingFace** datasets,

@@ -1,0 +1,3566 @@
+{"data": [{
+  "@id": "https://osf.io/vxmtz",
+  "resourceType": [
+    {
+      "@id": "Project"
+    }
+  ],
+  "dateCreated": [
+    {
+      "@value": "2018-06-27"
+    }
+  ],
+  "creator": [
+    {
+      "@id": "https://osf.io/5x83r",
+      "resourceType": [
+        {
+          "@id": "Agent"
+        },
+        {
+          "@id": "Person"
+        }
+      ],
+      "identifier": [
+        {
+          "@value": "https://osf.io/5x83r"
+        }
+      ],
+      "foaf:familyName": [
+        {
+          "@value": "Chen"
+        }
+      ],
+      "foaf:givenName": [
+        {
+          "@value": "Crystal"
+        }
+      ],
+      "name": [
+        {
+          "@value": "Crystal Chen"
+        }
+      ]
+    },
+    {
+      "@id": "https://osf.io/78e2b",
+      "resourceType": [
+        {
+          "@id": "Agent"
+        },
+        {
+          "@id": "Person"
+        }
+      ],
+      "identifier": [
+        {
+          "@value": "https://osf.io/78e2b"
+        }
+      ],
+      "foaf:familyName": [
+        {
+          "@value": "Nickerson"
+        }
+      ],
+      "foaf:givenName": [
+        {
+          "@value": "Claire"
+        }
+      ],
+      "name": [
+        {
+          "@value": "Claire Nickerson"
+        }
+      ]
+    },
+    {
+      "@id": "https://osf.io/fktbj",
+      "resourceType": [
+        {
+          "@id": "Agent"
+        },
+        {
+          "@id": "Person"
+        }
+      ],
+      "identifier": [
+        {
+          "@value": "https://orcid.org/0000-0002-4089-3099"
+        },
+        {
+          "@value": "https://osf.io/fktbj"
+        }
+      ],
+      "sameAs": [
+        {
+          "@id": "https://orcid.org/0000-0002-4089-3099"
+        }
+      ],
+      "foaf:familyName": [
+        {
+          "@value": "Mandani"
+        }
+      ],
+      "foaf:givenName": [
+        {
+          "@value": "Aurelia"
+        }
+      ],
+      "name": [
+        {
+          "@value": "Aurelia Mandani"
+        }
+      ]
+    },
+    {
+      "@id": "https://osf.io/jxerw",
+      "resourceType": [
+        {
+          "@id": "Agent"
+        },
+        {
+          "@id": "Person"
+        }
+      ],
+      "identifier": [
+        {
+          "@value": "https://osf.io/jxerw"
+        }
+      ],
+      "foaf:familyName": [
+        {
+          "@value": "Drake"
+        }
+      ],
+      "foaf:givenName": [
+        {
+          "@value": "Tracy"
+        }
+      ],
+      "name": [
+        {
+          "@value": "Tracy Drake"
+        }
+      ]
+    },
+    {
+      "@id": "https://osf.io/vt7jk",
+      "resourceType": [
+        {
+          "@id": "Agent"
+        },
+        {
+          "@id": "Person"
+        }
+      ],
+      "identifier": [
+        {
+          "@value": "https://osf.io/vt7jk"
+        }
+      ],
+      "foaf:familyName": [
+        {
+          "@value": "Muhammad"
+        }
+      ],
+      "foaf:givenName": [
+        {
+          "@value": "A.J."
+        }
+      ],
+      "name": [
+        {
+          "@value": "A.J. Muhammad"
+        }
+      ]
+    }
+  ],
+  "dateCopyrighted": [
+    {
+      "@value": "2018"
+    }
+  ],
+  "description": [
+    {
+      "@value": "Data Pathways and data competencies for library staff."
+    }
+  ],
+  "identifier": [
+    {
+      "@value": "https://osf.io/vxmtz"
+    }
+  ],
+  "dateModified": [
+    {
+      "@value": "2018-06-27"
+    }
+  ],
+  "publisher": [
+    {
+      "@id": "https://osf.io",
+      "resourceType": [
+        {
+          "@id": "Agent"
+        },
+        {
+          "@id": "Organization"
+        }
+      ],
+      "identifier": [
+        {
+          "@value": "https://osf.io"
+        }
+      ],
+      "name": [
+        {
+          "@value": "OSF"
+        }
+      ]
+    }
+  ],
+  "rights": [
+    {
+      "@id": "https://creativecommons.org/licenses/by/4.0/legalcode",
+      "identifier": [
+        {
+          "@value": "https://creativecommons.org/licenses/by/4.0/legalcode"
+        }
+      ],
+      "name": [
+        {
+          "@value": "CC-By Attribution 4.0 International"
+        }
+      ]
+    }
+  ],
+  "title": [
+    {
+      "@value": "2018 American Library Association (ALA) Emerging Leader Group I Poster Presentation"
+    }
+  ],
+  "accessService": [
+    {
+      "@id": "https://osf.io",
+      "resourceType": [
+        {
+          "@id": "Agent"
+        },
+        {
+          "@id": "Organization"
+        }
+      ],
+      "identifier": [
+        {
+          "@value": "https://osf.io"
+        }
+      ],
+      "name": [
+        {
+          "@value": "OSF"
+        }
+      ]
+    }
+  ],
+  "qualifiedAttribution": [
+    {
+      "agent": [
+        {
+          "@id": "https://osf.io/5x83r"
+        }
+      ],
+      "hadRole": [
+        {
+          "@id": "osf:admin-contributor"
+        }
+      ],
+      "osf:order": [
+        {
+          "@value": "0",
+          "@type": "xsd:integer"
+        }
+      ]
+    },
+    {
+      "agent": [
+        {
+          "@id": "https://osf.io/78e2b"
+        }
+      ],
+      "hadRole": [
+        {
+          "@id": "osf:admin-contributor"
+        }
+      ],
+      "osf:order": [
+        {
+          "@value": "4",
+          "@type": "xsd:integer"
+        }
+      ]
+    },
+    {
+      "agent": [
+        {
+          "@id": "https://osf.io/jxerw"
+        }
+      ],
+      "hadRole": [
+        {
+          "@id": "osf:admin-contributor"
+        }
+      ],
+      "osf:order": [
+        {
+          "@value": "1",
+          "@type": "xsd:integer"
+        }
+      ]
+    },
+    {
+      "agent": [
+        {
+          "@id": "https://osf.io/vt7jk"
+        }
+      ],
+      "osf:order": [
+        {
+          "@value": "3",
+          "@type": "xsd:integer"
+        }
+      ],
+      "hadRole": [
+        {
+          "@id": "osf:admin-contributor"
+        }
+      ]
+    },
+    {
+      "osf:order": [
+        {
+          "@value": "2",
+          "@type": "xsd:integer"
+        }
+      ],
+      "hadRole": [
+        {
+          "@id": "osf:admin-contributor"
+        }
+      ],
+      "agent": [
+        {
+          "@id": "https://osf.io/fktbj"
+        }
+      ]
+    }
+  ],
+  "hostingInstitution": [
+    {
+      "@id": "https://cos.io/",
+      "resourceType": [
+        {
+          "@id": "Agent"
+        },
+        {
+          "@id": "Organization"
+        }
+      ],
+      "identifier": [
+        {
+          "@value": "https://cos.io/"
+        },
+        {
+          "@value": "https://ror.org/05d5mza29"
+        }
+      ],
+      "sameAs": [
+        {
+          "@id": "https://ror.org/05d5mza29"
+        }
+      ],
+      "name": [
+        {
+          "@value": "Center for Open Science"
+        }
+      ]
+    }
+  ],
+  "keyword": [
+    {
+      "@value": "data advocacy"
+    },
+    {
+      "@value": "data analysis"
+    },
+    {
+      "@value": "data assessment"
+    },
+    {
+      "@value": "data competence"
+    },
+    {
+      "@value": "data competencies"
+    },
+    {
+      "@value": "data pathways"
+    },
+    {
+      "@value": "data planning"
+    },
+    {
+      "@value": "data research"
+    },
+    {
+      "@value": "data"
+    }
+  ],
+  "supplements": [
+    {
+      "@id": "https://osf.io/rfjxk",
+      "resourceType": [
+        {
+          "@id": "Preprint"
+        }
+      ],
+      "dateCreated": [
+        {
+          "@value": "2018-06-27"
+        }
+      ],
+      "creator": [
+        {
+          "@id": "https://osf.io/5x83r",
+          "resourceType": [
+            {
+              "@id": "Agent"
+            },
+            {
+              "@id": "Person"
+            }
+          ],
+          "identifier": [
+            {
+              "@value": "https://osf.io/5x83r"
+            }
+          ],
+          "foaf:familyName": [
+            {
+              "@value": "Chen"
+            }
+          ],
+          "foaf:givenName": [
+            {
+              "@value": "Crystal"
+            }
+          ],
+          "name": [
+            {
+              "@value": "Crystal Chen"
+            }
+          ]
+        },
+        {
+          "@id": "https://osf.io/78e2b",
+          "resourceType": [
+            {
+              "@id": "Agent"
+            },
+            {
+              "@id": "Person"
+            }
+          ],
+          "identifier": [
+            {
+              "@value": "https://osf.io/78e2b"
+            }
+          ],
+          "foaf:familyName": [
+            {
+              "@value": "Nickerson"
+            }
+          ],
+          "foaf:givenName": [
+            {
+              "@value": "Claire"
+            }
+          ],
+          "name": [
+            {
+              "@value": "Claire Nickerson"
+            }
+          ]
+        },
+        {
+          "@id": "https://osf.io/fktbj",
+          "resourceType": [
+            {
+              "@id": "Agent"
+            },
+            {
+              "@id": "Person"
+            }
+          ],
+          "identifier": [
+            {
+              "@value": "https://orcid.org/0000-0002-4089-3099"
+            },
+            {
+              "@value": "https://osf.io/fktbj"
+            }
+          ],
+          "sameAs": [
+            {
+              "@id": "https://orcid.org/0000-0002-4089-3099"
+            }
+          ],
+          "foaf:familyName": [
+            {
+              "@value": "Mandani"
+            }
+          ],
+          "foaf:givenName": [
+            {
+              "@value": "Aurelia"
+            }
+          ],
+          "name": [
+            {
+              "@value": "Aurelia Mandani"
+            }
+          ]
+        },
+        {
+          "@id": "https://osf.io/jxerw",
+          "resourceType": [
+            {
+              "@id": "Agent"
+            },
+            {
+              "@id": "Person"
+            }
+          ],
+          "identifier": [
+            {
+              "@value": "https://osf.io/jxerw"
+            }
+          ],
+          "foaf:familyName": [
+            {
+              "@value": "Drake"
+            }
+          ],
+          "foaf:givenName": [
+            {
+              "@value": "Tracy"
+            }
+          ],
+          "name": [
+            {
+              "@value": "Tracy Drake"
+            }
+          ]
+        },
+        {
+          "@id": "https://osf.io/vt7jk",
+          "resourceType": [
+            {
+              "@id": "Agent"
+            },
+            {
+              "@id": "Person"
+            }
+          ],
+          "identifier": [
+            {
+              "@value": "https://osf.io/vt7jk"
+            }
+          ],
+          "foaf:familyName": [
+            {
+              "@value": "Muhammad"
+            }
+          ],
+          "foaf:givenName": [
+            {
+              "@value": "A.J."
+            }
+          ],
+          "name": [
+            {
+              "@value": "A.J. Muhammad"
+            }
+          ]
+        }
+      ],
+      "dateCopyrighted": [
+        {
+          "@value": "2018"
+        }
+      ],
+      "identifier": [
+        {
+          "@value": "https://doi.org/10.31229/osf.io/rfjxk"
+        },
+        {
+          "@value": "https://osf.io/rfjxk"
+        }
+      ],
+      "publisher": [
+        {
+          "@id": "https://osf.io/preprints/lissa",
+          "resourceType": [
+            {
+              "@id": "Agent"
+            },
+            {
+              "@id": "Organization"
+            }
+          ],
+          "identifier": [
+            {
+              "@value": "https://osf.io/preprints/lissa"
+            }
+          ],
+          "name": [
+            {
+              "@value": "LIS Scholarship Archive"
+            }
+          ]
+        }
+      ],
+      "rights": [
+        {
+          "@id": "https://creativecommons.org/licenses/by/4.0/legalcode",
+          "identifier": [
+            {
+              "@value": "https://creativecommons.org/licenses/by/4.0/legalcode"
+            }
+          ],
+          "name": [
+            {
+              "@value": "CC-By Attribution 4.0 International"
+            }
+          ]
+        }
+      ],
+      "title": [
+        {
+          "@value": "2018 American Library Association (ALA) Emerging Leader Group I Poster Presentation"
+        }
+      ],
+      "resourceNature": [
+        {
+          "@id": "datacite:Preprint",
+          "displayLabel": [
+            {
+              "@value": "Preprint",
+              "@language": "en"
+            }
+          ]
+        }
+      ],
+      "sameAs": [
+        {
+          "@id": "https://doi.org/10.31229/osf.io/rfjxk"
+        }
+      ]
+    }
+  ],
+  "storageByteCount": [
+    {
+      "@value": "0",
+      "@type": "xsd:integer"
+    }
+  ],
+  "storageRegion": [
+    {
+      "@id": "https://api.osf.io/v2/regions/us/",
+      "prefLabel": [
+        {
+          "@value": "United States",
+          "@language": "en"
+        }
+      ]
+    }
+  ],
+  "foaf:isPrimaryTopicOf": [
+    {
+      "@id": "https://share.osf.io/trove/index-card/d85910e2-0a44-40bd-baa6-196eb9a6e003"
+    }
+  ]
+},{
+  "@id": "https://osf.io/hwngd",
+  "resourceType": [
+    {
+      "@id": "ProjectComponent"
+    }
+  ],
+  "dateCreated": [
+    {
+      "@value": "2019-09-23"
+    }
+  ],
+  "creator": [
+    {
+      "@id": "https://osf.io/86nqt",
+      "resourceType": [
+        {
+          "@id": "Agent"
+        },
+        {
+          "@id": "Person"
+        }
+      ],
+      "identifier": [
+        {
+          "@value": "http://anavangulick.com"
+        },
+        {
+          "@value": "http://scholar.google.com/citations?user=nXHeJdQAAAAJ"
+        },
+        {
+          "@value": "https://osf.io/86nqt"
+        }
+      ],
+      "foaf:familyName": [
+        {
+          "@value": "Van Gulick"
+        }
+      ],
+      "foaf:givenName": [
+        {
+          "@value": "Ana"
+        }
+      ],
+      "name": [
+        {
+          "@value": "Ana Van Gulick"
+        }
+      ],
+      "affiliation": [
+        {
+          "@id": "https://ror.org/05x2bcf33",
+          "resourceType": [
+            {
+              "@id": "Agent"
+            },
+            {
+              "@id": "Organization"
+            }
+          ],
+          "identifier": [
+            {
+              "@value": "http://www.cmu.edu/index.shtml"
+            },
+            {
+              "@value": "https://ror.org/05x2bcf33"
+            }
+          ],
+          "name": [
+            {
+              "@value": "Carnegie Mellon University"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "@id": "https://osf.io/wj8e7",
+      "resourceType": [
+        {
+          "@id": "Agent"
+        },
+        {
+          "@id": "Person"
+        }
+      ],
+      "identifier": [
+        {
+          "@value": "http://github.com/hannahcgunderman"
+        },
+        {
+          "@value": "https://hannahcgunderman.github.io/personal-site/"
+        },
+        {
+          "@value": "https://osf.io/wj8e7"
+        },
+        {
+          "@value": "https://www.linkedin.com/hannahcgunderman"
+        }
+      ],
+      "foaf:familyName": [
+        {
+          "@value": "Gunderman"
+        }
+      ],
+      "foaf:givenName": [
+        {
+          "@value": "Hannah"
+        }
+      ],
+      "name": [
+        {
+          "@value": "Hannah C. Gunderman"
+        }
+      ],
+      "affiliation": [
+        {
+          "@id": "https://ror.org/05x2bcf33",
+          "resourceType": [
+            {
+              "@id": "Agent"
+            },
+            {
+              "@id": "Organization"
+            }
+          ],
+          "identifier": [
+            {
+              "@value": "http://www.cmu.edu/index.shtml"
+            },
+            {
+              "@value": "https://ror.org/05x2bcf33"
+            }
+          ],
+          "name": [
+            {
+              "@value": "Carnegie Mellon University"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "dateCopyrighted": [
+    {
+      "@value": "2019"
+    }
+  ],
+  "hasPart": [
+    {
+      "@id": "https://osf.io/29rh5",
+      "resourceType": [
+        {
+          "@id": "ProjectComponent"
+        }
+      ],
+      "dateCreated": [
+        {
+          "@value": "2021-03-04"
+        }
+      ],
+      "creator": [
+        {
+          "@id": "https://osf.io/wj8e7",
+          "resourceType": [
+            {
+              "@id": "Agent"
+            },
+            {
+              "@id": "Person"
+            }
+          ],
+          "identifier": [
+            {
+              "@value": "http://github.com/hannahcgunderman"
+            },
+            {
+              "@value": "https://hannahcgunderman.github.io/personal-site/"
+            },
+            {
+              "@value": "https://osf.io/wj8e7"
+            },
+            {
+              "@value": "https://www.linkedin.com/hannahcgunderman"
+            }
+          ],
+          "foaf:familyName": [
+            {
+              "@value": "Gunderman"
+            }
+          ],
+          "foaf:givenName": [
+            {
+              "@value": "Hannah"
+            }
+          ],
+          "name": [
+            {
+              "@value": "Hannah C. Gunderman"
+            }
+          ],
+          "affiliation": [
+            {
+              "@id": "https://ror.org/05x2bcf33",
+              "resourceType": [
+                {
+                  "@id": "Agent"
+                },
+                {
+                  "@id": "Organization"
+                }
+              ],
+              "identifier": [
+                {
+                  "@value": "http://www.cmu.edu/index.shtml"
+                },
+                {
+                  "@value": "https://ror.org/05x2bcf33"
+                }
+              ],
+              "name": [
+                {
+                  "@value": "Carnegie Mellon University"
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "dateCopyrighted": [
+        {
+          "@value": "2019"
+        }
+      ],
+      "identifier": [
+        {
+          "@value": "https://osf.io/29rh5"
+        }
+      ],
+      "publisher": [
+        {
+          "@id": "https://osf.io",
+          "resourceType": [
+            {
+              "@id": "Agent"
+            },
+            {
+              "@id": "Organization"
+            }
+          ],
+          "identifier": [
+            {
+              "@value": "https://osf.io"
+            }
+          ],
+          "name": [
+            {
+              "@value": "OSF"
+            }
+          ]
+        }
+      ],
+      "rights": [
+        {
+          "@id": "https://creativecommons.org/licenses/by/4.0/legalcode",
+          "identifier": [
+            {
+              "@value": "https://creativecommons.org/licenses/by/4.0/legalcode"
+            }
+          ],
+          "name": [
+            {
+              "@value": "CC-By Attribution 4.0 International"
+            }
+          ]
+        }
+      ],
+      "title": [
+        {
+          "@value": "Writing Data Management Plans"
+        }
+      ],
+      "affiliation": [
+        {
+          "@id": "https://ror.org/05x2bcf33",
+          "resourceType": [
+            {
+              "@id": "Agent"
+            },
+            {
+              "@id": "Organization"
+            }
+          ],
+          "identifier": [
+            {
+              "@value": "http://www.cmu.edu/index.shtml"
+            },
+            {
+              "@value": "https://ror.org/05x2bcf33"
+            }
+          ],
+          "name": [
+            {
+              "@value": "Carnegie Mellon University"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "@id": "https://osf.io/8srkf",
+      "resourceType": [
+        {
+          "@id": "ProjectComponent"
+        }
+      ],
+      "dateCreated": [
+        {
+          "@value": "2021-03-04"
+        }
+      ],
+      "creator": [
+        {
+          "@id": "https://osf.io/wj8e7",
+          "resourceType": [
+            {
+              "@id": "Agent"
+            },
+            {
+              "@id": "Person"
+            }
+          ],
+          "identifier": [
+            {
+              "@value": "http://github.com/hannahcgunderman"
+            },
+            {
+              "@value": "https://hannahcgunderman.github.io/personal-site/"
+            },
+            {
+              "@value": "https://osf.io/wj8e7"
+            },
+            {
+              "@value": "https://www.linkedin.com/hannahcgunderman"
+            }
+          ],
+          "foaf:familyName": [
+            {
+              "@value": "Gunderman"
+            }
+          ],
+          "foaf:givenName": [
+            {
+              "@value": "Hannah"
+            }
+          ],
+          "name": [
+            {
+              "@value": "Hannah C. Gunderman"
+            }
+          ],
+          "affiliation": [
+            {
+              "@id": "https://ror.org/05x2bcf33",
+              "resourceType": [
+                {
+                  "@id": "Agent"
+                },
+                {
+                  "@id": "Organization"
+                }
+              ],
+              "identifier": [
+                {
+                  "@value": "http://www.cmu.edu/index.shtml"
+                },
+                {
+                  "@value": "https://ror.org/05x2bcf33"
+                }
+              ],
+              "name": [
+                {
+                  "@value": "Carnegie Mellon University"
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "dateCopyrighted": [
+        {
+          "@value": "2019"
+        }
+      ],
+      "identifier": [
+        {
+          "@value": "https://osf.io/8srkf"
+        }
+      ],
+      "publisher": [
+        {
+          "@id": "https://osf.io",
+          "resourceType": [
+            {
+              "@id": "Agent"
+            },
+            {
+              "@id": "Organization"
+            }
+          ],
+          "identifier": [
+            {
+              "@value": "https://osf.io"
+            }
+          ],
+          "name": [
+            {
+              "@value": "OSF"
+            }
+          ]
+        }
+      ],
+      "rights": [
+        {
+          "@id": "https://creativecommons.org/licenses/by/4.0/legalcode",
+          "identifier": [
+            {
+              "@value": "https://creativecommons.org/licenses/by/4.0/legalcode"
+            }
+          ],
+          "name": [
+            {
+              "@value": "CC-By Attribution 4.0 International"
+            }
+          ]
+        }
+      ],
+      "title": [
+        {
+          "@value": "Data and File Management Tools"
+        }
+      ],
+      "affiliation": [
+        {
+          "@id": "https://ror.org/05x2bcf33",
+          "resourceType": [
+            {
+              "@id": "Agent"
+            },
+            {
+              "@id": "Organization"
+            }
+          ],
+          "identifier": [
+            {
+              "@value": "http://www.cmu.edu/index.shtml"
+            },
+            {
+              "@value": "https://ror.org/05x2bcf33"
+            }
+          ],
+          "name": [
+            {
+              "@value": "Carnegie Mellon University"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "@id": "https://osf.io/uvqe2",
+      "resourceType": [
+        {
+          "@id": "ProjectComponent"
+        }
+      ],
+      "dateCreated": [
+        {
+          "@value": "2021-03-04"
+        }
+      ],
+      "creator": [
+        {
+          "@id": "https://osf.io/34rdq",
+          "resourceType": [
+            {
+              "@id": "Agent"
+            },
+            {
+              "@id": "Person"
+            }
+          ],
+          "identifier": [
+            {
+              "@value": "https://osf.io/34rdq"
+            }
+          ],
+          "foaf:familyName": [
+            {
+              "@value": "Werlinich"
+            }
+          ],
+          "foaf:givenName": [
+            {
+              "@value": "Ashley"
+            }
+          ],
+          "name": [
+            {
+              "@value": "Ashley Werlinich"
+            }
+          ],
+          "affiliation": [
+            {
+              "@id": "https://ror.org/05x2bcf33",
+              "resourceType": [
+                {
+                  "@id": "Agent"
+                },
+                {
+                  "@id": "Organization"
+                }
+              ],
+              "identifier": [
+                {
+                  "@value": "http://www.cmu.edu/index.shtml"
+                },
+                {
+                  "@value": "https://ror.org/05x2bcf33"
+                }
+              ],
+              "name": [
+                {
+                  "@value": "Carnegie Mellon University"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "@id": "https://osf.io/wj8e7",
+          "resourceType": [
+            {
+              "@id": "Agent"
+            },
+            {
+              "@id": "Person"
+            }
+          ],
+          "identifier": [
+            {
+              "@value": "http://github.com/hannahcgunderman"
+            },
+            {
+              "@value": "https://hannahcgunderman.github.io/personal-site/"
+            },
+            {
+              "@value": "https://osf.io/wj8e7"
+            },
+            {
+              "@value": "https://www.linkedin.com/hannahcgunderman"
+            }
+          ],
+          "foaf:familyName": [
+            {
+              "@value": "Gunderman"
+            }
+          ],
+          "foaf:givenName": [
+            {
+              "@value": "Hannah"
+            }
+          ],
+          "name": [
+            {
+              "@value": "Hannah C. Gunderman"
+            }
+          ],
+          "affiliation": [
+            {
+              "@id": "https://ror.org/05x2bcf33",
+              "resourceType": [
+                {
+                  "@id": "Agent"
+                },
+                {
+                  "@id": "Organization"
+                }
+              ],
+              "identifier": [
+                {
+                  "@value": "http://www.cmu.edu/index.shtml"
+                },
+                {
+                  "@value": "https://ror.org/05x2bcf33"
+                }
+              ],
+              "name": [
+                {
+                  "@value": "Carnegie Mellon University"
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "dateCopyrighted": [
+        {
+          "@value": "2019"
+        }
+      ],
+      "identifier": [
+        {
+          "@value": "https://osf.io/uvqe2"
+        }
+      ],
+      "publisher": [
+        {
+          "@id": "https://osf.io",
+          "resourceType": [
+            {
+              "@id": "Agent"
+            },
+            {
+              "@id": "Organization"
+            }
+          ],
+          "identifier": [
+            {
+              "@value": "https://osf.io"
+            }
+          ],
+          "name": [
+            {
+              "@value": "OSF"
+            }
+          ]
+        }
+      ],
+      "rights": [
+        {
+          "@id": "https://creativecommons.org/licenses/by/4.0/legalcode",
+          "identifier": [
+            {
+              "@value": "https://creativecommons.org/licenses/by/4.0/legalcode"
+            }
+          ],
+          "name": [
+            {
+              "@value": "CC-By Attribution 4.0 International"
+            }
+          ]
+        }
+      ],
+      "title": [
+        {
+          "@value": "Data Management in Popular Culture"
+        }
+      ],
+      "affiliation": [
+        {
+          "@id": "https://ror.org/05x2bcf33",
+          "resourceType": [
+            {
+              "@id": "Agent"
+            },
+            {
+              "@id": "Organization"
+            }
+          ],
+          "identifier": [
+            {
+              "@value": "http://www.cmu.edu/index.shtml"
+            },
+            {
+              "@value": "https://ror.org/05x2bcf33"
+            }
+          ],
+          "name": [
+            {
+              "@value": "Carnegie Mellon University"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "@id": "https://osf.io/w5dt2",
+      "resourceType": [
+        {
+          "@id": "ProjectComponent"
+        }
+      ],
+      "dateCreated": [
+        {
+          "@value": "2021-03-04"
+        }
+      ],
+      "creator": [
+        {
+          "@id": "https://osf.io/wj8e7",
+          "resourceType": [
+            {
+              "@id": "Agent"
+            },
+            {
+              "@id": "Person"
+            }
+          ],
+          "identifier": [
+            {
+              "@value": "http://github.com/hannahcgunderman"
+            },
+            {
+              "@value": "https://hannahcgunderman.github.io/personal-site/"
+            },
+            {
+              "@value": "https://osf.io/wj8e7"
+            },
+            {
+              "@value": "https://www.linkedin.com/hannahcgunderman"
+            }
+          ],
+          "foaf:familyName": [
+            {
+              "@value": "Gunderman"
+            }
+          ],
+          "foaf:givenName": [
+            {
+              "@value": "Hannah"
+            }
+          ],
+          "name": [
+            {
+              "@value": "Hannah C. Gunderman"
+            }
+          ],
+          "affiliation": [
+            {
+              "@id": "https://ror.org/05x2bcf33",
+              "resourceType": [
+                {
+                  "@id": "Agent"
+                },
+                {
+                  "@id": "Organization"
+                }
+              ],
+              "identifier": [
+                {
+                  "@value": "http://www.cmu.edu/index.shtml"
+                },
+                {
+                  "@value": "https://ror.org/05x2bcf33"
+                }
+              ],
+              "name": [
+                {
+                  "@value": "Carnegie Mellon University"
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "dateCopyrighted": [
+        {
+          "@value": "2019"
+        }
+      ],
+      "identifier": [
+        {
+          "@value": "https://osf.io/w5dt2"
+        }
+      ],
+      "publisher": [
+        {
+          "@id": "https://osf.io",
+          "resourceType": [
+            {
+              "@id": "Agent"
+            },
+            {
+              "@id": "Organization"
+            }
+          ],
+          "identifier": [
+            {
+              "@value": "https://osf.io"
+            }
+          ],
+          "name": [
+            {
+              "@value": "OSF"
+            }
+          ]
+        }
+      ],
+      "rights": [
+        {
+          "@id": "https://creativecommons.org/licenses/by/4.0/legalcode",
+          "identifier": [
+            {
+              "@value": "https://creativecommons.org/licenses/by/4.0/legalcode"
+            }
+          ],
+          "name": [
+            {
+              "@value": "CC-By Attribution 4.0 International"
+            }
+          ]
+        }
+      ],
+      "title": [
+        {
+          "@value": "Data Management 101"
+        }
+      ],
+      "affiliation": [
+        {
+          "@id": "https://ror.org/05x2bcf33",
+          "resourceType": [
+            {
+              "@id": "Agent"
+            },
+            {
+              "@id": "Organization"
+            }
+          ],
+          "identifier": [
+            {
+              "@value": "http://www.cmu.edu/index.shtml"
+            },
+            {
+              "@value": "https://ror.org/05x2bcf33"
+            }
+          ],
+          "name": [
+            {
+              "@value": "Carnegie Mellon University"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "identifier": [
+    {
+      "@value": "https://doi.org/10.17605/OSF.IO/HWNGD"
+    },
+    {
+      "@value": "https://osf.io/hwngd"
+    }
+  ],
+  "isPartOf": [
+    {
+      "@id": "https://osf.io/r9bju",
+      "resourceType": [
+        {
+          "@id": "ProjectComponent"
+        }
+      ],
+      "dateCreated": [
+        {
+          "@value": "2019-05-06"
+        }
+      ],
+      "creator": [
+        {
+          "@id": "https://osf.io/7my45",
+          "resourceType": [
+            {
+              "@id": "Agent"
+            },
+            {
+              "@id": "Person"
+            }
+          ],
+          "identifier": [
+            {
+              "@value": "https://osf.io/7my45"
+            }
+          ],
+          "foaf:familyName": [
+            {
+              "@value": "Gainey"
+            }
+          ],
+          "foaf:givenName": [
+            {
+              "@value": "Melanie"
+            }
+          ],
+          "name": [
+            {
+              "@value": "Melanie Gainey"
+            }
+          ],
+          "affiliation": [
+            {
+              "@id": "https://ror.org/05x2bcf33",
+              "resourceType": [
+                {
+                  "@id": "Agent"
+                },
+                {
+                  "@id": "Organization"
+                }
+              ],
+              "identifier": [
+                {
+                  "@value": "http://www.cmu.edu/index.shtml"
+                },
+                {
+                  "@value": "https://ror.org/05x2bcf33"
+                }
+              ],
+              "name": [
+                {
+                  "@value": "Carnegie Mellon University"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "@id": "https://osf.io/86nqt",
+          "resourceType": [
+            {
+              "@id": "Agent"
+            },
+            {
+              "@id": "Person"
+            }
+          ],
+          "identifier": [
+            {
+              "@value": "http://anavangulick.com"
+            },
+            {
+              "@value": "http://scholar.google.com/citations?user=nXHeJdQAAAAJ"
+            },
+            {
+              "@value": "https://osf.io/86nqt"
+            }
+          ],
+          "foaf:familyName": [
+            {
+              "@value": "Van Gulick"
+            }
+          ],
+          "foaf:givenName": [
+            {
+              "@value": "Ana"
+            }
+          ],
+          "name": [
+            {
+              "@value": "Ana Van Gulick"
+            }
+          ],
+          "affiliation": [
+            {
+              "@id": "https://ror.org/05x2bcf33",
+              "resourceType": [
+                {
+                  "@id": "Agent"
+                },
+                {
+                  "@id": "Organization"
+                }
+              ],
+              "identifier": [
+                {
+                  "@value": "http://www.cmu.edu/index.shtml"
+                },
+                {
+                  "@value": "https://ror.org/05x2bcf33"
+                }
+              ],
+              "name": [
+                {
+                  "@value": "Carnegie Mellon University"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "@id": "https://osf.io/f34ut",
+          "resourceType": [
+            {
+              "@id": "Agent"
+            },
+            {
+              "@id": "Person"
+            }
+          ],
+          "identifier": [
+            {
+              "@value": "http://github.com/chaszg"
+            },
+            {
+              "@value": "https://chaszg.github.io/"
+            },
+            {
+              "@value": "https://osf.io/f34ut"
+            }
+          ],
+          "foaf:familyName": [
+            {
+              "@value": "Griego"
+            }
+          ],
+          "foaf:givenName": [
+            {
+              "@value": "Chasz"
+            }
+          ],
+          "name": [
+            {
+              "@value": "Chasz Griego"
+            }
+          ],
+          "affiliation": [
+            {
+              "@id": "https://ror.org/05x2bcf33",
+              "resourceType": [
+                {
+                  "@id": "Agent"
+                },
+                {
+                  "@id": "Organization"
+                }
+              ],
+              "identifier": [
+                {
+                  "@value": "http://www.cmu.edu/index.shtml"
+                },
+                {
+                  "@value": "https://ror.org/05x2bcf33"
+                }
+              ],
+              "name": [
+                {
+                  "@value": "Carnegie Mellon University"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "@id": "https://osf.io/fx8en",
+          "resourceType": [
+            {
+              "@id": "Agent"
+            },
+            {
+              "@id": "Person"
+            }
+          ],
+          "identifier": [
+            {
+              "@value": "https://osf.io/fx8en"
+            }
+          ],
+          "foaf:familyName": [
+            {
+              "@value": "Benner"
+            }
+          ],
+          "foaf:givenName": [
+            {
+              "@value": "Jessica"
+            }
+          ],
+          "name": [
+            {
+              "@value": "Jessica Benner"
+            }
+          ],
+          "affiliation": [
+            {
+              "@id": "https://ror.org/05x2bcf33",
+              "resourceType": [
+                {
+                  "@id": "Agent"
+                },
+                {
+                  "@id": "Organization"
+                }
+              ],
+              "identifier": [
+                {
+                  "@value": "http://www.cmu.edu/index.shtml"
+                },
+                {
+                  "@value": "https://ror.org/05x2bcf33"
+                }
+              ],
+              "name": [
+                {
+                  "@value": "Carnegie Mellon University"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "@id": "https://osf.io/mf5cs",
+          "resourceType": [
+            {
+              "@id": "Agent"
+            },
+            {
+              "@id": "Person"
+            }
+          ],
+          "identifier": [
+            {
+              "@value": "https://orcid.org/0000-0002-8301-5106"
+            },
+            {
+              "@value": "https://osf.io/mf5cs"
+            }
+          ],
+          "sameAs": [
+            {
+              "@id": "https://orcid.org/0000-0002-8301-5106"
+            }
+          ],
+          "foaf:familyName": [
+            {
+              "@value": "Young"
+            }
+          ],
+          "foaf:givenName": [
+            {
+              "@value": "Sarah"
+            }
+          ],
+          "name": [
+            {
+              "@value": "Sarah Young"
+            }
+          ],
+          "affiliation": [
+            {
+              "@id": "https://ror.org/05x2bcf33",
+              "resourceType": [
+                {
+                  "@id": "Agent"
+                },
+                {
+                  "@id": "Organization"
+                }
+              ],
+              "identifier": [
+                {
+                  "@value": "http://www.cmu.edu/index.shtml"
+                },
+                {
+                  "@value": "https://ror.org/05x2bcf33"
+                }
+              ],
+              "name": [
+                {
+                  "@value": "Carnegie Mellon University"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "@id": "https://osf.io/mjghx",
+          "resourceType": [
+            {
+              "@id": "Agent"
+            },
+            {
+              "@id": "Person"
+            }
+          ],
+          "identifier": [
+            {
+              "@value": "https://osf.io/mjghx"
+            }
+          ],
+          "foaf:familyName": [
+            {
+              "@value": "Slayton"
+            }
+          ],
+          "foaf:givenName": [
+            {
+              "@value": "Emma"
+            }
+          ],
+          "name": [
+            {
+              "@value": "Emma Slayton"
+            }
+          ],
+          "affiliation": [
+            {
+              "@id": "https://ror.org/05x2bcf33",
+              "resourceType": [
+                {
+                  "@id": "Agent"
+                },
+                {
+                  "@id": "Organization"
+                }
+              ],
+              "identifier": [
+                {
+                  "@value": "http://www.cmu.edu/index.shtml"
+                },
+                {
+                  "@value": "https://ror.org/05x2bcf33"
+                }
+              ],
+              "name": [
+                {
+                  "@value": "Carnegie Mellon University"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "@id": "https://osf.io/scz4y",
+          "resourceType": [
+            {
+              "@id": "Agent"
+            },
+            {
+              "@id": "Person"
+            }
+          ],
+          "identifier": [
+            {
+              "@value": "https://orcid.org/0000-0003-0121-4257"
+            },
+            {
+              "@value": "https://osf.io/scz4y"
+            }
+          ],
+          "sameAs": [
+            {
+              "@id": "https://orcid.org/0000-0003-0121-4257"
+            }
+          ],
+          "foaf:familyName": [
+            {
+              "@value": "Wang"
+            }
+          ],
+          "foaf:givenName": [
+            {
+              "@value": "Huajin"
+            }
+          ],
+          "name": [
+            {
+              "@value": "Huajin Wang"
+            }
+          ],
+          "affiliation": [
+            {
+              "@id": "https://ror.org/05d5mza29",
+              "resourceType": [
+                {
+                  "@id": "Agent"
+                },
+                {
+                  "@id": "Organization"
+                }
+              ],
+              "identifier": [
+                {
+                  "@value": "https://ror.org/05d5mza29"
+                }
+              ],
+              "name": [
+                {
+                  "@value": "Center For Open Science"
+                }
+              ]
+            },
+            {
+              "@id": "https://ror.org/05x2bcf33",
+              "resourceType": [
+                {
+                  "@id": "Agent"
+                },
+                {
+                  "@id": "Organization"
+                }
+              ],
+              "identifier": [
+                {
+                  "@value": "http://www.cmu.edu/index.shtml"
+                },
+                {
+                  "@value": "https://ror.org/05x2bcf33"
+                }
+              ],
+              "name": [
+                {
+                  "@value": "Carnegie Mellon University"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "@id": "https://osf.io/wj8e7",
+          "resourceType": [
+            {
+              "@id": "Agent"
+            },
+            {
+              "@id": "Person"
+            }
+          ],
+          "identifier": [
+            {
+              "@value": "http://github.com/hannahcgunderman"
+            },
+            {
+              "@value": "https://hannahcgunderman.github.io/personal-site/"
+            },
+            {
+              "@value": "https://osf.io/wj8e7"
+            },
+            {
+              "@value": "https://www.linkedin.com/hannahcgunderman"
+            }
+          ],
+          "foaf:familyName": [
+            {
+              "@value": "Gunderman"
+            }
+          ],
+          "foaf:givenName": [
+            {
+              "@value": "Hannah"
+            }
+          ],
+          "name": [
+            {
+              "@value": "Hannah C. Gunderman"
+            }
+          ],
+          "affiliation": [
+            {
+              "@id": "https://ror.org/05x2bcf33",
+              "resourceType": [
+                {
+                  "@id": "Agent"
+                },
+                {
+                  "@id": "Organization"
+                }
+              ],
+              "identifier": [
+                {
+                  "@value": "http://www.cmu.edu/index.shtml"
+                },
+                {
+                  "@value": "https://ror.org/05x2bcf33"
+                }
+              ],
+              "name": [
+                {
+                  "@value": "Carnegie Mellon University"
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "dateCopyrighted": [
+        {
+          "@value": "2019"
+        }
+      ],
+      "identifier": [
+        {
+          "@value": "https://osf.io/r9bju"
+        }
+      ],
+      "publisher": [
+        {
+          "@id": "https://osf.io",
+          "resourceType": [
+            {
+              "@id": "Agent"
+            },
+            {
+              "@id": "Organization"
+            }
+          ],
+          "identifier": [
+            {
+              "@value": "https://osf.io"
+            }
+          ],
+          "name": [
+            {
+              "@value": "OSF"
+            }
+          ]
+        }
+      ],
+      "rights": [
+        {
+          "@id": "https://creativecommons.org/licenses/by/4.0/legalcode",
+          "identifier": [
+            {
+              "@value": "https://creativecommons.org/licenses/by/4.0/legalcode"
+            }
+          ],
+          "name": [
+            {
+              "@value": "CC-By Attribution 4.0 International"
+            }
+          ]
+        }
+      ],
+      "title": [
+        {
+          "@value": "Workshops"
+        }
+      ],
+      "affiliation": [
+        {
+          "@id": "https://ror.org/05x2bcf33",
+          "resourceType": [
+            {
+              "@id": "Agent"
+            },
+            {
+              "@id": "Organization"
+            }
+          ],
+          "identifier": [
+            {
+              "@value": "http://www.cmu.edu/index.shtml"
+            },
+            {
+              "@value": "https://ror.org/05x2bcf33"
+            }
+          ],
+          "name": [
+            {
+              "@value": "Carnegie Mellon University"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "dateModified": [
+    {
+      "@value": "2021-03-04"
+    }
+  ],
+  "publisher": [
+    {
+      "@id": "https://osf.io",
+      "resourceType": [
+        {
+          "@id": "Agent"
+        },
+        {
+          "@id": "Organization"
+        }
+      ],
+      "identifier": [
+        {
+          "@value": "https://osf.io"
+        }
+      ],
+      "name": [
+        {
+          "@value": "OSF"
+        }
+      ]
+    }
+  ],
+  "rights": [
+    {
+      "@id": "https://creativecommons.org/licenses/by/4.0/legalcode",
+      "identifier": [
+        {
+          "@value": "https://creativecommons.org/licenses/by/4.0/legalcode"
+        }
+      ],
+      "name": [
+        {
+          "@value": "CC-By Attribution 4.0 International"
+        }
+      ]
+    }
+  ],
+  "title": [
+    {
+      "@value": "Research Data Management"
+    }
+  ],
+  "sameAs": [
+    {
+      "@id": "https://doi.org/10.17605/OSF.IO/HWNGD"
+    }
+  ],
+  "accessService": [
+    {
+      "@id": "https://osf.io",
+      "resourceType": [
+        {
+          "@id": "Agent"
+        },
+        {
+          "@id": "Organization"
+        }
+      ],
+      "identifier": [
+        {
+          "@value": "https://osf.io"
+        }
+      ],
+      "name": [
+        {
+          "@value": "OSF"
+        }
+      ]
+    }
+  ],
+  "qualifiedAttribution": [
+    {
+      "hadRole": [
+        {
+          "@id": "osf:write-contributor"
+        }
+      ],
+      "agent": [
+        {
+          "@id": "https://osf.io/wj8e7"
+        }
+      ],
+      "osf:order": [
+        {
+          "@value": "1",
+          "@type": "xsd:integer"
+        }
+      ]
+    },
+    {
+      "osf:order": [
+        {
+          "@value": "0",
+          "@type": "xsd:integer"
+        }
+      ],
+      "agent": [
+        {
+          "@id": "https://osf.io/86nqt"
+        }
+      ],
+      "hadRole": [
+        {
+          "@id": "osf:admin-contributor"
+        }
+      ]
+    }
+  ],
+  "affiliation": [
+    {
+      "@id": "https://ror.org/05x2bcf33",
+      "resourceType": [
+        {
+          "@id": "Agent"
+        },
+        {
+          "@id": "Organization"
+        }
+      ],
+      "identifier": [
+        {
+          "@value": "http://www.cmu.edu/index.shtml"
+        },
+        {
+          "@value": "https://ror.org/05x2bcf33"
+        }
+      ],
+      "name": [
+        {
+          "@value": "Carnegie Mellon University"
+        }
+      ]
+    }
+  ],
+  "hasRoot": [
+    {
+      "@id": "https://osf.io/ktnye",
+      "resourceType": [
+        {
+          "@id": "Project"
+        }
+      ],
+      "dateCreated": [
+        {
+          "@value": "2019-04-29"
+        }
+      ],
+      "creator": [
+        {
+          "@id": "https://osf.io/34rdq",
+          "resourceType": [
+            {
+              "@id": "Agent"
+            },
+            {
+              "@id": "Person"
+            }
+          ],
+          "identifier": [
+            {
+              "@value": "https://osf.io/34rdq"
+            }
+          ],
+          "foaf:familyName": [
+            {
+              "@value": "Werlinich"
+            }
+          ],
+          "foaf:givenName": [
+            {
+              "@value": "Ashley"
+            }
+          ],
+          "name": [
+            {
+              "@value": "Ashley Werlinich"
+            }
+          ],
+          "affiliation": [
+            {
+              "@id": "https://ror.org/05x2bcf33",
+              "resourceType": [
+                {
+                  "@id": "Agent"
+                },
+                {
+                  "@id": "Organization"
+                }
+              ],
+              "identifier": [
+                {
+                  "@value": "http://www.cmu.edu/index.shtml"
+                },
+                {
+                  "@value": "https://ror.org/05x2bcf33"
+                }
+              ],
+              "name": [
+                {
+                  "@value": "Carnegie Mellon University"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "@id": "https://osf.io/4y3nf",
+          "resourceType": [
+            {
+              "@id": "Agent"
+            },
+            {
+              "@id": "Person"
+            }
+          ],
+          "identifier": [
+            {
+              "@value": "https://orcid.org/0000-0003-3431-3892"
+            },
+            {
+              "@value": "https://osf.io/4y3nf"
+            },
+            {
+              "@value": "https://www.linkedin.com/in/tatiana-usova-4132432/"
+            }
+          ],
+          "sameAs": [
+            {
+              "@id": "https://orcid.org/0000-0003-3431-3892"
+            }
+          ],
+          "foaf:familyName": [
+            {
+              "@value": "Usova"
+            }
+          ],
+          "foaf:givenName": [
+            {
+              "@value": "Tatiana"
+            }
+          ],
+          "name": [
+            {
+              "@value": "Tatiana Usova"
+            }
+          ],
+          "affiliation": [
+            {
+              "@id": "https://ror.org/05x2bcf33",
+              "resourceType": [
+                {
+                  "@id": "Agent"
+                },
+                {
+                  "@id": "Organization"
+                }
+              ],
+              "identifier": [
+                {
+                  "@value": "http://www.cmu.edu/index.shtml"
+                },
+                {
+                  "@value": "https://ror.org/05x2bcf33"
+                }
+              ],
+              "name": [
+                {
+                  "@value": "Carnegie Mellon University"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "@id": "https://osf.io/7my45",
+          "resourceType": [
+            {
+              "@id": "Agent"
+            },
+            {
+              "@id": "Person"
+            }
+          ],
+          "identifier": [
+            {
+              "@value": "https://osf.io/7my45"
+            }
+          ],
+          "foaf:familyName": [
+            {
+              "@value": "Gainey"
+            }
+          ],
+          "foaf:givenName": [
+            {
+              "@value": "Melanie"
+            }
+          ],
+          "name": [
+            {
+              "@value": "Melanie Gainey"
+            }
+          ],
+          "affiliation": [
+            {
+              "@id": "https://ror.org/05x2bcf33",
+              "resourceType": [
+                {
+                  "@id": "Agent"
+                },
+                {
+                  "@id": "Organization"
+                }
+              ],
+              "identifier": [
+                {
+                  "@value": "http://www.cmu.edu/index.shtml"
+                },
+                {
+                  "@value": "https://ror.org/05x2bcf33"
+                }
+              ],
+              "name": [
+                {
+                  "@value": "Carnegie Mellon University"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "@id": "https://osf.io/86nqt",
+          "resourceType": [
+            {
+              "@id": "Agent"
+            },
+            {
+              "@id": "Person"
+            }
+          ],
+          "identifier": [
+            {
+              "@value": "http://anavangulick.com"
+            },
+            {
+              "@value": "http://scholar.google.com/citations?user=nXHeJdQAAAAJ"
+            },
+            {
+              "@value": "https://osf.io/86nqt"
+            }
+          ],
+          "foaf:familyName": [
+            {
+              "@value": "Van Gulick"
+            }
+          ],
+          "foaf:givenName": [
+            {
+              "@value": "Ana"
+            }
+          ],
+          "name": [
+            {
+              "@value": "Ana Van Gulick"
+            }
+          ],
+          "affiliation": [
+            {
+              "@id": "https://ror.org/05x2bcf33",
+              "resourceType": [
+                {
+                  "@id": "Agent"
+                },
+                {
+                  "@id": "Organization"
+                }
+              ],
+              "identifier": [
+                {
+                  "@value": "http://www.cmu.edu/index.shtml"
+                },
+                {
+                  "@value": "https://ror.org/05x2bcf33"
+                }
+              ],
+              "name": [
+                {
+                  "@value": "Carnegie Mellon University"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "@id": "https://osf.io/8gn94",
+          "resourceType": [
+            {
+              "@id": "Agent"
+            },
+            {
+              "@id": "Person"
+            }
+          ],
+          "identifier": [
+            {
+              "@value": "https://orcid.org/0000-0001-7453-5567"
+            },
+            {
+              "@value": "https://osf.io/8gn94"
+            }
+          ],
+          "sameAs": [
+            {
+              "@id": "https://orcid.org/0000-0001-7453-5567"
+            }
+          ],
+          "foaf:familyName": [
+            {
+              "@value": "McKee"
+            }
+          ],
+          "foaf:givenName": [
+            {
+              "@value": "Jennifer"
+            }
+          ],
+          "name": [
+            {
+              "@value": "Jennifer McKee"
+            }
+          ],
+          "affiliation": [
+            {
+              "@id": "https://ror.org/05x2bcf33",
+              "resourceType": [
+                {
+                  "@id": "Agent"
+                },
+                {
+                  "@id": "Organization"
+                }
+              ],
+              "identifier": [
+                {
+                  "@value": "http://www.cmu.edu/index.shtml"
+                },
+                {
+                  "@value": "https://ror.org/05x2bcf33"
+                }
+              ],
+              "name": [
+                {
+                  "@value": "Carnegie Mellon University"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "@id": "https://osf.io/c6ty2",
+          "resourceType": [
+            {
+              "@id": "Agent"
+            },
+            {
+              "@id": "Person"
+            }
+          ],
+          "identifier": [
+            {
+              "@value": "https://osf.io/c6ty2"
+            }
+          ],
+          "foaf:familyName": [
+            {
+              "@value": "Saliba"
+            }
+          ],
+          "foaf:givenName": [
+            {
+              "@value": "Reya"
+            }
+          ],
+          "name": [
+            {
+              "@value": "Reya Saliba"
+            }
+          ]
+        },
+        {
+          "@id": "https://osf.io/ezgpv",
+          "resourceType": [
+            {
+              "@id": "Agent"
+            },
+            {
+              "@id": "Person"
+            }
+          ],
+          "identifier": [
+            {
+              "@value": "https://osf.io/ezgpv"
+            }
+          ],
+          "foaf:familyName": [
+            {
+              "@value": "MacGregor"
+            }
+          ],
+          "foaf:givenName": [
+            {
+              "@value": "Teresa"
+            }
+          ],
+          "name": [
+            {
+              "@value": "Teresa MacGregor"
+            }
+          ]
+        },
+        {
+          "@id": "https://osf.io/f34ut",
+          "resourceType": [
+            {
+              "@id": "Agent"
+            },
+            {
+              "@id": "Person"
+            }
+          ],
+          "identifier": [
+            {
+              "@value": "http://github.com/chaszg"
+            },
+            {
+              "@value": "https://chaszg.github.io/"
+            },
+            {
+              "@value": "https://osf.io/f34ut"
+            }
+          ],
+          "foaf:familyName": [
+            {
+              "@value": "Griego"
+            }
+          ],
+          "foaf:givenName": [
+            {
+              "@value": "Chasz"
+            }
+          ],
+          "name": [
+            {
+              "@value": "Chasz Griego"
+            }
+          ],
+          "affiliation": [
+            {
+              "@id": "https://ror.org/05x2bcf33",
+              "resourceType": [
+                {
+                  "@id": "Agent"
+                },
+                {
+                  "@id": "Organization"
+                }
+              ],
+              "identifier": [
+                {
+                  "@value": "http://www.cmu.edu/index.shtml"
+                },
+                {
+                  "@value": "https://ror.org/05x2bcf33"
+                }
+              ],
+              "name": [
+                {
+                  "@value": "Carnegie Mellon University"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "@id": "https://osf.io/kd6u5",
+          "resourceType": [
+            {
+              "@id": "Agent"
+            },
+            {
+              "@id": "Person"
+            }
+          ],
+          "identifier": [
+            {
+              "@value": "http://scholar.google.com/citations?user=e4tnqNIAAAAJ"
+            },
+            {
+              "@value": "https://osf.io/kd6u5"
+            },
+            {
+              "@value": "https://researchgate.net/profile/Lauren"
+            }
+          ],
+          "foaf:familyName": [
+            {
+              "@value": "Herckis"
+            }
+          ],
+          "foaf:givenName": [
+            {
+              "@value": "Lauren"
+            }
+          ],
+          "name": [
+            {
+              "@value": "Lauren Herckis"
+            }
+          ],
+          "affiliation": [
+            {
+              "@id": "https://ror.org/05x2bcf33",
+              "resourceType": [
+                {
+                  "@id": "Agent"
+                },
+                {
+                  "@id": "Organization"
+                }
+              ],
+              "identifier": [
+                {
+                  "@value": "http://www.cmu.edu/index.shtml"
+                },
+                {
+                  "@value": "https://ror.org/05x2bcf33"
+                }
+              ],
+              "name": [
+                {
+                  "@value": "Carnegie Mellon University"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "@id": "https://osf.io/ksbz6",
+          "resourceType": [
+            {
+              "@id": "Agent"
+            },
+            {
+              "@id": "Person"
+            }
+          ],
+          "identifier": [
+            {
+              "@value": "https://osf.io/ksbz6"
+            }
+          ],
+          "foaf:familyName": [
+            {
+              "@value": "Chisnell"
+            }
+          ],
+          "foaf:givenName": [
+            {
+              "@value": "Jill"
+            }
+          ],
+          "name": [
+            {
+              "@value": "Jill Chisnell"
+            }
+          ]
+        },
+        {
+          "@id": "https://osf.io/mf5cs",
+          "resourceType": [
+            {
+              "@id": "Agent"
+            },
+            {
+              "@id": "Person"
+            }
+          ],
+          "identifier": [
+            {
+              "@value": "https://orcid.org/0000-0002-8301-5106"
+            },
+            {
+              "@value": "https://osf.io/mf5cs"
+            }
+          ],
+          "sameAs": [
+            {
+              "@id": "https://orcid.org/0000-0002-8301-5106"
+            }
+          ],
+          "foaf:familyName": [
+            {
+              "@value": "Young"
+            }
+          ],
+          "foaf:givenName": [
+            {
+              "@value": "Sarah"
+            }
+          ],
+          "name": [
+            {
+              "@value": "Sarah Young"
+            }
+          ],
+          "affiliation": [
+            {
+              "@id": "https://ror.org/05x2bcf33",
+              "resourceType": [
+                {
+                  "@id": "Agent"
+                },
+                {
+                  "@id": "Organization"
+                }
+              ],
+              "identifier": [
+                {
+                  "@value": "http://www.cmu.edu/index.shtml"
+                },
+                {
+                  "@value": "https://ror.org/05x2bcf33"
+                }
+              ],
+              "name": [
+                {
+                  "@value": "Carnegie Mellon University"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "@id": "https://osf.io/mjghx",
+          "resourceType": [
+            {
+              "@id": "Agent"
+            },
+            {
+              "@id": "Person"
+            }
+          ],
+          "identifier": [
+            {
+              "@value": "https://osf.io/mjghx"
+            }
+          ],
+          "foaf:familyName": [
+            {
+              "@value": "Slayton"
+            }
+          ],
+          "foaf:givenName": [
+            {
+              "@value": "Emma"
+            }
+          ],
+          "name": [
+            {
+              "@value": "Emma Slayton"
+            }
+          ],
+          "affiliation": [
+            {
+              "@id": "https://ror.org/05x2bcf33",
+              "resourceType": [
+                {
+                  "@id": "Agent"
+                },
+                {
+                  "@id": "Organization"
+                }
+              ],
+              "identifier": [
+                {
+                  "@value": "http://www.cmu.edu/index.shtml"
+                },
+                {
+                  "@value": "https://ror.org/05x2bcf33"
+                }
+              ],
+              "name": [
+                {
+                  "@value": "Carnegie Mellon University"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "@id": "https://osf.io/scz4y",
+          "resourceType": [
+            {
+              "@id": "Agent"
+            },
+            {
+              "@id": "Person"
+            }
+          ],
+          "identifier": [
+            {
+              "@value": "https://orcid.org/0000-0003-0121-4257"
+            },
+            {
+              "@value": "https://osf.io/scz4y"
+            }
+          ],
+          "sameAs": [
+            {
+              "@id": "https://orcid.org/0000-0003-0121-4257"
+            }
+          ],
+          "foaf:familyName": [
+            {
+              "@value": "Wang"
+            }
+          ],
+          "foaf:givenName": [
+            {
+              "@value": "Huajin"
+            }
+          ],
+          "name": [
+            {
+              "@value": "Huajin Wang"
+            }
+          ],
+          "affiliation": [
+            {
+              "@id": "https://ror.org/05d5mza29",
+              "resourceType": [
+                {
+                  "@id": "Agent"
+                },
+                {
+                  "@id": "Organization"
+                }
+              ],
+              "identifier": [
+                {
+                  "@value": "https://ror.org/05d5mza29"
+                }
+              ],
+              "name": [
+                {
+                  "@value": "Center For Open Science"
+                }
+              ]
+            },
+            {
+              "@id": "https://ror.org/05x2bcf33",
+              "resourceType": [
+                {
+                  "@id": "Agent"
+                },
+                {
+                  "@id": "Organization"
+                }
+              ],
+              "identifier": [
+                {
+                  "@value": "http://www.cmu.edu/index.shtml"
+                },
+                {
+                  "@value": "https://ror.org/05x2bcf33"
+                }
+              ],
+              "name": [
+                {
+                  "@value": "Carnegie Mellon University"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "@id": "https://osf.io/v4x7k",
+          "resourceType": [
+            {
+              "@id": "Agent"
+            },
+            {
+              "@id": "Person"
+            }
+          ],
+          "identifier": [
+            {
+              "@value": "https://osf.io/v4x7k"
+            }
+          ],
+          "foaf:familyName": [
+            {
+              "@value": "Kirby"
+            }
+          ],
+          "foaf:givenName": [
+            {
+              "@value": "Jasmine"
+            }
+          ],
+          "name": [
+            {
+              "@value": "Jasmine Kirby"
+            }
+          ],
+          "affiliation": [
+            {
+              "@id": "https://ror.org/05x2bcf33",
+              "resourceType": [
+                {
+                  "@id": "Agent"
+                },
+                {
+                  "@id": "Organization"
+                }
+              ],
+              "identifier": [
+                {
+                  "@value": "http://www.cmu.edu/index.shtml"
+                },
+                {
+                  "@value": "https://ror.org/05x2bcf33"
+                }
+              ],
+              "name": [
+                {
+                  "@value": "Carnegie Mellon University"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "@id": "https://osf.io/x9534",
+          "resourceType": [
+            {
+              "@id": "Agent"
+            },
+            {
+              "@id": "Person"
+            }
+          ],
+          "identifier": [
+            {
+              "@value": "https://osf.io/x9534"
+            }
+          ],
+          "foaf:familyName": [
+            {
+              "@value": "Bongiovanni"
+            }
+          ],
+          "foaf:givenName": [
+            {
+              "@value": "Emily"
+            }
+          ],
+          "name": [
+            {
+              "@value": "Emily Anne Bongiovanni"
+            }
+          ],
+          "affiliation": [
+            {
+              "@id": "https://ror.org/02ttsq026",
+              "resourceType": [
+                {
+                  "@id": "Agent"
+                },
+                {
+                  "@id": "Organization"
+                }
+              ],
+              "identifier": [
+                {
+                  "@value": "https://ror.org/02ttsq026"
+                }
+              ],
+              "name": [
+                {
+                  "@value": "University of Colorado Boulder"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "@id": "https://osf.io/yn2g6",
+          "resourceType": [
+            {
+              "@id": "Agent"
+            },
+            {
+              "@id": "Person"
+            }
+          ],
+          "identifier": [
+            {
+              "@value": "https://osf.io/yn2g6"
+            }
+          ],
+          "foaf:familyName": [
+            {
+              "@value": "Marsteller"
+            }
+          ],
+          "foaf:givenName": [
+            {
+              "@value": "Matthew"
+            }
+          ],
+          "name": [
+            {
+              "@value": "Matthew R. Marsteller"
+            }
+          ],
+          "affiliation": [
+            {
+              "@id": "https://ror.org/05x2bcf33",
+              "resourceType": [
+                {
+                  "@id": "Agent"
+                },
+                {
+                  "@id": "Organization"
+                }
+              ],
+              "identifier": [
+                {
+                  "@value": "http://www.cmu.edu/index.shtml"
+                },
+                {
+                  "@value": "https://ror.org/05x2bcf33"
+                }
+              ],
+              "name": [
+                {
+                  "@value": "Carnegie Mellon University"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "@id": "https://osf.io/z5m6q",
+          "resourceType": [
+            {
+              "@id": "Agent"
+            },
+            {
+              "@id": "Person"
+            }
+          ],
+          "identifier": [
+            {
+              "@value": "https://osf.io/z5m6q"
+            }
+          ],
+          "foaf:familyName": [
+            {
+              "@value": "Bharti"
+            }
+          ],
+          "foaf:givenName": [
+            {
+              "@value": "Neelam"
+            }
+          ],
+          "name": [
+            {
+              "@value": "Neelam Bharti"
+            }
+          ],
+          "affiliation": [
+            {
+              "@id": "https://ror.org/05x2bcf33",
+              "resourceType": [
+                {
+                  "@id": "Agent"
+                },
+                {
+                  "@id": "Organization"
+                }
+              ],
+              "identifier": [
+                {
+                  "@value": "http://www.cmu.edu/index.shtml"
+                },
+                {
+                  "@value": "https://ror.org/05x2bcf33"
+                }
+              ],
+              "name": [
+                {
+                  "@value": "Carnegie Mellon University"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "@id": "https://osf.io/zdycr",
+          "resourceType": [
+            {
+              "@id": "Agent"
+            },
+            {
+              "@id": "Person"
+            }
+          ],
+          "identifier": [
+            {
+              "@value": "https://osf.io/zdycr"
+            }
+          ],
+          "foaf:familyName": [
+            {
+              "@value": "Beltran"
+            }
+          ],
+          "foaf:givenName": [
+            {
+              "@value": "Lencia"
+            }
+          ],
+          "name": [
+            {
+              "@value": "Lencia Beltran"
+            }
+          ],
+          "affiliation": [
+            {
+              "@id": "https://ror.org/05x2bcf33",
+              "resourceType": [
+                {
+                  "@id": "Agent"
+                },
+                {
+                  "@id": "Organization"
+                }
+              ],
+              "identifier": [
+                {
+                  "@value": "http://www.cmu.edu/index.shtml"
+                },
+                {
+                  "@value": "https://ror.org/05x2bcf33"
+                }
+              ],
+              "name": [
+                {
+                  "@value": "Carnegie Mellon University"
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "dateCopyrighted": [
+        {
+          "@value": "2019"
+        }
+      ],
+      "identifier": [
+        {
+          "@value": "https://osf.io/ktnye"
+        }
+      ],
+      "publisher": [
+        {
+          "@id": "https://osf.io",
+          "resourceType": [
+            {
+              "@id": "Agent"
+            },
+            {
+              "@id": "Organization"
+            }
+          ],
+          "identifier": [
+            {
+              "@value": "https://osf.io"
+            }
+          ],
+          "name": [
+            {
+              "@value": "OSF"
+            }
+          ]
+        }
+      ],
+      "rights": [
+        {
+          "@id": "https://creativecommons.org/licenses/by/4.0/legalcode",
+          "identifier": [
+            {
+              "@value": "https://creativecommons.org/licenses/by/4.0/legalcode"
+            }
+          ],
+          "name": [
+            {
+              "@value": "CC-By Attribution 4.0 International"
+            }
+          ]
+        }
+      ],
+      "title": [
+        {
+          "@value": "Carnegie Mellon University Libraries: Instructional Materials"
+        }
+      ],
+      "affiliation": [
+        {
+          "@id": "https://ror.org/05x2bcf33",
+          "resourceType": [
+            {
+              "@id": "Agent"
+            },
+            {
+              "@id": "Organization"
+            }
+          ],
+          "identifier": [
+            {
+              "@value": "http://www.cmu.edu/index.shtml"
+            },
+            {
+              "@value": "https://ror.org/05x2bcf33"
+            }
+          ],
+          "name": [
+            {
+              "@value": "Carnegie Mellon University"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "hostingInstitution": [
+    {
+      "@id": "https://cos.io/",
+      "resourceType": [
+        {
+          "@id": "Agent"
+        },
+        {
+          "@id": "Organization"
+        }
+      ],
+      "identifier": [
+        {
+          "@value": "https://cos.io/"
+        },
+        {
+          "@value": "https://ror.org/05d5mza29"
+        }
+      ],
+      "sameAs": [
+        {
+          "@id": "https://ror.org/05d5mza29",
+          "resourceType": [
+            {
+              "@id": "Agent"
+            },
+            {
+              "@id": "Organization"
+            }
+          ],
+          "identifier": [
+            {
+              "@value": "https://ror.org/05d5mza29"
+            }
+          ],
+          "name": [
+            {
+              "@value": "Center For Open Science"
+            }
+          ]
+        }
+      ],
+      "name": [
+        {
+          "@value": "Center for Open Science"
+        }
+      ]
+    }
+  ],
+  "keyword": [
+    {
+      "@value": "Carnegie Mellon University Libraries"
+    },
+    {
+      "@value": "Carnegie Mellon University"
+    },
+    {
+      "@value": "data learning resources"
+    },
+    {
+      "@value": "data librarians"
+    },
+    {
+      "@value": "data management plans"
+    },
+    {
+      "@value": "data management"
+    },
+    {
+      "@value": "data skills training"
+    },
+    {
+      "@value": "data skills"
+    },
+    {
+      "@value": "data workshops"
+    },
+    {
+      "@value": "data"
+    },
+    {
+      "@value": "humanities data"
+    },
+    {
+      "@value": "library workshops"
+    },
+    {
+      "@value": "research data management"
+    }
+  ],
+  "storageByteCount": [
+    {
+      "@value": "0",
+      "@type": "xsd:integer"
+    }
+  ],
+  "storageRegion": [
+    {
+      "@id": "https://api.osf.io/v2/regions/us/",
+      "prefLabel": [
+        {
+          "@value": "United States",
+          "@language": "en"
+        }
+      ]
+    }
+  ],
+  "usage": [
+    {
+      "temporalCoverage": [
+        {
+          "@value": "2026-09",
+          "@type": "xsd:gYearMonth"
+        }
+      ],
+      "downloadSessionCount": [
+        {
+          "@value": "0",
+          "@type": "xsd:integer"
+        }
+      ],
+      "downloadCount": [
+        {
+          "@value": "0",
+          "@type": "xsd:integer"
+        }
+      ],
+      "foaf:primaryTopic": [
+        {
+          "@id": "https://osf.io/hwngd"
+        }
+      ],
+      "viewSessionCount": [
+        {
+          "@value": "5",
+          "@type": "xsd:integer"
+        }
+      ],
+      "viewCount": [
+        {
+          "@value": "7",
+          "@type": "xsd:integer"
+        }
+      ],
+      "accessService": [
+        {
+          "@id": "https://osf.io"
+        }
+      ]
+    }
+  ],
+  "foaf:isPrimaryTopicOf": [
+    {
+      "@id": "https://share.osf.io/trove/index-card/cc6825b1-8a01-49ba-825a-79dbf53b7a70"
+    }
+  ]
+}],"meta": {"total": "trove:ten-thousands-and-more"}, "links": {"next": "https://share.osf.io/trove/index-card-search?cardSearchText%5B%2A%5D=data&page%5Bcursor%5D=WyJPQyIsIDIsIEluZmluaXR5LCAyXQ%3D%3D&cardSearchFilter%5BresourceType%5D%5Bany-of%5D=ProjectComponent%2CProject", "first": "https://share.osf.io/trove/index-card-search?cardSearchText%5B%2A%5D=data&page%5Bcursor%5D=WyJPQyIsIDIsIEluZmluaXR5LCAwXQ%3D%3D&cardSearchFilter%5BresourceType%5D%5Bany-of%5D=ProjectComponent%2CProject", "rss": "https://share.osf.io/trove/index-card-search/rss.xml?cardSearchFilter%5BresourceType%5D=Project%2CProjectComponent&cardSearchText=data&page%5Bsize%5D=2", "atom": "https://share.osf.io/trove/index-card-search/atom.xml?cardSearchFilter%5BresourceType%5D=Project%2CProjectComponent&cardSearchText=data&page%5Bsize%5D=2"}}
