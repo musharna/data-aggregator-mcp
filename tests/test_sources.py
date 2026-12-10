@@ -39,6 +39,7 @@ def test_fetch_gate_matches_the_historical_hand_maintained_set():
         "uniprot:",
         "biostudies:",
         "osf:",
+        "neurovault:",
     }
     # omics routes bioproject for discovery but it is NOT fetchable — the prefix-granular case
     assert "bioproject:" not in sources.FETCHABLE_PREFIXES
@@ -242,6 +243,7 @@ BOOLEAN_PROBE_QUERY = {
     "massive": "coral",  # 138 datasets (2026-10-12)
     "kaggle": "varroa",  # 2 pages of 20 (2026-10-17)
     "osf": "stuttering",  # 62 projects and components (2026-12-10)
+    "neurovault": "stutter",  # 41 collections (2026-12-10)
 }
 
 
@@ -272,6 +274,7 @@ def test_keyword_only_set_is_the_live_probed_set():
         "massive",
         "kaggle",
         "osf",
+        "neurovault",
     } == sources.KEYWORD_ONLY
     # positive control: the boolean-capable majority still gets the expansion
     assert {"zenodo", "datacite", "omics", "pdb", "uniprot"}.isdisjoint(sources.KEYWORD_ONLY)

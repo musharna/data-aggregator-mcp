@@ -39,6 +39,7 @@ install and what the server is for.
 | MassIVE (mass spectrometry)  |    ✅    |         —         |        —         |
 | Kaggle (ML datasets)         |    ✅    |         —         |        —         |
 | OSF (research projects)      |    ✅    |        ✅         |       md5        |
+| NeuroVault (brain maps)      |    ✅    |    ✅ (images)    |      none²       |
 
 ¹ Dryad downloads are token / bot-challenge gated, so `fetch` returns an error;
 `resolve` still lists the files.
