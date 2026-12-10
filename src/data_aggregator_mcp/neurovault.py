@@ -154,7 +154,10 @@ async def search(
     capped = min(size, MAX_SIZE)
     words = list(dict.fromkeys(w.casefold() for w in query.split()))
     if len(words) <= 1:
-        total, rows = await _table(client, query.strip(), start=offset, length=capped)
+        # The one distinct word, not the query: "stutter stutter" is one word, and sent
+        # as typed it was a phrase no collection holds.
+        text = words[0] if words else ""
+        total, rows = await _table(client, text, start=offset, length=capped)
         return total, [compact(_normalize_row(r)) for r in rows]
     counts = await asyncio.gather(*(_table(client, w, start=0, length=1) for w in words))
     rarest, (n, _) = min(zip(words, counts, strict=True), key=lambda wc: wc[1][0])
@@ -244,9 +247,23 @@ def _creators(authors: str | None) -> list[Creator]:
     return [Creator(name=a) for a in _AUTHOR_SPLIT.split(authors or "") if a.strip()]
 
 
+# NeuroVault's answer to a private collection asked for by its number (live 2026-12-10).
+_PRIVATE_DETAIL = "You do not have permission to perform this action."
+
+
 def _withheld(resp: httpx.Response) -> bool:
-    # A private collection asked for by its number: 403 "You do not have permission".
-    return resp.status_code == 403
+    if resp.status_code != 403:
+        return False
+    try:
+        return bool(resp.json().get("detail") == _PRIVATE_DETAIL)
+    except (ValueError, AttributeError):
+        return False
+
+
+def _refuses_caller(resp: httpx.Response) -> bool:
+    """Any other 403 is the site refusing this client (a block, a throttle): an outage,
+    not a private collection."""
+    return resp.status_code == 403 and not _withheld(resp)
 
 
 _PRIVATE = object()
@@ -272,6 +289,7 @@ async def resolve(client: httpx.AsyncClient, resource_id: str) -> DataResource:
         not_found_returns=None,
         empty_answer=_withheld,
         no_content_returns=_PRIVATE,
+        refused=_refuses_caller,
     )
     if body is None:
         raise NotFoundError(f"NeuroVault has no collection {key}")

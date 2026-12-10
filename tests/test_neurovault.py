@@ -387,3 +387,35 @@ async def _one(c: httpx.AsyncClient, rid: str):
     """The compact hit ``rid`` from the whole multi-word page (control for the window)."""
     _, hits = await neurovault.search(c, "people who stutter", size=10)
     return next(h for h in hits if h.id == rid)
+
+
+async def test_a_repeated_word_is_searched_once_not_as_a_phrase() -> None:
+    """ "stutter stutter" is one word: it was sent as the phrase "stutter stutter",
+    which no collection holds, so the source read as empty."""
+    seen: list[httpx.Request] = []
+    async with _site(seen) as c:
+        assert (await neurovault.search(c, "stutter"))[0] == 41  # positive control
+        seen.clear()
+        total, hits = await neurovault.search(c, "Stutter  STUTTER ", size=3)
+    assert (total, len(hits)) == (41, 3)
+    assert [_q(r)["search[value]"] for r in seen] == ["stutter"]
+
+
+async def test_only_neurovaults_permission_answer_reads_as_a_private_collection() -> None:
+    """A 403 is "private" only with NeuroVault's own permission detail; any other 403
+    (a block or a rate limit in front of the site) is an outage, not a private record."""
+    async with _site() as c:  # positive control: the live 403 for 9572 says private
+        with pytest.raises(NotFoundError, match=r"is private"):
+            await neurovault.resolve(c, "neurovault:9572")
+    for blocked in (
+        httpx.Response(403, text="<html>Forbidden</html>"),
+        httpx.Response(403),
+        httpx.Response(403, json={"detail": "Request was throttled."}),
+    ):
+        async with _site(**{"/api/collections/9572/": blocked}) as c:
+            with pytest.raises(
+                UpstreamUnavailableError,
+                match=r"^\[UpstreamUnavailableError\] NeuroVault resolve refused this client "
+                r"\(HTTP 403\)",
+            ):
+                await neurovault.resolve(c, "neurovault:9572")
