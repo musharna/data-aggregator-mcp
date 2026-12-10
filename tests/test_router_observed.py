@@ -938,7 +938,7 @@ async def test_an_unroutable_id_lists_every_accepted_form() -> None:
         "'omicsdi:<source>:<acc>', 'dandi:<id>', 'cellxgene:<id>', 'openml:<id>', "
         "'pdb:<id>', 'uniprot:<acc>', 'gwas:<acc>', 'biostudies:<acc>', 'ngdc:<PRJCA acc>', "
         "'mwb:<ST acc>', 'massive:<MSV acc>', 'kaggle:<owner>/<slug>', 'osf:<guid>', "
-        "a bare Zenodo id, or a DOI"
+        "'neurovault:<collection id or private key>', a bare Zenodo id, or a DOI"
     )
 
 

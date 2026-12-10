@@ -1,0 +1,389 @@
+"""NeuroVault as a source: the collection table searched, the API resolved.
+
+Fixtures are verbatim live answers (2026-12-10): the table for "stutter" (41 rows), the
+one-row counts of "people", "who" and "stutter", a table with no match, collections
+657 (authors, paper DOI), 12207 and the private UPUDTUZJ, 12207's images, and the 403
+and 404 a private and a missing collection answer.
+"""
+
+from __future__ import annotations
+
+import copy
+import json
+import os
+from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
+
+import httpx
+import pytest
+
+from data_aggregator_mcp import _http, neurovault, router
+from data_aggregator_mcp.errors import NotFoundError, UpstreamUnavailableError
+from data_aggregator_mcp.models import Creator
+
+_FIX = Path(__file__).parent / "fixtures"
+LIVE = os.environ.get("DATA_AGGREGATOR_MCP_LIVE") == "1"
+live_only = pytest.mark.skipif(not LIVE, reason="set DATA_AGGREGATOR_MCP_LIVE=1 to run")
+
+
+def _load(name: str) -> dict:
+    return json.loads((_FIX / f"neurovault_{name}.json").read_text())
+
+
+@pytest.fixture(autouse=True)
+def instant_backoff(monkeypatch):
+    async def _ns(*_a, **_k):
+        return None
+
+    monkeypatch.setattr(_http.asyncio, "sleep", _ns)
+    monkeypatch.setattr(_http._ratelimit, "acquire", _ns)
+
+
+def _q(request: httpx.Request) -> dict[str, str]:
+    return {k: v[0] for k, v in parse_qs(urlsplit(str(request.url)).query).items()}
+
+
+def _site(seen: list[httpx.Request] | None = None, **override: httpx.Response):
+    """NeuroVault: the table answers by search text (one-row counts when length=1), the
+    API by path; ``override`` replaces an answer by its key ("table" or a path)."""
+    counts = {w: _load(f"table_{w}_count") for w in ("people", "who", "stutter")}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if seen is not None:
+            seen.append(request)
+        path = request.url.path
+        if path == "/collections/json":
+            if "table" in override:
+                return override["table"]
+            q = _q(request)
+            text, length = q["search[value]"], int(q["length"])
+            if length == 1 and text in counts:
+                return httpx.Response(200, json=counts[text])
+            if text == "stutter":
+                rows = _load("table_stutter")
+                start = int(q["start"])
+                return httpx.Response(
+                    200, json={**rows, "data": rows["data"][start : start + length]}
+                )
+            return httpx.Response(200, json=_load("table_empty"))
+        if path in override:
+            return override[path]
+        fixtures = {
+            "/api/collections/657/": "collection_657",
+            "/api/collections/12207/": "collection_12207",
+            "/api/collections/UPUDTUZJ/": "collection_UPUDTUZJ",
+            "/api/collections/12207/images/": "images_12207",
+        }
+        if path in fixtures:
+            return httpx.Response(200, json=_load(fixtures[path]))
+        if path.endswith("/images/"):
+            return httpx.Response(
+                200, json={"count": 0, "next": None, "previous": None, "results": []}
+            )
+        if path == "/api/collections/9572/":
+            return httpx.Response(403, json=_load("private_9572"))
+        return httpx.Response(404, json=_load("missing"))
+
+    return httpx.AsyncClient(transport=httpx.MockTransport(handler))
+
+
+# --- search -----------------------------------------------------------------------------
+
+
+async def test_one_word_pages_the_table_directly() -> None:
+    seen: list[httpx.Request] = []
+    async with _site(seen) as c:
+        total, hits = await neurovault.search(c, "stutter", size=5, offset=5)
+    assert total == 41
+    assert [h.id for h in hits] == [
+        "neurovault:2328",
+        "neurovault:2334",
+        "neurovault:3647",
+        "neurovault:2338",
+        "neurovault:2339",
+    ]
+    (req,) = seen
+    assert _q(req) == {"draw": "1", "start": "5", "length": "5", "search[value]": "stutter"}
+
+
+async def test_several_words_keep_the_rarest_words_rows_holding_every_word() -> None:
+    """NeuroVault matches "people who stutter" only as that phrase; each word is counted,
+    the rarest one's rows read, and the rows holding all three kept."""
+    seen: list[httpx.Request] = []
+    async with _site(seen) as c:
+        total, hits = await neurovault.search(c, "People who STUTTER")
+    assert (total, [h.id for h in hits]) == (
+        3,
+        ["neurovault:16872", "neurovault:8669", "neurovault:21188"],
+    )
+    by_id = {h.id: h for h in hits}
+    h = by_id["neurovault:8669"]
+    assert h.title == (
+        "An fMRI study of initiation and inhibition of manual and spoken responses in people "
+        "who stutter"
+    )
+    assert h.description and h.description.startswith("Developmental stuttering is")
+    assert (h.source, h.kind, h.access) == ("neurovault", "dataset", "open")
+    assert h.links[0].target_id == "https://neurovault.org/collections/8669/"
+    asked = sorted((_q(r)["search[value]"], _q(r)["length"], _q(r)["start"]) for r in seen)
+    assert asked == [
+        ("people", "1", "0"),
+        ("stutter", "1", "0"),
+        ("stutter", "100", "0"),
+        ("who", "1", "0"),
+    ]
+
+
+async def test_a_word_no_collection_holds_empties_the_search_with_one_request_each() -> None:
+    seen: list[httpx.Request] = []
+    async with _site(seen) as c:
+        assert await neurovault.search(c, "zzqqxx stutter") == (0, [])
+    assert sorted(_q(r)["search[value]"] for r in seen) == ["stutter", "zzqqxx"]
+
+
+async def test_the_rarest_words_rows_are_read_in_pages_up_to_the_scan_cap(monkeypatch) -> None:
+    monkeypatch.setattr(neurovault, "_SCAN", 30)
+    monkeypatch.setattr(neurovault, "MAX_SIZE", 10)
+    seen: list[httpx.Request] = []
+    async with _site(seen) as c:
+        total, _ = await neurovault.search(c, "people who stutter")
+    pages = sorted(int(_q(r)["start"]) for r in seen if _q(r)["length"] == "10")
+    assert pages == [0, 10, 20]  # 41 rows, read to the cap of 30
+    assert total == 0  # none of rows 0-29 holds all three words: a lower bound past the cap
+
+
+async def test_no_match_is_an_empty_page() -> None:
+    async with _site() as c:
+        assert await neurovault.search(c, "zzqqxxnotawordqq") == (0, [])
+
+
+def _broken_tables() -> list[dict]:
+    good = _load("table_stutter")
+    return [
+        {},
+        {**good, "result": "error"},
+        {**good, "recordsFiltered": "41"},
+        {**good, "recordsFiltered": None},
+        {**good, "data": None},
+        {**good, "data": [["Stutterers", 0, "", "", ""]]},  # no link: no collection id
+        {**good, "data": [['<a href="/collections/x/">Stutterers</a>', 0, ""]]},
+        {**good, "data": [['<a href="/collections/1/">Stutterers</a>', "0", ""]]},
+        {**good, "data": [['<a href="/collections/1/">Stutterers</a>', 0]]},
+        {**good, "data": [['<a href="/collections/1/">Stutterers</a>', 0, None]]},
+    ]
+
+
+@pytest.mark.parametrize("body", _broken_tables())
+async def test_a_broken_table_is_an_outage_not_no_hits(body) -> None:
+    async with _site() as c:
+        assert (await neurovault.search(c, "stutter"))[0] == 41  # positive control
+    seen: list[httpx.Request] = []
+    async with _site(seen, table=httpx.Response(200, json=body)) as c:
+        with pytest.raises(
+            UpstreamUnavailableError,
+            match=r"^\[UpstreamUnavailableError\] NeuroVault search returned an unparseable "
+            r"200 body after 3 tries: UpstreamEnvelopeError\(['\"]no NeuroVault collection "
+            r"table in ",
+        ):
+            await neurovault.search(c, "stutter")
+    assert len(seen) == 3
+
+
+# --- resolve ----------------------------------------------------------------------------
+
+
+async def test_a_collection_resolves_with_its_authors_paper_and_images() -> None:
+    async with _site() as c:
+        r = await neurovault.resolve(c, "neurovault:657")
+        s = await neurovault.resolve(c, "neurovault:12207")
+    assert (r.id, r.year) == ("neurovault:657", 2015)
+    assert r.creators == [Creator(name="Philippe Pinel"), Creator(name="Stanislas Dehaene")]
+    assert [(lk.rel, lk.target_id) for lk in r.links] == [
+        ("landing_page", "https://neurovault.org/collections/657/"),
+        ("described_in", "10.1016/j.neuroimage.2013.04.118"),
+    ]
+    assert r.doi is None  # the DOI is the paper's, not the collection's
+    assert [(f.name, f.size) for f in s.files] == [
+        ("baseline_PWS_speech_vs_rest_tstat.nii.gz", 1383383),
+        *[(f.name, f.size) for f in s.files[1:]],
+    ]
+    assert len(s.files) == 4
+    assert all(
+        f.url and f.url.startswith("https://neurovault.org/media/images/12207/") for f in s.files
+    )
+    assert all(f.checksum is None for f in s.files)  # NeuroVault publishes none
+
+
+async def test_a_private_collection_resolves_by_its_key_and_not_by_its_number() -> None:
+    seen: list[httpx.Request] = []
+    async with _site(seen) as c:
+        r = await neurovault.resolve(c, "neurovault:UPUDTUZJ")
+        with pytest.raises(
+            NotFoundError,
+            match=r"^\[NotFoundError\] NeuroVault collection 9572 is private: it opens only by",
+        ):
+            await neurovault.resolve(c, "neurovault:9572")
+    assert r.id == "neurovault:UPUDTUZJ"
+    assert r.title == "Differences in multi-parameter maps in adults who stutter"
+    assert r.links[0].target_id == "https://neurovault.org/collections/UPUDTUZJ/"
+    # A private collection's images are listed under its key, not its number.
+    assert "/api/collections/UPUDTUZJ/images/" in [q.url.path for q in seen]
+
+
+async def test_resolve_says_why_an_id_has_no_collection() -> None:
+    seen: list[httpx.Request] = []
+    async with _site(seen) as c:
+        assert (await neurovault.resolve(c, "neurovault:12207")).id == "neurovault:12207"
+        with pytest.raises(
+            NotFoundError, match=r"^\[NotFoundError\] NeuroVault has no collection 99$"
+        ):
+            await neurovault.resolve(c, "neurovault:99")
+        seen.clear()
+        for bad in ("neurovault:collection:12207", "neurovault:../x", "neurovault:upudtuzj"):
+            with pytest.raises(NotFoundError, match=r"^\[NotFoundError\] malformed NeuroVault id"):
+                await neurovault.resolve(c, bad)
+    assert seen == []  # a malformed id asks for nothing
+
+
+@pytest.mark.parametrize(
+    ("key", "value"),
+    [("id", "657"), ("name", None), ("private", "false"), ("authors", ["Pinel"]), ("DOI", 7)],
+)
+async def test_a_broken_collection_is_an_outage_not_a_record(key, value) -> None:
+    body = {**_load("collection_657"), key: value}
+    async with _site() as c:
+        assert (await neurovault.resolve(c, "neurovault:657")).year == 2015  # control
+    async with _site(**{"/api/collections/657/": httpx.Response(200, json=body)}) as c:
+        with pytest.raises(
+            UpstreamUnavailableError,
+            match=r"^\[UpstreamUnavailableError\] NeuroVault resolve returned an unparseable",
+        ):
+            await neurovault.resolve(c, "neurovault:657")
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"next": "https://example.org/api/collections/12207/images/?offset=100"},
+        {"results": None},
+        {"results": [{"file": "https://example.org/a.nii.gz", "file_size": 1}]},
+        {"results": [{"file": "http://neurovault.org/media/a.nii.gz", "file_size": "1"}]},
+    ],
+)
+async def test_an_image_list_off_neurovault_or_malformed_is_refused(change) -> None:
+    body = {**_load("images_12207"), **change}
+    path = "/api/collections/12207/images/"
+    async with _site(**{path: httpx.Response(200, json=body)}) as c:
+        with pytest.raises(
+            UpstreamUnavailableError,
+            match=r"^\[UpstreamUnavailableError\] NeuroVault images returned an unparseable",
+        ):
+            await neurovault.resolve(c, "neurovault:12207")
+
+
+async def test_image_pages_follow_next_and_a_loop_fails_loud() -> None:
+    first = {
+        **_load("images_12207"),
+        "next": "http://neurovault.org/api/collections/12207/images/?limit=100&offset=100",
+    }
+    second = {"count": 5, "next": None, "previous": None, "results": first["results"][:1]}
+
+    def pages(loop: bool):
+        def handler(request: httpx.Request) -> httpx.Response:
+            if request.url.path == "/api/collections/12207/":
+                return httpx.Response(200, json=_load("collection_12207"))
+            if "offset=100" in str(request.url):
+                return httpx.Response(200, json=first if loop else second)
+            return httpx.Response(200, json=first)
+
+        return httpx.AsyncClient(transport=httpx.MockTransport(handler))
+
+    async with pages(loop=False) as c:
+        assert len((await neurovault.resolve(c, "neurovault:12207")).files) == 5
+    async with pages(loop=True) as c:
+        with pytest.raises(UpstreamUnavailableError, match=r"listing revisited"):
+            await neurovault.resolve(c, "neurovault:12207")
+
+
+_WRONG = ["x", 7, True, 1.5, [1], {"k": 1}, None]
+
+
+def test_no_wrong_typed_collection_field_escapes_as_a_bare_error() -> None:
+    for name in ("collection_657", "collection_12207", "collection_UPUDTUZJ"):
+        neurovault._check_collection(_load(name))  # positive control
+    escaped, refused = [], 0
+    for name in ("collection_657", "collection_12207", "collection_UPUDTUZJ"):
+        base = _load(name)
+        for key in base:
+            for value in _WRONG:
+                doc = copy.deepcopy(base)
+                doc[key] = value
+                try:
+                    neurovault._check_collection(doc)
+                except _http.UpstreamEnvelopeError:
+                    refused += 1
+                    continue
+                try:
+                    neurovault._creators(doc.get("authors"))
+                    neurovault.year_from(doc.get("add_date"))
+                    neurovault.strip_html(doc.get("description"))
+                except Exception as exc:  # noqa: BLE001 - the point is that nothing escapes
+                    escaped.append((name, key, value, type(exc).__name__))
+    assert escaped == []
+    assert refused > 0
+
+
+async def test_the_router_routes_a_neurovault_id_to_the_source() -> None:
+    router._RESOLVE_CACHE.clear()
+    async with _site() as c:
+        r = await router.resolve(c, "neurovault:12207")
+    assert (r.id, r.source) == ("neurovault:12207", "neurovault")
+
+
+# --- live -------------------------------------------------------------------------------
+
+
+@live_only
+@pytest.mark.parametrize(
+    ("query", "cid"),
+    [
+        # Round-5 key deposits on NeuroVault, never found in 180 benchmark runs.
+        ("people who stutter", "8669"),  # V3 S9
+        ("stutter fluency", "12207"),  # V3 S10
+        ("people who stutter", "21188"),  # V3 S11
+    ],
+)
+async def test_live_search_finds_collections_no_other_index_holds(query, cid) -> None:
+    async with httpx.AsyncClient(timeout=60, follow_redirects=True) as c:
+        total, hits = await neurovault.search(c, query, size=20)
+    assert f"neurovault:{cid}" in [h.id for h in hits], (total, [h.id for h in hits])
+
+
+@live_only
+async def test_live_collections_resolve_with_images_fetch_accepts() -> None:
+    """V3 S14 is private: its paper's link carries the key, which resolves."""
+    from data_aggregator_mcp import fetch_gate
+
+    async with httpx.AsyncClient(timeout=90, follow_redirects=True) as c:
+        r = await router.resolve(c, "neurovault:12207")
+        private = await router.resolve(c, "neurovault:UPUDTUZJ")
+        with pytest.raises(NotFoundError, match="is private"):
+            await router.resolve(c, "neurovault:9572")
+    assert len(r.files) == 4 and fetch_gate.refusal(r) is None
+    assert private.title.startswith("Differences in multi-parameter maps") and private.files
+
+
+async def test_several_words_page_through_the_kept_rows() -> None:
+    async with _site() as c:
+        assert await neurovault.search(c, "people who stutter", size=1, offset=1) == (
+            3,
+            [await _one(c, "neurovault:8669")],
+        )
+        total, last = await neurovault.search(c, "people who stutter", size=5, offset=2)
+    assert (total, [h.id for h in last]) == (3, ["neurovault:21188"])
+
+
+async def _one(c: httpx.AsyncClient, rid: str):
+    """The compact hit ``rid`` from the whole multi-word page (control for the window)."""
+    _, hits = await neurovault.search(c, "people who stutter", size=10)
+    return next(h for h in hits if h.id == rid)

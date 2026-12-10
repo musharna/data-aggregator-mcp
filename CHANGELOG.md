@@ -35,6 +35,15 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   md5-checked files of its own OSF storage, so `fetch` downloads them. A DOI'd
   project's DataCite record and its `osf:` record are kept as one. `sources=["osf"]`
   now selects this source instead of DataCite.
+- **A `neurovault` source: NeuroVault's brain-map collections.** NeuroVault
+  collections have no DOI, so no other source held them; four key deposits of the
+  round-5 benchmark were collections and no run found one. NeuroVault's API reads no
+  search, but its collection table does, matching one phrase in names and
+  descriptions; `neurovault` searches it a word at a time and keeps the collections
+  holding every word, finding three of the four. The fourth is private:
+  `neurovault:<8-letter key>` from its private link resolves it, as
+  `neurovault:<number>` resolves a public one, with its images (NIfTI maps,
+  unverified: NeuroVault publishes no checksum) as files `fetch` downloads.
 
 ### Fixed
 
