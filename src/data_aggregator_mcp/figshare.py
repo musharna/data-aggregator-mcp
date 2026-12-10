@@ -22,10 +22,12 @@ from data_aggregator_mcp.errors import NotFoundError
 from data_aggregator_mcp.models import FileEntry
 
 BASE_URL = "https://api.figshare.com/v2"
+# Likely, not certain: the load balancer's 403 does not say why, and it may refuse for
+# other reasons (a rate limit, a WAF rule); OpenSSL 3.0 is the one cause seen live.
 _OPENSSL_3_0_REFUSED = (
-    "Figshare's AWS load balancer refuses the TLS handshake of Python on OpenSSL 3.0 "
-    "(this process: {version}); run the server under a Python built with a newer "
-    "OpenSSL, such as a uv-managed one"
+    "Figshare's AWS load balancer answered; likely cause: it refuses the TLS handshake of Python on "
+    "OpenSSL 3.0 (this process: {version}), so run the server under a Python built with "
+    "a newer OpenSSL, such as a uv-managed one"
 )
 # httpx upper-cases the method, so "get" would send the same request.
 _GET = "GET"

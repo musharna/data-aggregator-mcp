@@ -258,9 +258,10 @@ async def test_the_load_balancers_403_names_the_openssl_cause_only_on_openssl_3_
         with pytest.raises(
             UpstreamUnavailableError,
             match=r"^\[UpstreamUnavailableError\] Figshare article refused this client "
-            r"\(HTTP 403\): Figshare's AWS load balancer refuses the TLS handshake of "
-            r"Python on OpenSSL 3\.0 \(this process: OpenSSL 3\.0\.13 30 Jan 2024\); run the "
-            r"server under a Python built with a newer OpenSSL, such as a uv-managed one$",
+            r"\(HTTP 403\): Figshare's AWS load balancer answered; likely cause: it refuses the TLS "
+            r"handshake of Python on OpenSSL 3\.0 \(this process: OpenSSL 3\.0\.13 30 Jan "
+            r"2024\), so run the server under a Python built with a newer OpenSSL, such as a "
+            r"uv-managed one$",
         ):
             await figshare.files(client, "10.6084/m9.figshare.1234")
         # A 403 from Figshare's own server (nginx) is its answer, not the load balancer's
