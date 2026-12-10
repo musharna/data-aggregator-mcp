@@ -51,6 +51,13 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **A Figshare 403 from its load balancer names its cause.** Figshare's AWS load
+  balancer refuses the TLS handshake of Python on OpenSSL 3.0 (Ubuntu 24.04's system
+  Python) when it offers ALPN, as httpx always does, so every Figshare file listing
+  failed there with a bare "HTTP 403". The error now says the client was refused,
+  names the process's OpenSSL and says to run the server under a Python with a newer
+  OpenSSL (a uv-managed Python works). On another OpenSSL it reports the refusal
+  without a cause.
 - **OpenAIRE publication search and resolve work again.** OpenAIRE retired Graph
   API v1, which answered HTTP 405 to every request from 2026-11-25, so every
   `literature` search reported `literature/openaire` as failed and every

@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import logging
 import re
+import ssl
 
 import httpx
 
@@ -21,6 +22,11 @@ from data_aggregator_mcp.errors import NotFoundError
 from data_aggregator_mcp.models import FileEntry
 
 BASE_URL = "https://api.figshare.com/v2"
+_OPENSSL_3_0_REFUSED = (
+    "Figshare's AWS load balancer refuses the TLS handshake of Python on OpenSSL 3.0 "
+    "(this process: {version}); run the server under a Python built with a newer "
+    "OpenSSL, such as a uv-managed one"
+)
 # httpx upper-cases the method, so "get" would send the same request.
 _GET = "GET"
 _ARTICLE_ID = re.compile(r"figshare\.(\d+)")
@@ -88,6 +94,18 @@ def _check_article(body: dict) -> None:
         raise _http.UpstreamEnvelopeError(f"no Figshare article in {body!r:.200}")
 
 
+def _refused(resp: httpx.Response) -> bool | str:
+    """A 403 from the load balancer in front of the API, not from Figshare's own server.
+    Live 2026-12-10: it refuses Python on OpenSSL 3.0.13 offering ALPN (as httpx always
+    does) on every address, while curl on that OpenSSL and Python on 3.5 get 200; on
+    another OpenSSL the cause is unknown, so the refusal is reported without one."""
+    if resp.status_code != 403 or not resp.headers.get("server", "").startswith("awselb"):
+        return False
+    if ssl.OPENSSL_VERSION_INFO[:2] == (3, 0):
+        return _OPENSSL_3_0_REFUSED.format(version=ssl.OPENSSL_VERSION)
+    return True
+
+
 async def files(
     client: httpx.AsyncClient, doi: str, landing_url: str | None = None
 ) -> list[FileEntry]:
@@ -106,6 +124,7 @@ async def files(
         expect=dict,
         check=_check_article,
         not_found_returns=None,
+        refused=_refused,
     )
     if data is None:
         # A withdrawn article answers 404 for every version (32732757, 2026-09-28) while

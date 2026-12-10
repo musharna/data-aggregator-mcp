@@ -229,3 +229,59 @@ async def test_live_versioned_doi_gets_that_versions_files() -> None:
     assert [f.name for f in v1] == ["Barahona-Segovia et al 2025 supplementary.xlsx"]
     assert v1[0].checksum == "md5:c1ca06e9d3e7539bc3b506a6ea735bf9"
     assert [f.name for f in latest] != [f.name for f in v1]
+
+
+_ELB_403 = (  # verbatim, api.figshare.com to Python 3.12.3 / OpenSSL 3.0.13 (2026-12-10)
+    "<html>\r\n<head><title>403 Forbidden</title></head>\r\n<body>\r\n"
+    "<center><h1>403 Forbidden</h1></center>\r\n</body>\r\n</html>\r\n"
+)
+
+
+async def test_the_load_balancers_403_names_the_openssl_cause_only_on_openssl_3_0(
+    httpx_mock, monkeypatch
+) -> None:
+    """Figshare's AWS load balancer answers 403 to Python's TLS handshake from OpenSSL
+    3.0.13 when it offers ALPN, as httpx always does (curl on the same OpenSSL, and Python
+    on OpenSSL 3.5, get 200). The error says so, naming this process's OpenSSL, and not
+    on a newer OpenSSL, where the cause is unknown. An article served still lists its
+    files (positive control)."""
+    from data_aggregator_mcp.errors import UpstreamUnavailableError
+
+    base = "https://api.figshare.com/v2/articles"
+    elb = {"server": "awselb/2.0", "content-type": "text/html"}
+    for _ in range(2):
+        httpx_mock.add_response(url=f"{base}/1234", status_code=403, headers=elb, text=_ELB_403)
+    httpx_mock.add_response(url=f"{base}/31375579/versions/2", json=_ARTICLE)
+    async with httpx.AsyncClient() as client:
+        monkeypatch.setattr("ssl.OPENSSL_VERSION_INFO", (3, 0, 0, 13, 0))
+        monkeypatch.setattr("ssl.OPENSSL_VERSION", "OpenSSL 3.0.13 30 Jan 2024")
+        with pytest.raises(
+            UpstreamUnavailableError,
+            match=r"^\[UpstreamUnavailableError\] Figshare article refused this client "
+            r"\(HTTP 403\): Figshare's AWS load balancer refuses the TLS handshake of "
+            r"Python on OpenSSL 3\.0 \(this process: OpenSSL 3\.0\.13 30 Jan 2024\); run the "
+            r"server under a Python built with a newer OpenSSL, such as a uv-managed one$",
+        ):
+            await figshare.files(client, "10.6084/m9.figshare.1234")
+        # A 403 from Figshare's own server (nginx) is its answer, not the load balancer's
+        # refusal: no cause is claimed for it, even on OpenSSL 3.0.
+        httpx_mock.add_response(
+            url=f"{base}/5678",
+            status_code=403,
+            headers={"server": "nginx"},
+            json={"message": "Forbidden"},
+        )
+        with pytest.raises(
+            UpstreamUnavailableError,
+            match=r'^\[UpstreamUnavailableError\] Figshare article → HTTP 403: \{"message"',
+        ):
+            await figshare.files(client, "10.6084/m9.figshare.5678")
+        monkeypatch.setattr("ssl.OPENSSL_VERSION_INFO", (3, 5, 0, 5, 0))
+        with pytest.raises(
+            UpstreamUnavailableError,
+            match=r"^\[UpstreamUnavailableError\] Figshare article refused this client "
+            r"\(HTTP 403\)$",
+        ):
+            await figshare.files(client, "10.6084/m9.figshare.1234")
+        listed = await figshare.files(client, "10.6084/m9.figshare.31375579.v2")
+    assert [f.name for f in listed] == ["small.csv"]
