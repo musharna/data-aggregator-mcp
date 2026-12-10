@@ -64,8 +64,8 @@ within 20 s"); the page is served without it.
 #### Every-word sources
 
 DataCite, OmicsDI, NCBI omics (GEO, SRA, BioProject), CELLxGENE, the Metabolomics
-Workbench, MassIVE, Kaggle and OSF return only records holding every word of the query,
-so a longer query can find nothing there.
+Workbench, MassIVE, Kaggle, OSF and NeuroVault return only records holding every word of
+the query, so a longer query can find nothing there.
 
 - DataCite, OmicsDI, CELLxGENE, the Workbench and MassIVE are also searched for
   records holding only some of the words. Those hits rank below hits naming more of
@@ -78,8 +78,9 @@ so a longer query can find nothing there.
   it hold only some of the words.
 - A hit from these sources lists in `unshown_terms` the query words it matched in
   text the hit leaves out, such as a protocol; `resolve` shows that text.
-- NCBI omics, Kaggle and OSF have no some-words search (NCBI's would be millions of
-  records, newest first; Kaggle and OSF read no OR), so keep queries to them short.
+- NCBI omics, Kaggle, OSF and NeuroVault have no some-words search (NCBI's would be
+  millions of records, newest first; Kaggle and OSF read no OR; NeuroVault matches one
+  phrase, so it is searched a word at a time), so keep queries to them short.
 
 ### `resolve(id, cite?, format?, trust?, fair?, use?)`
 
@@ -157,7 +158,7 @@ publishes a checksum.
   **DANDI** (sha-256; an asset whose hash DANDI has not computed yet is unverified).
 - Fetchable but unverified: **GEO** `suppl/`, **HuggingFace** datasets,
   **PRIDE** (via OmicsDI), DataCite-hosted **OpenNeuro**,
-  **CZ CELLxGENE**, **RCSB PDB**, **UniProtKB**, **BioStudies**,
+  **CZ CELLxGENE**, **RCSB PDB**, **UniProtKB**, **BioStudies**, **NeuroVault**,
   **GBIF** (Darwin Core Archives), **data.gov** distributions, and **literature**
   open-access full text.
 - **Dryad**, other DataCite repos, other OmicsDI repos (MassIVE / GNPS / ...),

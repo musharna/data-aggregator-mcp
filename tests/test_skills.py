@@ -19,6 +19,7 @@ import pytest
 import yaml
 from mcp import MCPError, types
 from mcp.client import Client
+from mcp.server import Server
 from mcp_types.jsonrpc import INVALID_PARAMS
 from pydantic import TypeAdapter
 
@@ -126,6 +127,127 @@ def test_skill_files_and_dataresource_resources_share_the_handlers():
     assert skill_md.contents[0].text.startswith("---\nname: find-datasets\n")
     assert unknown_skill.code == INVALID_PARAMS and "missing.md" in unknown_skill.message
     assert unknown_get.code == INVALID_PARAMS and "skill://nope/SKILL.md" in unknown_get.message
+
+
+# The module-level server calls `register` once, at import. mutmut forks every worker from
+# a process that has already imported it, so a test that drives only that server never runs
+# a mutant of `register` (#88). The tests below call it on a server of their own and compare
+# what a client is answered, whole.
+_ALPHA_MD = b"---\nname: alpha-skill\ndescription: First skill.\n---\n\n# Alpha\n"
+_ALPHA_REF = b"See also.\n"
+_BETA_MD = b"---\nname: beta-skill\ndescription: Second skill.\n---\n"
+
+
+def _sha256(data: bytes) -> str:
+    return "sha256:" + hashlib.sha256(data).hexdigest()
+
+
+# Written out from the bytes above, not taken from Skill.manifest().
+_MANIFESTS = {
+    "skill://alpha-skill/SKILL.md": {
+        "uri": "skill://alpha-skill/SKILL.md",
+        "frontmatter": {"name": "alpha-skill", "description": "First skill."},
+        "resources": [
+            {
+                "uri": "skill://alpha-skill/SKILL.md",
+                "digest": _sha256(_ALPHA_MD),
+                "size": len(_ALPHA_MD),
+            },
+            {
+                "uri": "skill://alpha-skill/references/more.md",
+                "digest": _sha256(_ALPHA_REF),
+                "size": len(_ALPHA_REF),
+            },
+        ],
+    },
+    "skill://beta-skill/SKILL.md": {
+        "uri": "skill://beta-skill/SKILL.md",
+        "frontmatter": {"name": "beta-skill", "description": "Second skill."},
+        "resources": [
+            {
+                "uri": "skill://beta-skill/SKILL.md",
+                "digest": _sha256(_BETA_MD),
+                "size": len(_BETA_MD),
+            }
+        ],
+    },
+}
+
+
+def _two_skills(root: Path) -> skills.SkillSet:
+    for rel, data in (
+        ("alpha-skill/SKILL.md", _ALPHA_MD),
+        ("alpha-skill/references/more.md", _ALPHA_REF),
+        ("beta-skill/SKILL.md", _BETA_MD),
+    ):
+        (root / rel).parent.mkdir(parents=True, exist_ok=True)
+        (root / rel).write_bytes(data)
+    return skills.SkillSet(skills.load_skills(root))
+
+
+def _complete(**body: Any) -> dict[str, Any]:
+    """A complete result that clients may cache, publicly, for 5 minutes."""
+    return {"resultType": "complete", **body, "ttlMs": 300_000, "cacheScope": "public"}
+
+
+async def _answer(c: Client, request: types.Request[Any, Any]) -> dict[str, Any]:
+    """The result a client is sent, less the `_meta` the SDK puts on every result (its
+    serverInfo); or, for an error, its code and message."""
+    try:
+        result = await c.session.send_request(request, _RAW)
+    except MCPError as exc:
+        return {"error": exc.code, "message": exc.message}
+    return {k: v for k, v in result.items() if k != "_meta"}
+
+
+def test_register_serves_skills_list_and_get_and_declares_the_extension(tmp_path):
+    skill_set = _two_skills(tmp_path)
+    srv = Server("skills-register-test")
+    # Control: the two methods and the extension are register's to add.
+    assert srv.get_request_handler("skills/list") is None
+    assert srv.get_request_handler("skills/get") is None
+    assert srv.extensions == {}
+
+    skill_set.register(srv)
+    assert srv.extensions == {skills.EXTENSION_ID: {}}
+
+    async def go():
+        async with Client(srv, mode="2026-07-28") as c:
+            discover = await c.session.send_request(
+                types.DiscoverRequest(params=types.RequestParams()), _RAW
+            )
+            listing = await _answer(c, _SkillsList())
+            gets = {
+                uri: await _answer(c, _SkillsGet(params=skills.SkillsGetParams(uri=uri)))
+                for uri in _MANIFESTS
+            }
+            return discover, listing, gets
+
+    discover, listing, gets = _run(go())
+    assert discover["capabilities"]["extensions"] == {skills.EXTENSION_ID: {}}
+    assert listing == _complete(skills=list(_MANIFESTS.values()))
+    assert gets == {uri: _complete(skill=manifest) for uri, manifest in _MANIFESTS.items()}
+
+
+def test_register_refuses_skills_get_for_an_unknown_uri_and_answers_a_known_one(tmp_path):
+    srv = Server("skills-register-test")
+    _two_skills(tmp_path).register(srv)
+    unknown, known = "skill://nope/SKILL.md", "skill://beta-skill/SKILL.md"
+
+    async def go():
+        async with Client(srv, mode="2026-07-28") as c:
+            return {
+                uri: await _answer(c, _SkillsGet(params=skills.SkillsGetParams(uri=uri)))
+                for uri in (unknown, known)
+            }
+
+    assert _run(go()) == {
+        unknown: {
+            "error": INVALID_PARAMS,
+            "message": "No skill is served at 'skill://nope/SKILL.md'",
+        },
+        known: _complete(skill=_MANIFESTS[known]),
+    }
 
 
 def _write_skill(root: Path, dirname: str, text: str | None, extra: dict[str, bytes] | None = None):
