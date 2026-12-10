@@ -179,6 +179,15 @@ def _not_simple(line: str) -> str:
             "SKILL.md",
             "frontmatter has no closing '---' line",
         ),
+        # An empty frontmatter: closed, but with no name. It was reported as
+        # having no closing line (#88: mutants 11 and 13 differed only here).
+        (
+            "ok-skill",
+            "---\n---\n# Body\n",
+            None,
+            "SKILL.md",
+            "frontmatter needs a non-empty string 'name'",
+        ),
         (
             "ok-skill",
             "---\nname: ok-skill\n---\n",
