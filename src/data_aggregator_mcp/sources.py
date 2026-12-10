@@ -40,6 +40,7 @@ from data_aggregator_mcp import (
     massive,
     mwb,
     nasacmr,
+    neurovault,
     ngdc,
     omics,
     omicsdi,
@@ -392,6 +393,22 @@ SOURCES: tuple[SourceSpec, ...] = (
         description="DANDI Archive — neurophysiology dandisets (NWB); search + resolve with a per-asset download manifest.",
     ),
     _spec(
+        "neurovault",
+        neurovault,
+        # The collection table matches its search as one substring: an ontology expansion
+        # would be a phrase no collection holds.
+        boolean_query=False,
+        layer="omics",
+        kinds=("dataset",),
+        rate_limit="public; courtesy only",
+        status="live (NeuroVault collections searched through its collection table; resolve and image manifest through its API)",
+        fetchable=True,
+        operable=False,
+        fetchable_notes="Each image (NIfTI statistical map) streams from neurovault.org/media, unverified - NeuroVault publishes no checksum.",
+        id_example="neurovault:12207",
+        description="NeuroVault - collections of unthresholded statistical brain maps (fMRI, PET, structural MRI) shared with papers, none with a DOI of its own; searched in collection names and descriptions. A private collection resolves by the 8-letter key of its private link.",
+    ),
+    _spec(
         "omics",
         omics,
         layer="omics",
@@ -692,6 +709,7 @@ CATALOG_ORDER: tuple[str, ...] = (
     "massive",
     "kaggle",
     "osf",
+    "neurovault",
 )
 
 if set(CATALOG_ORDER) != set(_BY_NAME):  # a new source must be given a catalog position

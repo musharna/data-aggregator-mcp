@@ -35,9 +35,29 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   md5-checked files of its own OSF storage, so `fetch` downloads them. A DOI'd
   project's DataCite record and its `osf:` record are kept as one. `sources=["osf"]`
   now selects this source instead of DataCite.
+- **A `neurovault` source: NeuroVault's brain-map collections.** NeuroVault
+  collections have no DOI, so no other source held them; four key deposits of the
+  round-5 benchmark were collections and no run found one. NeuroVault's API reads no
+  search, but its collection table does, matching one phrase in names and
+  descriptions; `neurovault` searches it a word at a time and keeps the collections
+  holding every word, finding three of the four. The fourth is private:
+  `neurovault:<8-letter key>` from its private link resolves it, as
+  `neurovault:<number>` resolves a public one, with its images (NIfTI maps,
+  unverified: NeuroVault publishes no checksum) as files `fetch` downloads.
+  With `osf` and `neurovault`, Haiku found the ten unreachable OSF and NeuroVault
+  key studies 8 times in 30 runs (none before) and V3 recall rose from 0.17 to
+  0.33; mean recall over the ten tasks did not move (0.51 and 0.51; exploratory,
+  across days; `benchmarks/h2h/RESULTS_2026-12-10_coverage_fixes.md`).
 
 ### Fixed
 
+- **A Figshare 403 from its load balancer names its cause.** Figshare's AWS load
+  balancer refuses the TLS handshake of Python on OpenSSL 3.0 (Ubuntu 24.04's system
+  Python) when it offers ALPN, as httpx always does, so every Figshare file listing
+  failed there with a bare "HTTP 403". The error now says the client was refused,
+  names the process's OpenSSL and says to run the server under a Python with a newer
+  OpenSSL (a uv-managed Python works). On another OpenSSL it reports the refusal
+  without a cause.
 - **OpenAIRE publication search and resolve work again.** OpenAIRE retired Graph
   API v1, which answered HTTP 405 to every request from 2026-11-25, so every
   `literature` search reported `literature/openaire` as failed and every

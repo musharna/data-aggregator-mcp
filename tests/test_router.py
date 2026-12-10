@@ -92,6 +92,7 @@ def test_available_sources_lists_all_adapters() -> None:
         "osf",
         "datacite",
         "dandi",
+        "neurovault",
         "omics",
         "literature",
         "huggingface",
@@ -558,6 +559,12 @@ async def test_default_search_includes_omics(httpx_mock: HTTPXMock, monkeypatch)
     httpx_mock.add_response(
         url=re.compile(r"https://share\.osf\.io/trove/index-card-search\?.*"),
         content=(Path(__file__).parent / "fixtures" / "osf_search_empty.json").read_bytes(),
+        headers={"content-type": "application/json"},
+    )
+    # and neurovault, whose collection table answers no match with a count of 0 (verbatim)
+    httpx_mock.add_response(
+        url=re.compile(r"https://neurovault\.org/collections/json\?.*"),
+        content=(Path(__file__).parent / "fixtures" / "neurovault_table_empty.json").read_bytes(),
         headers={"content-type": "application/json"},
     )
     async with httpx.AsyncClient() as client:

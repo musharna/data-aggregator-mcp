@@ -90,6 +90,7 @@ _FETCH_LABELS = {
     "uniprot": "UniProt",
     "biostudies": "BioStudies",
     "osf": "OSF projects",
+    "neurovault": "NeuroVault",
 }
 
 
@@ -129,6 +130,7 @@ _SEARCH_LABELS = {
     "massive": "MassIVE",
     "kaggle": "Kaggle",
     "osf": "OSF",
+    "neurovault": "NeuroVault",
 }
 
 
