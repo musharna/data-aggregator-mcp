@@ -7,8 +7,8 @@ across days with the 2026-12-08 control set (shipped skill, server f923b13), bot
 this adjudication. Runs: `~/data-aggregator-mcp-artifacts/h2h/coverage-fixes-2026-12-10/runs`.
 8 new entries, pooled without labels, were judged blind
 (`round5/adjudication_coverage_2026-12-10.json`, `--prior` the 2026-12-08 file, prefix CF,
-$0.53): 1 add naming a new V5 Zenodo honey NMR study (CFA1), 7 rejects (papers and a listed
-near miss). None left pending.
+$0.53): 1 add naming a new V5 Zenodo honey NMR study (CFA1), 7 rejects (papers and two listed
+near misses). None left pending.
 
 | task | 12-08 control | 12-10 fixes |
 |---|---|---|
@@ -29,7 +29,7 @@ Here they were found 8 times: V3 S9 in 3 of 3 runs, S10 in 2, S11 in 1, V4 S22 a
 Every V3 run called `neurovault` and `osf`. V3 recall rose from 0.17 to 0.33.
 
 **Mean recall does not move.** 0.51 and 0.51, +0.00 (95% CI −0.05 to +0.05); higher on 4
-tasks, lower on 6; sign test p = 0.75. The gain sits in two of ten tasks, and three runs a
+tasks, lower on 5, equal on 1 (V10); sign test p = 1.0. The gain sits in two of ten tasks, and three runs a
 task do not separate it from swings elsewhere (V1 −0.11, V6 −0.13, tasks the change does not
 touch). Precision 0.89 and 0.88, median tool calls 23.5 and 20.5, cost $4.64 and $3.71.
 The sets ran two days apart, not randomized against each other.

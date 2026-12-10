@@ -18,6 +18,7 @@ import json
 import math
 import random
 import statistics
+from fractions import Fraction
 from pathlib import Path
 
 SEED = 20261204
@@ -28,6 +29,11 @@ def per_task(rows: list[dict]) -> dict[str, list[float]]:
     for r in rows:
         out.setdefault(r["task"], []).append(float(r["recall"]) if r["valid"] else 0.0)
     return out
+
+
+def _exact_mean(recalls: list[float]) -> Fraction:
+    """The mean of recalls as written (``0.333`` is 333/1000), not of their binary floats."""
+    return sum((Fraction(repr(r)) for r in recalls), Fraction(0)) / len(recalls)
 
 
 def sign_test(wins: int, losses: int) -> float:
@@ -83,8 +89,11 @@ def main() -> None:
     for t in common:
         c, s = statistics.mean(tasks["control"][t]), statistics.mean(tasks["skill"][t])
         diffs.append(s - c)
-        wins += s > c
-        losses += s < c
+        # Win or loss on exact decimal means: recalls are stored to 3 decimals, and float
+        # means of equal sums can differ in the last bit, which read a tie as a loss.
+        ec, es = _exact_mean(tasks["control"][t]), _exact_mean(tasks["skill"][t])
+        wins += es > ec
+        losses += es < ec
         print(f"{t:5} {c:.2f}     {s:.2f}")
     lo, hi = bootstrap(diffs)
     mean_c = statistics.mean(statistics.mean(tasks["control"][t]) for t in common)
