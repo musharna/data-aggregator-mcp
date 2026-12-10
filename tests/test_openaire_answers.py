@@ -1,6 +1,6 @@
 """How the OpenAIRE adapter reads what the Graph API answers, broken answers included.
 
-Live shapes (api.openaire.eu/graph/v1/researchProducts, 2026-10-02): a search with no
+Live shapes (api.openaire.eu/graph/v1/researchProducts 2026-10-02; the same on v2 2026-12-10): a search with no
 match answers 200 ``{"header": {"numFound": 0, ...}, "results": []}``; a page past the
 last answers the real ``numFound`` and ``results: []``; an unknown or merged-away id
 answers 404 ``{"message": "Research product with id: ... not found", ...}``. In 1,203
@@ -90,7 +90,7 @@ _UNKNOWN = {
     "error": "Not Found",
     "code": 404,
     "timestamp": "2026-10-02T12:00:35.886+00:00",
-    "path": "/graph/v1/researchProducts/nonsense?null",
+    "path": "/graph/v2/researchProducts/nonsense?null",
 }
 
 

@@ -296,7 +296,7 @@ async def test_openaire_resolve_adds_them_after_scholix_without_repeating_one(
     monkeypatch.setattr("data_aggregator_mcp.idconv.identifiers_for", ids)
     monkeypatch.setattr("data_aggregator_mcp.fulltext.find", no_fulltext)
     httpx_mock.add_response(
-        url="https://api.openaire.eu/graph/v1/researchProducts/oai123",
+        url="https://api.openaire.eu/graph/v2/researchProducts/oai123",
         json={
             "id": "oai123",
             "mainTitle": "t",

@@ -26,6 +26,14 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   (exploratory, across days;
   `benchmarks/h2h/RESULTS_2026-12-08_skill_content.md`).
 
+### Fixed
+
+- **OpenAIRE publication search and resolve work again.** OpenAIRE retired Graph
+  API v1, which answered HTTP 405 to every request from 2026-11-25, so every
+  `literature` search reported `literature/openaire` as failed and every
+  `openaire:` id failed to resolve. The adapter now calls v2, which serves the
+  same records, paging limits and errors.
+
 ## [0.76.0] - 2026-11-13
 
 ### Fixed

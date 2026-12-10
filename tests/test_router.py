@@ -464,7 +464,7 @@ async def test_default_search_includes_omics(httpx_mock: HTTPXMock, monkeypatch)
         json={"esearchresult": {"count": "0", "idlist": []}},
     )
     httpx_mock.add_response(
-        url="https://api.openaire.eu/graph/v1/researchProducts?search=rna&type=publication&pageSize=10",
+        url="https://api.openaire.eu/graph/v2/researchProducts?search=rna&type=publication&pageSize=10",
         json={"header": {"numFound": 0}, "results": []},
     )
     # huggingface is the 5th default source: returns empty here
@@ -619,7 +619,7 @@ async def test_resolve_routes_pubmed_prefix(httpx_mock: HTTPXMock, monkeypatch) 
 async def test_resolve_routes_openaire_prefix(httpx_mock: HTTPXMock) -> None:
     router._RESOLVE_CACHE.clear()
     httpx_mock.add_response(
-        url="https://api.openaire.eu/graph/v1/researchProducts/abc",
+        url="https://api.openaire.eu/graph/v2/researchProducts/abc",
         json={
             "id": "abc",
             "mainTitle": "t",

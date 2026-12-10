@@ -22,7 +22,10 @@ from data_aggregator_mcp.models import Creator, DataResource, normalize_access
 
 DEFAULT_SIZE = 10
 MAX_SIZE = 50
-BASE_URL = "https://api.openaire.eu/graph/v1/researchProducts"
+# v1 answers HTTP 405 "No static resource v1/researchProducts." on every path since
+# 2026-11-25 (nightly-live, issue #371); v2 serves the same envelope, record fields,
+# 10,000-record window and 4-operator limit (probed live 2026-12-10).
+BASE_URL = "https://api.openaire.eu/graph/v2/researchProducts"
 # The search answers HTTP 400 "Too many logical operators found. Max allowed is 4" past
 # four upper-case AND/OR/NOT words outside quotes (probed live 2026-10-04). The router
 # sends this backend a shortened ontology expansion that fits (_ontology.within_operator_limit).
