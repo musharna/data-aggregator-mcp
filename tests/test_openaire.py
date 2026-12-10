@@ -10,7 +10,7 @@ from data_aggregator_mcp import openaire
 from data_aggregator_mcp.errors import NotFoundError
 from data_aggregator_mcp.models import Creator
 
-_ENT = "https://api.openaire.eu/graph/v1/researchProducts/doi_dedup___%3A%3A5c75a0e2"
+_ENT = "https://api.openaire.eu/graph/v2/researchProducts/doi_dedup___%3A%3A5c75a0e2"
 _SX = "https://api.scholexplorer.openaire.eu/v3/Links?sourcePid=10.1101/844522"
 
 
@@ -122,7 +122,7 @@ def test_normalize_access_none_when_bestaccessright_absent() -> None:
 
 async def test_search_returns_publications(httpx_mock: HTTPXMock) -> None:
     httpx_mock.add_response(
-        url="https://api.openaire.eu/graph/v1/researchProducts?search=ngs&type=publication&pageSize=10",
+        url="https://api.openaire.eu/graph/v2/researchProducts?search=ngs&type=publication&pageSize=10",
         json={"header": {"numFound": 213}, "results": [_oa_record()]},
     )
     async with httpx.AsyncClient() as client:
@@ -236,7 +236,7 @@ async def test_resolve_attaches_identifiers_and_fulltext(httpx_mock, monkeypatch
     monkeypatch.setattr("data_aggregator_mcp.scholix.links_for", _no_scholix)
     monkeypatch.setattr("data_aggregator_mcp.idconv.identifiers_for", _ids)
     httpx_mock.add_response(
-        url="https://api.openaire.eu/graph/v1/researchProducts/oai123",
+        url="https://api.openaire.eu/graph/v2/researchProducts/oai123",
         json={
             "id": "oai123",
             "mainTitle": "t",
@@ -268,7 +268,7 @@ async def test_resolve_fills_access_license_from_fulltext_when_absent(
     monkeypatch.setattr("data_aggregator_mcp.scholix.links_for", _no_scholix)
     monkeypatch.setattr("data_aggregator_mcp.idconv.identifiers_for", _ids)
     httpx_mock.add_response(
-        url="https://api.openaire.eu/graph/v1/researchProducts/oai123",
+        url="https://api.openaire.eu/graph/v2/researchProducts/oai123",
         json={
             "id": "oai123",
             "mainTitle": "t",
@@ -318,7 +318,7 @@ async def test_resolve_records_a_failed_link_label_lookup_and_is_not_cached(
         ("oaiok", "10.1/ok", "10.5061/dryad.ok"),
     ):
         httpx_mock.add_response(
-            url=f"https://api.openaire.eu/graph/v1/researchProducts/{oid}",
+            url=f"https://api.openaire.eu/graph/v2/researchProducts/{oid}",
             json={
                 "id": oid,
                 "mainTitle": "t",
@@ -388,7 +388,7 @@ async def test_resolve_records_failed_idconv_and_fulltext_lookups_and_is_not_cac
     monkeypatch.delenv("UNPAYWALL_EMAIL", raising=False)
     for oid, doi in (("oaibad", "10.1/bad"), ("oaiok", "10.1/ok")):
         httpx_mock.add_response(
-            url=f"https://api.openaire.eu/graph/v1/researchProducts/{oid}",
+            url=f"https://api.openaire.eu/graph/v2/researchProducts/{oid}",
             json={
                 "id": oid,
                 "mainTitle": "t",

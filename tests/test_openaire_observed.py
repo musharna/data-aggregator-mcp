@@ -60,7 +60,7 @@ async def test_each_search_request_is_exactly_what_openaire_is_sent():
         first = await openaire.search(c, "soil moisture")
         capped = await openaire.search(c, "soil moisture", size=80)
         paged = await openaire.search(c, "soil moisture", size=10, offset=15)
-    base = "https://api.openaire.eu/graph/v1/researchProducts"
+    base = "https://api.openaire.eu/graph/v2/researchProducts"
     assert [(r.method, str(r.url)) for r in sent] == [
         ("GET", f"{base}?search=soil+moisture&type=publication&pageSize=10"),
         ("GET", f"{base}?search=soil+moisture&type=publication&pageSize=50"),
@@ -80,7 +80,7 @@ async def test_a_resolve_request_keeps_the_id_in_one_path_segment(no_enrichment)
         r = await openaire.resolve(c, f"openaire:{oid}")
     (req,) = sent
     assert req.method == "GET"
-    assert req.url.raw_path == (b"/graph/v1/researchProducts/doi_dedup___%3A%3Aa%2Fb%3Fc%23d")
+    assert req.url.raw_path == (b"/graph/v2/researchProducts/doi_dedup___%3A%3Aa%2Fb%3Fc%23d")
     assert unquote(req.url.raw_path.decode().rsplit("/", 1)[-1]) == oid
     assert r.id == f"openaire:{oid}"
 
