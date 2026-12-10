@@ -87,7 +87,7 @@ async def _retrying(
     follow_redirects: bool = True,
     no_content_returns: Any = _RAISE,
     empty_answer: Callable[[httpx.Response], bool] | None = None,
-    refused: Callable[[httpx.Response], bool] | None = None,
+    refused: Callable[[httpx.Response], bool | str] | None = None,
     extensions: Mapping[str, Any] | None = None,
 ) -> Any:
     """Issue ``method url`` with retry + classification. Transport errors and
@@ -109,7 +109,8 @@ async def _retrying(
 
     ``refused(resp)`` names an error answer that refuses this client rather than answering
     the request (Kaggle: a bare 403 to GitHub's runners on some nights, while it answers
-    elsewhere): it raises ``UpstreamUnavailableError`` with ``down`` set, at once.
+    elsewhere): it raises ``UpstreamUnavailableError`` with ``down`` set, at once. A
+    string answer is the known cause, appended to the message.
     """
     if max_retries < 1:
         raise ValueError(f"max_retries must be at least 1, got {max_retries}")
@@ -164,9 +165,11 @@ async def _retrying(
         # Every 2xx has returned, retried or raised above: what follows is an error status.
         if empty_answer is not None and no_content_returns is not _RAISE and empty_answer(resp):
             return no_content_returns
-        if refused is not None and refused(resp):
+        why = refused(resp) if refused is not None else False
+        if why:
+            cause = f": {why}" if isinstance(why, str) else ""
             raise UpstreamUnavailableError(
-                f"{service} refused this client (HTTP {resp.status_code})", down=True
+                f"{service} refused this client (HTTP {resp.status_code}){cause}", down=True
             )
         if resp.status_code == 404:
             if not_found_returns is not _RAISE:
@@ -312,7 +315,7 @@ async def request_json(
     not_found_returns: Any = _RAISE,
     no_content_returns: Any = _RAISE,
     empty_answer: Callable[[httpx.Response], bool] | None = None,
-    refused: Callable[[httpx.Response], bool] | None = None,
+    refused: Callable[[httpx.Response], bool | str] | None = None,
     check: Callable[[Any], None] | None = None,
     extensions: Mapping[str, Any] | None = None,
 ) -> Any:
