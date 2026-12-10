@@ -38,6 +38,7 @@ def test_fetch_gate_matches_the_historical_hand_maintained_set():
         "pdb:",
         "uniprot:",
         "biostudies:",
+        "osf:",
     }
     # omics routes bioproject for discovery but it is NOT fetchable — the prefix-granular case
     assert "bioproject:" not in sources.FETCHABLE_PREFIXES
@@ -240,6 +241,7 @@ BOOLEAN_PROBE_QUERY = {
     "mwb": "zebrafish",  # 21 studies: more than one page of 3
     "massive": "coral",  # 138 datasets (2026-10-12)
     "kaggle": "varroa",  # 2 pages of 20 (2026-10-17)
+    "osf": "stuttering",  # 62 projects and components (2026-12-10)
 }
 
 
@@ -269,6 +271,7 @@ def test_keyword_only_set_is_the_live_probed_set():
         "mwb",
         "massive",
         "kaggle",
+        "osf",
     } == sources.KEYWORD_ONLY
     # positive control: the boolean-capable majority still gets the expansion
     assert {"zenodo", "datacite", "omics", "pdb", "uniprot"}.isdisjoint(sources.KEYWORD_ONLY)
@@ -514,9 +517,13 @@ _BENCHMARK_ARCHIVE_NAMES = [
 
 def test_every_archive_name_an_agent_used_selects_a_source() -> None:
     """71 searches in 52 of 120 runs failed on these names: the agent named the archive
-    (GEO, Figshare) where the server only knew the source that searches it (omics, datacite)."""
+    (GEO, Figshare) where the server only knew the source that searches it (omics, datacite).
+    An archive with a source of its own (osf, since 2026-12-10) selects that source."""
     for name in _BENCHMARK_ARCHIVE_NAMES:
         errors: dict[str, str] = {}
+        if name in sources.ADAPTERS:
+            assert list(router._select([name], errors)) == [name] and errors == {}, name
+            continue
         picked = router._select([name], errors)
         assert list(picked) == list(sources.ALIASES[name]), name
         assert errors["sources"].startswith(
@@ -546,7 +553,6 @@ _ALIAS_PROBES = {
     "bioproject": ("zebrafish rna-seq", "bioproject:"),
     "figshare": ("figshare zebrafish", "10.6084/"),
     "dryad": ("dryad pollinator", "10.5061/dryad"),
-    "osf": ("osf reaction time", "osf.io"),
     "openneuro": ("openneuro fmri", "openneuro"),
     "dataverse": ("dataverse survey", "dataverse"),
     "pangaea": ("pangaea sediment core", "10.1594/pangaea"),

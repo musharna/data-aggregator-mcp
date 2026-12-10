@@ -27,7 +27,7 @@ import httpx
 import pytest
 
 from data_aggregator_mcp import _http, osf
-from data_aggregator_mcp.errors import UpstreamUnavailableError
+from data_aggregator_mcp.errors import NotFoundError, UpstreamUnavailableError
 
 
 @pytest.fixture(autouse=True)
@@ -418,3 +418,66 @@ async def test_unlisted_fails_on_a_list_missing_what_it_reads(children, storage,
         with pytest.raises(UpstreamUnavailableError) as exc:
             await osf.unlisted(c, "10.17605/osf.io/ezcuj")
     assert str(exc.value) == f"[UpstreamUnavailableError] {said}"
+
+
+def _registration(children: tuple[int, object], storage: tuple[int, object]):
+    """OSF as it answers a registration: 404 on /nodes/<guid>/{children,files}/, its
+    lists only under /registrations/ (osf.io/jyrua, live 2026-12-10)."""
+    seen: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request.url.path)
+        if request.url.path.startswith("/v2/nodes/"):
+            return httpx.Response(404, json={"errors": [{"detail": "Not found."}]})
+        status, body = children if request.url.path.endswith("/children/") else storage
+        return httpx.Response(status, json=body)
+
+    return httpx.MockTransport(handler), seen
+
+
+async def test_unlisted_reads_a_registrations_lists_where_osf_serves_them() -> None:
+    """A registration's DOI resolved through DataCite failed whole: its component list
+    answered 404 on /nodes/, and unlisted let that 404 out as "not found"."""
+    # Positive control: a node's lists are still read on /nodes/.
+    async with httpx.AsyncClient(transport=_node((200, _CHILDREN), (200, _STORAGE))) as c:
+        node_note = await osf.unlisted(c, "10.17605/osf.io/ezcuj")
+    assert node_note and node_note.startswith("not listed: the files of its 49 components")
+    transport, seen = _registration((200, _CHILDREN), (200, _STORAGE))
+    async with httpx.AsyncClient(transport=transport) as c:
+        note = await osf.unlisted(c, "10.17605/osf.io/jyrua")
+    assert note == (
+        "not listed: the files of its 49 components (osf.io/ezum7, …); its files on github. "
+        "Only the node's own OSF storage is listed"
+    )
+    assert sorted(seen) == [
+        "/v2/nodes/jyrua/children/",
+        "/v2/nodes/jyrua/files/",
+        "/v2/registrations/jyrua/children/",
+        "/v2/registrations/jyrua/files/",
+    ]
+
+
+async def test_unlisted_says_not_found_only_when_neither_path_has_the_guid() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(404, json={"errors": [{"detail": "Not found."}]})
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as c:
+        with pytest.raises(
+            NotFoundError,
+            match=r"^\[NotFoundError\] OSF (components|storage): OSF has no node or "
+            r"registration zzzzz \(HTTP 404 on both\)$",
+        ):
+            await osf.unlisted(c, "10.17605/osf.io/zzzzz")
+
+
+@live_only
+async def test_live_a_registration_doi_resolves_with_its_files() -> None:
+    """osf.io/jyrua is a registration: DataCite holds its DOI, OSF lists its files."""
+    from data_aggregator_mcp import router
+
+    async with httpx.AsyncClient(follow_redirects=True, timeout=60) as c:
+        r = await router.resolve(c, "10.17605/OSF.IO/JYRUA")
+        # Positive control: a project's DOI resolves too.
+        p = await router.resolve(c, "10.17605/OSF.IO/P3AHN")
+    assert r.source == "osf" and r.doi and r.doi.lower() == "10.17605/osf.io/jyrua"
+    assert p.source == "osf" and "2 components" in p.truncated["files"]

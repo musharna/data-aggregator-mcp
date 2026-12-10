@@ -7,8 +7,8 @@ description: Use before the first data-aggregator search whenever a task asks yo
 
 ## Search well
 
-- **Keep queries short and specific.** NCBI omics, Kaggle, DataCite, OmicsDI,
-  CELLxGENE, the Metabolomics Workbench and MassIVE match only records holding
+- **Keep queries short and specific.** NCBI omics, Kaggle, OSF, DataCite,
+  OmicsDI, CELLxGENE, the Metabolomics Workbench and MassIVE match only records holding
   every query word, so each extra word can empty them. `errors.all_words`
   names a source that matched nothing for that reason.
 - **Use the expansion parameters instead of piling up synonyms.** `organism=`

@@ -1,0 +1,4320 @@
+{"data": [{
+  "@id": "https://osf.io/vrsjz",
+  "resourceType": [
+    {
+      "@id": "Project"
+    }
+  ],
+  "dateCreated": [
+    {
+      "@value": "2026-05-05"
+    }
+  ],
+  "creator": [
+    {
+      "@id": "https://osf.io/anv2q",
+      "resourceType": [
+        {
+          "@id": "Agent"
+        },
+        {
+          "@id": "Person"
+        }
+      ],
+      "identifier": [
+        {
+          "@value": "https://orcid.org/0009-0008-4069-1308"
+        },
+        {
+          "@value": "https://osf.io/anv2q"
+        }
+      ],
+      "sameAs": [
+        {
+          "@id": "https://orcid.org/0009-0008-4069-1308"
+        }
+      ],
+      "foaf:familyName": [
+        {
+          "@value": "Bernabe"
+        }
+      ],
+      "foaf:givenName": [
+        {
+          "@value": "Angelica"
+        }
+      ],
+      "name": [
+        {
+          "@value": "Angelica Bernabe"
+        }
+      ]
+    },
+    {
+      "@id": "https://osf.io/xpws6",
+      "resourceType": [
+        {
+          "@id": "Agent"
+        },
+        {
+          "@id": "Person"
+        }
+      ],
+      "identifier": [
+        {
+          "@value": "https://osf.io/xpws6"
+        }
+      ],
+      "foaf:familyName": [
+        {
+          "@value": "Yaruss"
+        }
+      ],
+      "foaf:givenName": [
+        {
+          "@value": "J."
+        }
+      ],
+      "name": [
+        {
+          "@value": "J. Scott Yaruss"
+        }
+      ]
+    }
+  ],
+  "identifier": [
+    {
+      "@value": "https://osf.io/vrsjz"
+    }
+  ],
+  "dateModified": [
+    {
+      "@value": "2026-05-05"
+    }
+  ],
+  "publisher": [
+    {
+      "@id": "https://osf.io",
+      "resourceType": [
+        {
+          "@id": "Agent"
+        },
+        {
+          "@id": "Organization"
+        }
+      ],
+      "identifier": [
+        {
+          "@value": "https://osf.io"
+        }
+      ],
+      "name": [
+        {
+          "@value": "OSF"
+        }
+      ]
+    }
+  ],
+  "title": [
+    {
+      "@value": "How Has Stuttering Severity Been Defined? A Scoping Review Protocol"
+    }
+  ],
+  "accessService": [
+    {
+      "@id": "https://osf.io",
+      "resourceType": [
+        {
+          "@id": "Agent"
+        },
+        {
+          "@id": "Organization"
+        }
+      ],
+      "identifier": [
+        {
+          "@value": "https://osf.io"
+        }
+      ],
+      "name": [
+        {
+          "@value": "OSF"
+        }
+      ]
+    }
+  ],
+  "qualifiedAttribution": [
+    {
+      "osf:order": [
+        {
+          "@value": "0",
+          "@type": "xsd:integer"
+        }
+      ],
+      "hadRole": [
+        {
+          "@id": "osf:admin-contributor"
+        }
+      ],
+      "agent": [
+        {
+          "@id": "https://osf.io/anv2q"
+        }
+      ]
+    },
+    {
+      "osf:order": [
+        {
+          "@value": "1",
+          "@type": "xsd:integer"
+        }
+      ],
+      "agent": [
+        {
+          "@id": "https://osf.io/xpws6"
+        }
+      ],
+      "hadRole": [
+        {
+          "@id": "osf:admin-contributor"
+        }
+      ]
+    }
+  ],
+  "hostingInstitution": [
+    {
+      "@id": "https://cos.io/",
+      "resourceType": [
+        {
+          "@id": "Agent"
+        },
+        {
+          "@id": "Organization"
+        }
+      ],
+      "identifier": [
+        {
+          "@value": "https://cos.io/"
+        },
+        {
+          "@value": "https://ror.org/05d5mza29"
+        }
+      ],
+      "sameAs": [
+        {
+          "@id": "https://ror.org/05d5mza29"
+        }
+      ],
+      "name": [
+        {
+          "@value": "Center for Open Science"
+        }
+      ]
+    }
+  ],
+  "keyword": [
+    {
+      "@value": "severity"
+    },
+    {
+      "@value": "stuttering"
+    }
+  ],
+  "storageByteCount": [
+    {
+      "@value": "245404",
+      "@type": "xsd:integer"
+    }
+  ],
+  "storageRegion": [
+    {
+      "@id": "https://api.osf.io/v2/regions/us/",
+      "prefLabel": [
+        {
+          "@value": "United States",
+          "@language": "en"
+        }
+      ]
+    }
+  ],
+  "foaf:isPrimaryTopicOf": [
+    {
+      "@id": "https://share.osf.io/trove/index-card/899f0718-4940-481d-a29b-729e6dd4db98"
+    }
+  ]
+},{
+  "@id": "https://osf.io/cwkpx",
+  "resourceType": [
+    {
+      "@id": "Project"
+    }
+  ],
+  "dateCreated": [
+    {
+      "@value": "2024-06-09"
+    }
+  ],
+  "creator": [
+    {
+      "@id": "https://osf.io/s796d",
+      "resourceType": [
+        {
+          "@id": "Agent"
+        },
+        {
+          "@id": "Person"
+        }
+      ],
+      "identifier": [
+        {
+          "@value": "https://orcid.org/0000-0002-4946-4506"
+        },
+        {
+          "@value": "https://osf.io/s796d"
+        }
+      ],
+      "sameAs": [
+        {
+          "@id": "https://orcid.org/0000-0002-4946-4506"
+        }
+      ],
+      "name": [
+        {
+          "@value": "Sveta Fichman"
+        }
+      ]
+    }
+  ],
+  "description": [
+    {
+      "@value": "Bilingualism and Stuttering project, paper on cross-linguistic differences\n"
+    }
+  ],
+  "hasVersion": [
+    {
+      "@id": "https://osf.io/jyrua",
+      "resourceType": [
+        {
+          "@id": "Registration"
+        }
+      ],
+      "dateCreated": [
+        {
+          "@value": "2024-06-09"
+        }
+      ],
+      "creator": [
+        {
+          "@id": "https://osf.io/s796d",
+          "resourceType": [
+            {
+              "@id": "Agent"
+            },
+            {
+              "@id": "Person"
+            }
+          ],
+          "identifier": [
+            {
+              "@value": "https://orcid.org/0000-0002-4946-4506"
+            },
+            {
+              "@value": "https://osf.io/s796d"
+            }
+          ],
+          "sameAs": [
+            {
+              "@id": "https://orcid.org/0000-0002-4946-4506"
+            }
+          ],
+          "name": [
+            {
+              "@value": "Sveta Fichman"
+            }
+          ]
+        }
+      ],
+      "dateCopyrighted": [
+        {
+          "@value": "2024"
+        }
+      ],
+      "identifier": [
+        {
+          "@value": "https://doi.org/10.17605/OSF.IO/JYRUA"
+        },
+        {
+          "@value": "https://osf.io/jyrua"
+        }
+      ],
+      "publisher": [
+        {
+          "@id": "https://osf.io/registries/osf",
+          "resourceType": [
+            {
+              "@id": "Agent"
+            },
+            {
+              "@id": "Organization"
+            }
+          ],
+          "identifier": [
+            {
+              "@value": "https://osf.io/"
+            },
+            {
+              "@value": "https://osf.io/registries/osf"
+            }
+          ],
+          "name": [
+            {
+              "@value": "OSF Registries"
+            }
+          ]
+        }
+      ],
+      "rights": [
+        {
+          "@id": "https://creativecommons.org/publicdomain/zero/1.0/legalcode",
+          "identifier": [
+            {
+              "@value": "https://creativecommons.org/publicdomain/zero/1.0/legalcode"
+            }
+          ],
+          "name": [
+            {
+              "@value": "CC0 1.0 Universal"
+            }
+          ]
+        }
+      ],
+      "title": [
+        {
+          "@value": "Stuttering project cross-linguistic analysis"
+        }
+      ],
+      "resourceNature": [
+        {
+          "@id": "https://schema.datacite.org/meta/kernel-4/#StudyRegistration",
+          "displayLabel": [
+            {
+              "@value": "StudyRegistration",
+              "@language": "en"
+            }
+          ]
+        }
+      ],
+      "sameAs": [
+        {
+          "@id": "https://doi.org/10.17605/OSF.IO/JYRUA"
+        }
+      ]
+    }
+  ],
+  "identifier": [
+    {
+      "@value": "https://doi.org/10.17605/OSF.IO/CWKPX"
+    },
+    {
+      "@value": "https://osf.io/cwkpx"
+    }
+  ],
+  "dateModified": [
+    {
+      "@value": "2024-06-09"
+    }
+  ],
+  "publisher": [
+    {
+      "@id": "https://osf.io",
+      "resourceType": [
+        {
+          "@id": "Agent"
+        },
+        {
+          "@id": "Organization"
+        }
+      ],
+      "identifier": [
+        {
+          "@value": "https://osf.io"
+        }
+      ],
+      "name": [
+        {
+          "@value": "OSF"
+        }
+      ]
+    }
+  ],
+  "title": [
+    {
+      "@value": "Stuttering project cross-linguistic analysis"
+    }
+  ],
+  "sameAs": [
+    {
+      "@id": "https://doi.org/10.17605/OSF.IO/CWKPX"
+    }
+  ],
+  "accessService": [
+    {
+      "@id": "https://osf.io",
+      "resourceType": [
+        {
+          "@id": "Agent"
+        },
+        {
+          "@id": "Organization"
+        }
+      ],
+      "identifier": [
+        {
+          "@value": "https://osf.io"
+        }
+      ],
+      "name": [
+        {
+          "@value": "OSF"
+        }
+      ]
+    }
+  ],
+  "qualifiedAttribution": [
+    {
+      "agent": [
+        {
+          "@id": "https://osf.io/s796d"
+        }
+      ],
+      "hadRole": [
+        {
+          "@id": "osf:admin-contributor"
+        }
+      ]
+    }
+  ],
+  "hostingInstitution": [
+    {
+      "@id": "https://cos.io/",
+      "resourceType": [
+        {
+          "@id": "Agent"
+        },
+        {
+          "@id": "Organization"
+        }
+      ],
+      "identifier": [
+        {
+          "@value": "https://cos.io/"
+        },
+        {
+          "@value": "https://ror.org/05d5mza29"
+        }
+      ],
+      "sameAs": [
+        {
+          "@id": "https://ror.org/05d5mza29"
+        }
+      ],
+      "name": [
+        {
+          "@value": "Center for Open Science"
+        }
+      ]
+    }
+  ],
+  "storageByteCount": [
+    {
+      "@value": "37558",
+      "@type": "xsd:integer"
+    }
+  ],
+  "storageRegion": [
+    {
+      "@id": "https://api.osf.io/v2/regions/us/",
+      "prefLabel": [
+        {
+          "@value": "United States",
+          "@language": "en"
+        }
+      ]
+    }
+  ],
+  "foaf:isPrimaryTopicOf": [
+    {
+      "@id": "https://share.osf.io/trove/index-card/bfca2ac0-4640-440b-870b-47e55683707b"
+    }
+  ]
+},{
+  "@id": "https://osf.io/rcbd4",
+  "resourceType": [
+    {
+      "@id": "Project"
+    }
+  ],
+  "dateCreated": [
+    {
+      "@value": "2026-10-19"
+    }
+  ],
+  "creator": [
+    {
+      "@id": "https://osf.io/z4f7e",
+      "resourceType": [
+        {
+          "@id": "Agent"
+        },
+        {
+          "@id": "Person"
+        }
+      ],
+      "identifier": [
+        {
+          "@value": "https://orcid.org/0000-0003-2889-3982"
+        },
+        {
+          "@value": "https://osf.io/z4f7e"
+        }
+      ],
+      "sameAs": [
+        {
+          "@id": "https://orcid.org/0000-0003-2889-3982"
+        }
+      ],
+      "foaf:familyName": [
+        {
+          "@value": "Rojas"
+        }
+      ],
+      "foaf:givenName": [
+        {
+          "@value": "Carlos"
+        }
+      ],
+      "name": [
+        {
+          "@value": "Carlos Rojas"
+        }
+      ]
+    }
+  ],
+  "description": [
+    {
+      "@value": "Family Roles and Heightened Concern Toward Stuttering in Chile"
+    }
+  ],
+  "identifier": [
+    {
+      "@value": "https://osf.io/rcbd4"
+    }
+  ],
+  "dateModified": [
+    {
+      "@value": "2026-10-19"
+    }
+  ],
+  "publisher": [
+    {
+      "@id": "https://osf.io",
+      "resourceType": [
+        {
+          "@id": "Agent"
+        },
+        {
+          "@id": "Organization"
+        }
+      ],
+      "identifier": [
+        {
+          "@value": "https://osf.io"
+        }
+      ],
+      "name": [
+        {
+          "@value": "OSF"
+        }
+      ]
+    }
+  ],
+  "title": [
+    {
+      "@value": "Stuttering in Chile"
+    }
+  ],
+  "accessService": [
+    {
+      "@id": "https://osf.io",
+      "resourceType": [
+        {
+          "@id": "Agent"
+        },
+        {
+          "@id": "Organization"
+        }
+      ],
+      "identifier": [
+        {
+          "@value": "https://osf.io"
+        }
+      ],
+      "name": [
+        {
+          "@value": "OSF"
+        }
+      ]
+    }
+  ],
+  "qualifiedAttribution": [
+    {
+      "osf:order": [
+        {
+          "@value": "0",
+          "@type": "xsd:integer"
+        }
+      ],
+      "hadRole": [
+        {
+          "@id": "osf:admin-contributor"
+        }
+      ],
+      "agent": [
+        {
+          "@id": "https://osf.io/z4f7e"
+        }
+      ]
+    }
+  ],
+  "hostingInstitution": [
+    {
+      "@id": "https://cos.io/",
+      "resourceType": [
+        {
+          "@id": "Agent"
+        },
+        {
+          "@id": "Organization"
+        }
+      ],
+      "identifier": [
+        {
+          "@value": "https://cos.io/"
+        },
+        {
+          "@value": "https://ror.org/05d5mza29"
+        }
+      ],
+      "sameAs": [
+        {
+          "@id": "https://ror.org/05d5mza29"
+        }
+      ],
+      "name": [
+        {
+          "@value": "Center for Open Science"
+        }
+      ]
+    }
+  ],
+  "storageByteCount": [
+    {
+      "@value": "0",
+      "@type": "xsd:integer"
+    }
+  ],
+  "storageRegion": [
+    {
+      "@id": "https://api.osf.io/v2/regions/us/",
+      "prefLabel": [
+        {
+          "@value": "United States",
+          "@language": "en"
+        }
+      ]
+    }
+  ],
+  "foaf:isPrimaryTopicOf": [
+    {
+      "@id": "https://share.osf.io/trove/index-card/a994edd9-6aba-43ba-8e73-d4e8ea9c5f64"
+    }
+  ]
+},{
+  "@id": "https://osf.io/mne2u",
+  "resourceType": [
+    {
+      "@id": "Project"
+    }
+  ],
+  "dateCreated": [
+    {
+      "@value": "2026-07-15"
+    }
+  ],
+  "creator": [
+    {
+      "@id": "https://osf.io/2s5nx",
+      "resourceType": [
+        {
+          "@id": "Agent"
+        },
+        {
+          "@id": "Person"
+        }
+      ],
+      "identifier": [
+        {
+          "@value": "https://orcid.org/0000-0001-5361-5031"
+        },
+        {
+          "@value": "https://osf.io/2s5nx"
+        }
+      ],
+      "sameAs": [
+        {
+          "@id": "https://orcid.org/0000-0001-5361-5031"
+        }
+      ],
+      "foaf:familyName": [
+        {
+          "@value": "Howell"
+        }
+      ],
+      "foaf:givenName": [
+        {
+          "@value": "Peter"
+        }
+      ],
+      "name": [
+        {
+          "@value": "Peter Howell"
+        }
+      ]
+    },
+    {
+      "@id": "https://osf.io/m7jrd",
+      "resourceType": [
+        {
+          "@id": "Agent"
+        },
+        {
+          "@id": "Person"
+        }
+      ],
+      "identifier": [
+        {
+          "@value": "http://github.com/FjordaKazazi"
+        },
+        {
+          "@value": "https://orcid.org/0000-0001-6307-3408"
+        },
+        {
+          "@value": "https://osf.io/m7jrd"
+        }
+      ],
+      "sameAs": [
+        {
+          "@id": "https://orcid.org/0000-0001-6307-3408"
+        }
+      ],
+      "foaf:familyName": [
+        {
+          "@value": "Kazazi"
+        }
+      ],
+      "foaf:givenName": [
+        {
+          "@value": "Fjorda"
+        }
+      ],
+      "name": [
+        {
+          "@value": "Fjorda Kazazi"
+        }
+      ]
+    }
+  ],
+  "identifier": [
+    {
+      "@value": "https://osf.io/mne2u"
+    }
+  ],
+  "dateModified": [
+    {
+      "@value": "2026-08-04"
+    }
+  ],
+  "publisher": [
+    {
+      "@id": "https://osf.io",
+      "resourceType": [
+        {
+          "@id": "Agent"
+        },
+        {
+          "@id": "Organization"
+        }
+      ],
+      "identifier": [
+        {
+          "@value": "https://osf.io"
+        }
+      ],
+      "name": [
+        {
+          "@value": "OSF"
+        }
+      ]
+    }
+  ],
+  "rights": [
+    {
+      "name": [
+        {
+          "@value": "Other"
+        }
+      ]
+    }
+  ],
+  "title": [
+    {
+      "@value": "Network Models for Assessing the Co-occurrence between Stuttering and ADHD"
+    }
+  ],
+  "accessService": [
+    {
+      "@id": "https://osf.io",
+      "resourceType": [
+        {
+          "@id": "Agent"
+        },
+        {
+          "@id": "Organization"
+        }
+      ],
+      "identifier": [
+        {
+          "@value": "https://osf.io"
+        }
+      ],
+      "name": [
+        {
+          "@value": "OSF"
+        }
+      ]
+    }
+  ],
+  "qualifiedAttribution": [
+    {
+      "agent": [
+        {
+          "@id": "https://osf.io/2s5nx"
+        }
+      ],
+      "hadRole": [
+        {
+          "@id": "osf:write-contributor"
+        }
+      ],
+      "osf:order": [
+        {
+          "@value": "1",
+          "@type": "xsd:integer"
+        }
+      ]
+    },
+    {
+      "agent": [
+        {
+          "@id": "https://osf.io/m7jrd"
+        }
+      ],
+      "hadRole": [
+        {
+          "@id": "osf:admin-contributor"
+        }
+      ],
+      "osf:order": [
+        {
+          "@value": "0",
+          "@type": "xsd:integer"
+        }
+      ]
+    }
+  ],
+  "hostingInstitution": [
+    {
+      "@id": "https://cos.io/",
+      "resourceType": [
+        {
+          "@id": "Agent"
+        },
+        {
+          "@id": "Organization"
+        }
+      ],
+      "identifier": [
+        {
+          "@value": "https://cos.io/"
+        },
+        {
+          "@value": "https://ror.org/05d5mza29"
+        }
+      ],
+      "sameAs": [
+        {
+          "@id": "https://ror.org/05d5mza29"
+        }
+      ],
+      "name": [
+        {
+          "@value": "Center for Open Science"
+        }
+      ]
+    }
+  ],
+  "keyword": [
+    {
+      "@value": "ADHD"
+    },
+    {
+      "@value": "co-occurrence"
+    },
+    {
+      "@value": "diversity"
+    },
+    {
+      "@value": "network models"
+    },
+    {
+      "@value": "phonological working memory"
+    },
+    {
+      "@value": "stuttering"
+    }
+  ],
+  "storageByteCount": [
+    {
+      "@value": "25747",
+      "@type": "xsd:integer"
+    }
+  ],
+  "storageRegion": [
+    {
+      "@id": "https://api.osf.io/v2/regions/us/",
+      "prefLabel": [
+        {
+          "@value": "United States",
+          "@language": "en"
+        }
+      ]
+    }
+  ],
+  "foaf:isPrimaryTopicOf": [
+    {
+      "@id": "https://share.osf.io/trove/index-card/76cec2a7-ca91-4bcd-85c7-3298fdffe440"
+    }
+  ]
+},{
+  "@id": "https://osf.io/p3ahn",
+  "resourceType": [
+    {
+      "@id": "Project"
+    }
+  ],
+  "dateCreated": [
+    {
+      "@value": "2022-09-30"
+    }
+  ],
+  "creator": [
+    {
+      "@id": "https://osf.io/dxkr5",
+      "resourceType": [
+        {
+          "@id": "Agent"
+        },
+        {
+          "@id": "Person"
+        }
+      ],
+      "identifier": [
+        {
+          "@value": "https://orcid.org/0000-0002-3504-9037"
+        },
+        {
+          "@value": "https://osf.io/dxkr5"
+        }
+      ],
+      "sameAs": [
+        {
+          "@id": "https://orcid.org/0000-0002-3504-9037"
+        }
+      ],
+      "foaf:familyName": [
+        {
+          "@value": "van Zalk"
+        }
+      ],
+      "foaf:givenName": [
+        {
+          "@value": "Nejra"
+        }
+      ],
+      "name": [
+        {
+          "@value": "Nejra van Zalk"
+        }
+      ]
+    },
+    {
+      "@id": "https://osf.io/re7bq",
+      "resourceType": [
+        {
+          "@id": "Agent"
+        },
+        {
+          "@id": "Person"
+        }
+      ],
+      "identifier": [
+        {
+          "@value": "https://orcid.org/0000-0003-0539-6289"
+        },
+        {
+          "@value": "https://osf.io/re7bq"
+        }
+      ],
+      "sameAs": [
+        {
+          "@id": "https://orcid.org/0000-0003-0539-6289"
+        }
+      ],
+      "foaf:familyName": [
+        {
+          "@value": "Chard"
+        }
+      ],
+      "foaf:givenName": [
+        {
+          "@value": "Ian"
+        }
+      ],
+      "name": [
+        {
+          "@value": "Ian Chard"
+        }
+      ]
+    },
+    {
+      "@id": "https://osf.io/s7a3j",
+      "resourceType": [
+        {
+          "@id": "Agent"
+        },
+        {
+          "@id": "Person"
+        }
+      ],
+      "identifier": [
+        {
+          "@value": "https://osf.io/s7a3j"
+        }
+      ],
+      "foaf:familyName": [
+        {
+          "@value": "Picinali"
+        }
+      ],
+      "foaf:givenName": [
+        {
+          "@value": "Lorenzo"
+        }
+      ],
+      "name": [
+        {
+          "@value": "Lorenzo Picinali"
+        }
+      ]
+    }
+  ],
+  "dateCopyrighted": [
+    {
+      "@value": "2022"
+    }
+  ],
+  "description": [
+    {
+      "@value": "Randomised controlled trial of virtual reality exposure therapy designed to reduce social anxiety associated with stuttering"
+    }
+  ],
+  "hasPart": [
+    {
+      "@id": "https://osf.io/umswv",
+      "resourceType": [
+        {
+          "@id": "ProjectComponent"
+        }
+      ],
+      "dateCreated": [
+        {
+          "@value": "2023-02-05"
+        }
+      ],
+      "creator": [
+        {
+          "@id": "https://osf.io/dxkr5",
+          "resourceType": [
+            {
+              "@id": "Agent"
+            },
+            {
+              "@id": "Person"
+            }
+          ],
+          "identifier": [
+            {
+              "@value": "https://orcid.org/0000-0002-3504-9037"
+            },
+            {
+              "@value": "https://osf.io/dxkr5"
+            }
+          ],
+          "sameAs": [
+            {
+              "@id": "https://orcid.org/0000-0002-3504-9037"
+            }
+          ],
+          "foaf:familyName": [
+            {
+              "@value": "van Zalk"
+            }
+          ],
+          "foaf:givenName": [
+            {
+              "@value": "Nejra"
+            }
+          ],
+          "name": [
+            {
+              "@value": "Nejra van Zalk"
+            }
+          ]
+        },
+        {
+          "@id": "https://osf.io/re7bq",
+          "resourceType": [
+            {
+              "@id": "Agent"
+            },
+            {
+              "@id": "Person"
+            }
+          ],
+          "identifier": [
+            {
+              "@value": "https://orcid.org/0000-0003-0539-6289"
+            },
+            {
+              "@value": "https://osf.io/re7bq"
+            }
+          ],
+          "sameAs": [
+            {
+              "@id": "https://orcid.org/0000-0003-0539-6289"
+            }
+          ],
+          "foaf:familyName": [
+            {
+              "@value": "Chard"
+            }
+          ],
+          "foaf:givenName": [
+            {
+              "@value": "Ian"
+            }
+          ],
+          "name": [
+            {
+              "@value": "Ian Chard"
+            }
+          ]
+        },
+        {
+          "@id": "https://osf.io/s7a3j",
+          "resourceType": [
+            {
+              "@id": "Agent"
+            },
+            {
+              "@id": "Person"
+            }
+          ],
+          "identifier": [
+            {
+              "@value": "https://osf.io/s7a3j"
+            }
+          ],
+          "foaf:familyName": [
+            {
+              "@value": "Picinali"
+            }
+          ],
+          "foaf:givenName": [
+            {
+              "@value": "Lorenzo"
+            }
+          ],
+          "name": [
+            {
+              "@value": "Lorenzo Picinali"
+            }
+          ]
+        }
+      ],
+      "dateCopyrighted": [
+        {
+          "@value": "2022"
+        }
+      ],
+      "identifier": [
+        {
+          "@value": "https://osf.io/umswv"
+        }
+      ],
+      "publisher": [
+        {
+          "@id": "https://osf.io",
+          "resourceType": [
+            {
+              "@id": "Agent"
+            },
+            {
+              "@id": "Organization"
+            }
+          ],
+          "identifier": [
+            {
+              "@value": "https://osf.io"
+            }
+          ],
+          "name": [
+            {
+              "@value": "OSF"
+            }
+          ]
+        }
+      ],
+      "rights": [
+        {
+          "@id": "https://creativecommons.org/licenses/by/4.0/legalcode",
+          "identifier": [
+            {
+              "@value": "https://creativecommons.org/licenses/by/4.0/legalcode"
+            }
+          ],
+          "name": [
+            {
+              "@value": "CC-By Attribution 4.0 International"
+            }
+          ]
+        }
+      ],
+      "title": [
+        {
+          "@value": "The role of outcome expectancy, therapeutic alliance and presence in VRET outcome"
+        }
+      ]
+    },
+    {
+      "@id": "https://osf.io/wg3vy",
+      "resourceType": [
+        {
+          "@id": "ProjectComponent"
+        }
+      ],
+      "dateCreated": [
+        {
+          "@value": "2022-10-05"
+        }
+      ],
+      "creator": [
+        {
+          "@id": "https://osf.io/dxkr5",
+          "resourceType": [
+            {
+              "@id": "Agent"
+            },
+            {
+              "@id": "Person"
+            }
+          ],
+          "identifier": [
+            {
+              "@value": "https://orcid.org/0000-0002-3504-9037"
+            },
+            {
+              "@value": "https://osf.io/dxkr5"
+            }
+          ],
+          "sameAs": [
+            {
+              "@id": "https://orcid.org/0000-0002-3504-9037"
+            }
+          ],
+          "foaf:familyName": [
+            {
+              "@value": "van Zalk"
+            }
+          ],
+          "foaf:givenName": [
+            {
+              "@value": "Nejra"
+            }
+          ],
+          "name": [
+            {
+              "@value": "Nejra van Zalk"
+            }
+          ]
+        },
+        {
+          "@id": "https://osf.io/re7bq",
+          "resourceType": [
+            {
+              "@id": "Agent"
+            },
+            {
+              "@id": "Person"
+            }
+          ],
+          "identifier": [
+            {
+              "@value": "https://orcid.org/0000-0003-0539-6289"
+            },
+            {
+              "@value": "https://osf.io/re7bq"
+            }
+          ],
+          "sameAs": [
+            {
+              "@id": "https://orcid.org/0000-0003-0539-6289"
+            }
+          ],
+          "foaf:familyName": [
+            {
+              "@value": "Chard"
+            }
+          ],
+          "foaf:givenName": [
+            {
+              "@value": "Ian"
+            }
+          ],
+          "name": [
+            {
+              "@value": "Ian Chard"
+            }
+          ]
+        },
+        {
+          "@id": "https://osf.io/s7a3j",
+          "resourceType": [
+            {
+              "@id": "Agent"
+            },
+            {
+              "@id": "Person"
+            }
+          ],
+          "identifier": [
+            {
+              "@value": "https://osf.io/s7a3j"
+            }
+          ],
+          "foaf:familyName": [
+            {
+              "@value": "Picinali"
+            }
+          ],
+          "foaf:givenName": [
+            {
+              "@value": "Lorenzo"
+            }
+          ],
+          "name": [
+            {
+              "@value": "Lorenzo Picinali"
+            }
+          ]
+        }
+      ],
+      "dateCopyrighted": [
+        {
+          "@value": "2022"
+        }
+      ],
+      "identifier": [
+        {
+          "@value": "https://osf.io/wg3vy"
+        }
+      ],
+      "publisher": [
+        {
+          "@id": "https://osf.io",
+          "resourceType": [
+            {
+              "@id": "Agent"
+            },
+            {
+              "@id": "Organization"
+            }
+          ],
+          "identifier": [
+            {
+              "@value": "https://osf.io"
+            }
+          ],
+          "name": [
+            {
+              "@value": "OSF"
+            }
+          ]
+        }
+      ],
+      "rights": [
+        {
+          "@id": "https://creativecommons.org/licenses/by/4.0/legalcode",
+          "identifier": [
+            {
+              "@value": "https://creativecommons.org/licenses/by/4.0/legalcode"
+            }
+          ],
+          "name": [
+            {
+              "@value": "CC-By Attribution 4.0 International"
+            }
+          ]
+        }
+      ],
+      "title": [
+        {
+          "@value": "Randomised controlled pilot trial"
+        }
+      ]
+    }
+  ],
+  "identifier": [
+    {
+      "@value": "https://doi.org/10.17605/OSF.IO/P3AHN"
+    },
+    {
+      "@value": "https://osf.io/p3ahn"
+    }
+  ],
+  "dateModified": [
+    {
+      "@value": "2023-01-25"
+    }
+  ],
+  "publisher": [
+    {
+      "@id": "https://osf.io",
+      "resourceType": [
+        {
+          "@id": "Agent"
+        },
+        {
+          "@id": "Organization"
+        }
+      ],
+      "identifier": [
+        {
+          "@value": "https://osf.io"
+        }
+      ],
+      "name": [
+        {
+          "@value": "OSF"
+        }
+      ]
+    }
+  ],
+  "rights": [
+    {
+      "@id": "https://creativecommons.org/licenses/by/4.0/legalcode",
+      "identifier": [
+        {
+          "@value": "https://creativecommons.org/licenses/by/4.0/legalcode"
+        }
+      ],
+      "name": [
+        {
+          "@value": "CC-By Attribution 4.0 International"
+        }
+      ]
+    }
+  ],
+  "title": [
+    {
+      "@value": "Virtual reality exposure therapy for reducing social anxiety in stuttering"
+    }
+  ],
+  "sameAs": [
+    {
+      "@id": "https://doi.org/10.17605/OSF.IO/P3AHN"
+    }
+  ],
+  "accessService": [
+    {
+      "@id": "https://osf.io",
+      "resourceType": [
+        {
+          "@id": "Agent"
+        },
+        {
+          "@id": "Organization"
+        }
+      ],
+      "identifier": [
+        {
+          "@value": "https://osf.io"
+        }
+      ],
+      "name": [
+        {
+          "@value": "OSF"
+        }
+      ]
+    }
+  ],
+  "qualifiedAttribution": [
+    {
+      "agent": [
+        {
+          "@id": "https://osf.io/re7bq"
+        }
+      ],
+      "hadRole": [
+        {
+          "@id": "osf:admin-contributor"
+        }
+      ],
+      "osf:order": [
+        {
+          "@value": "0",
+          "@type": "xsd:integer"
+        }
+      ]
+    },
+    {
+      "hadRole": [
+        {
+          "@id": "osf:write-contributor"
+        }
+      ],
+      "agent": [
+        {
+          "@id": "https://osf.io/s7a3j"
+        }
+      ],
+      "osf:order": [
+        {
+          "@value": "2",
+          "@type": "xsd:integer"
+        }
+      ]
+    },
+    {
+      "hadRole": [
+        {
+          "@id": "osf:write-contributor"
+        }
+      ],
+      "osf:order": [
+        {
+          "@value": "1",
+          "@type": "xsd:integer"
+        }
+      ],
+      "agent": [
+        {
+          "@id": "https://osf.io/dxkr5"
+        }
+      ]
+    }
+  ],
+  "hostingInstitution": [
+    {
+      "@id": "https://cos.io/",
+      "resourceType": [
+        {
+          "@id": "Agent"
+        },
+        {
+          "@id": "Organization"
+        }
+      ],
+      "identifier": [
+        {
+          "@value": "https://cos.io/"
+        },
+        {
+          "@value": "https://ror.org/05d5mza29"
+        }
+      ],
+      "sameAs": [
+        {
+          "@id": "https://ror.org/05d5mza29"
+        }
+      ],
+      "name": [
+        {
+          "@value": "Center for Open Science"
+        }
+      ]
+    }
+  ],
+  "supplements": [
+    {
+      "@id": "https://osf.io/bm7nr",
+      "resourceType": [
+        {
+          "@id": "Preprint"
+        }
+      ],
+      "dateCreated": [
+        {
+          "@value": "2022-10-04"
+        }
+      ],
+      "creator": [
+        {
+          "@id": "https://osf.io/dxkr5",
+          "resourceType": [
+            {
+              "@id": "Agent"
+            },
+            {
+              "@id": "Person"
+            }
+          ],
+          "identifier": [
+            {
+              "@value": "https://orcid.org/0000-0002-3504-9037"
+            },
+            {
+              "@value": "https://osf.io/dxkr5"
+            }
+          ],
+          "sameAs": [
+            {
+              "@id": "https://orcid.org/0000-0002-3504-9037"
+            }
+          ],
+          "foaf:familyName": [
+            {
+              "@value": "van Zalk"
+            }
+          ],
+          "foaf:givenName": [
+            {
+              "@value": "Nejra"
+            }
+          ],
+          "name": [
+            {
+              "@value": "Nejra van Zalk"
+            }
+          ]
+        },
+        {
+          "@id": "https://osf.io/re7bq",
+          "resourceType": [
+            {
+              "@id": "Agent"
+            },
+            {
+              "@id": "Person"
+            }
+          ],
+          "identifier": [
+            {
+              "@value": "https://orcid.org/0000-0003-0539-6289"
+            },
+            {
+              "@value": "https://osf.io/re7bq"
+            }
+          ],
+          "sameAs": [
+            {
+              "@id": "https://orcid.org/0000-0003-0539-6289"
+            }
+          ],
+          "foaf:familyName": [
+            {
+              "@value": "Chard"
+            }
+          ],
+          "foaf:givenName": [
+            {
+              "@value": "Ian"
+            }
+          ],
+          "name": [
+            {
+              "@value": "Ian Chard"
+            }
+          ]
+        },
+        {
+          "@id": "https://osf.io/s7a3j",
+          "resourceType": [
+            {
+              "@id": "Agent"
+            },
+            {
+              "@id": "Person"
+            }
+          ],
+          "identifier": [
+            {
+              "@value": "https://osf.io/s7a3j"
+            }
+          ],
+          "foaf:familyName": [
+            {
+              "@value": "Picinali"
+            }
+          ],
+          "foaf:givenName": [
+            {
+              "@value": "Lorenzo"
+            }
+          ],
+          "name": [
+            {
+              "@value": "Lorenzo Picinali"
+            }
+          ]
+        }
+      ],
+      "dateCopyrighted": [
+        {
+          "@value": "2022"
+        }
+      ],
+      "identifier": [
+        {
+          "@value": "https://doi.org/10.31234/osf.io/bm7nr"
+        },
+        {
+          "@value": "https://osf.io/bm7nr"
+        }
+      ],
+      "publisher": [
+        {
+          "@id": "https://osf.io/preprints/psyarxiv",
+          "resourceType": [
+            {
+              "@id": "Agent"
+            },
+            {
+              "@id": "Organization"
+            }
+          ],
+          "identifier": [
+            {
+              "@value": "https://osf.io/preprints/psyarxiv"
+            },
+            {
+              "@value": "https://psyarxiv.com/"
+            }
+          ],
+          "name": [
+            {
+              "@value": "PsyArXiv"
+            }
+          ]
+        }
+      ],
+      "rights": [
+        {
+          "@id": "https://creativecommons.org/licenses/by/4.0/legalcode",
+          "identifier": [
+            {
+              "@value": "https://creativecommons.org/licenses/by/4.0/legalcode"
+            }
+          ],
+          "name": [
+            {
+              "@value": "CC-By Attribution 4.0 International"
+            }
+          ]
+        }
+      ],
+      "title": [
+        {
+          "@value": "Virtual reality exposure therapy for reducing social anxiety in stuttering: A randomized controlled pilot trial"
+        }
+      ],
+      "resourceNature": [
+        {
+          "@id": "datacite:Preprint",
+          "displayLabel": [
+            {
+              "@value": "Preprint",
+              "@language": "en"
+            }
+          ]
+        }
+      ],
+      "sameAs": [
+        {
+          "@id": "https://doi.org/10.31234/osf.io/bm7nr"
+        }
+      ]
+    },
+    {
+      "@id": "https://osf.io/tjdhx",
+      "resourceType": [
+        {
+          "@id": "Preprint"
+        }
+      ],
+      "dateCreated": [
+        {
+          "@value": "2023-02-06"
+        }
+      ],
+      "creator": [
+        {
+          "@id": "https://osf.io/dxkr5",
+          "resourceType": [
+            {
+              "@id": "Agent"
+            },
+            {
+              "@id": "Person"
+            }
+          ],
+          "identifier": [
+            {
+              "@value": "https://orcid.org/0000-0002-3504-9037"
+            },
+            {
+              "@value": "https://osf.io/dxkr5"
+            }
+          ],
+          "sameAs": [
+            {
+              "@id": "https://orcid.org/0000-0002-3504-9037"
+            }
+          ],
+          "foaf:familyName": [
+            {
+              "@value": "van Zalk"
+            }
+          ],
+          "foaf:givenName": [
+            {
+              "@value": "Nejra"
+            }
+          ],
+          "name": [
+            {
+              "@value": "Nejra van Zalk"
+            }
+          ]
+        },
+        {
+          "@id": "https://osf.io/re7bq",
+          "resourceType": [
+            {
+              "@id": "Agent"
+            },
+            {
+              "@id": "Person"
+            }
+          ],
+          "identifier": [
+            {
+              "@value": "https://orcid.org/0000-0003-0539-6289"
+            },
+            {
+              "@value": "https://osf.io/re7bq"
+            }
+          ],
+          "sameAs": [
+            {
+              "@id": "https://orcid.org/0000-0003-0539-6289"
+            }
+          ],
+          "foaf:familyName": [
+            {
+              "@value": "Chard"
+            }
+          ],
+          "foaf:givenName": [
+            {
+              "@value": "Ian"
+            }
+          ],
+          "name": [
+            {
+              "@value": "Ian Chard"
+            }
+          ]
+        },
+        {
+          "@id": "https://osf.io/s7a3j",
+          "resourceType": [
+            {
+              "@id": "Agent"
+            },
+            {
+              "@id": "Person"
+            }
+          ],
+          "identifier": [
+            {
+              "@value": "https://osf.io/s7a3j"
+            }
+          ],
+          "foaf:familyName": [
+            {
+              "@value": "Picinali"
+            }
+          ],
+          "foaf:givenName": [
+            {
+              "@value": "Lorenzo"
+            }
+          ],
+          "name": [
+            {
+              "@value": "Lorenzo Picinali"
+            }
+          ]
+        }
+      ],
+      "dateCopyrighted": [
+        {
+          "@value": "2023"
+        }
+      ],
+      "identifier": [
+        {
+          "@value": "https://doi.org/10.31234/osf.io/tjdhx"
+        },
+        {
+          "@value": "https://osf.io/tjdhx"
+        }
+      ],
+      "publisher": [
+        {
+          "@id": "https://osf.io/preprints/psyarxiv",
+          "resourceType": [
+            {
+              "@id": "Agent"
+            },
+            {
+              "@id": "Organization"
+            }
+          ],
+          "identifier": [
+            {
+              "@value": "https://osf.io/preprints/psyarxiv"
+            },
+            {
+              "@value": "https://psyarxiv.com/"
+            }
+          ],
+          "name": [
+            {
+              "@value": "PsyArXiv"
+            }
+          ]
+        }
+      ],
+      "rights": [
+        {
+          "@id": "https://creativecommons.org/licenses/by/4.0/legalcode",
+          "identifier": [
+            {
+              "@value": "https://creativecommons.org/licenses/by/4.0/legalcode"
+            }
+          ],
+          "name": [
+            {
+              "@value": "CC-By Attribution 4.0 International"
+            }
+          ]
+        }
+      ],
+      "title": [
+        {
+          "@value": "Virtual reality exposure therapy for reducing social anxiety associated with stuttering: The role of outcome expectancy, therapeutic alliance, presence and social presence"
+        }
+      ],
+      "resourceNature": [
+        {
+          "@id": "datacite:Preprint",
+          "displayLabel": [
+            {
+              "@value": "Preprint",
+              "@language": "en"
+            }
+          ]
+        }
+      ],
+      "sameAs": [
+        {
+          "@id": "https://doi.org/10.31234/osf.io/tjdhx"
+        }
+      ]
+    }
+  ],
+  "storageByteCount": [
+    {
+      "@value": "29036",
+      "@type": "xsd:integer"
+    }
+  ],
+  "storageRegion": [
+    {
+      "@id": "https://api.osf.io/v2/regions/de-1/",
+      "prefLabel": [
+        {
+          "@value": "Germany - Frankfurt",
+          "@language": "en"
+        }
+      ]
+    }
+  ],
+  "usage": [
+    {
+      "temporalCoverage": [
+        {
+          "@value": "2026-06",
+          "@type": "xsd:gYearMonth"
+        }
+      ],
+      "viewSessionCount": [
+        {
+          "@value": "1",
+          "@type": "xsd:integer"
+        }
+      ],
+      "viewCount": [
+        {
+          "@value": "7",
+          "@type": "xsd:integer"
+        }
+      ],
+      "accessService": [
+        {
+          "@id": "https://osf.io"
+        }
+      ],
+      "foaf:primaryTopic": [
+        {
+          "@id": "https://osf.io/p3ahn"
+        }
+      ],
+      "downloadSessionCount": [
+        {
+          "@value": "0",
+          "@type": "xsd:integer"
+        }
+      ],
+      "downloadCount": [
+        {
+          "@value": "0",
+          "@type": "xsd:integer"
+        }
+      ]
+    }
+  ],
+  "foaf:isPrimaryTopicOf": [
+    {
+      "@id": "https://share.osf.io/trove/index-card/2c6ed2cf-73a0-488b-b89c-d639563f36a4"
+    }
+  ]
+},{
+  "@id": "https://osf.io/ph73m",
+  "resourceType": [
+    {
+      "@id": "Project"
+    }
+  ],
+  "dateCreated": [
+    {
+      "@value": "2024-02-12"
+    }
+  ],
+  "creator": [
+    {
+      "@id": "https://osf.io/d249p",
+      "resourceType": [
+        {
+          "@id": "Agent"
+        },
+        {
+          "@id": "Person"
+        }
+      ],
+      "identifier": [
+        {
+          "@value": "https://osf.io/d249p"
+        }
+      ],
+      "name": [
+        {
+          "@value": "Yuan Agriyani"
+        }
+      ]
+    }
+  ],
+  "identifier": [
+    {
+      "@value": "https://osf.io/ph73m"
+    }
+  ],
+  "dateModified": [
+    {
+      "@value": "2024-02-14"
+    }
+  ],
+  "publisher": [
+    {
+      "@id": "https://osf.io",
+      "resourceType": [
+        {
+          "@id": "Agent"
+        },
+        {
+          "@id": "Organization"
+        }
+      ],
+      "identifier": [
+        {
+          "@value": "https://osf.io"
+        }
+      ],
+      "name": [
+        {
+          "@value": "OSF"
+        }
+      ]
+    }
+  ],
+  "title": [
+    {
+      "@value": "Stuttering: A Case Study On A Child"
+    }
+  ],
+  "accessService": [
+    {
+      "@id": "https://osf.io",
+      "resourceType": [
+        {
+          "@id": "Agent"
+        },
+        {
+          "@id": "Organization"
+        }
+      ],
+      "identifier": [
+        {
+          "@value": "https://osf.io"
+        }
+      ],
+      "name": [
+        {
+          "@value": "OSF"
+        }
+      ]
+    }
+  ],
+  "qualifiedAttribution": [
+    {
+      "agent": [
+        {
+          "@id": "https://osf.io/d249p"
+        }
+      ],
+      "hadRole": [
+        {
+          "@id": "osf:admin-contributor"
+        }
+      ]
+    }
+  ],
+  "hostingInstitution": [
+    {
+      "@id": "https://cos.io/",
+      "resourceType": [
+        {
+          "@id": "Agent"
+        },
+        {
+          "@id": "Organization"
+        }
+      ],
+      "identifier": [
+        {
+          "@value": "https://cos.io/"
+        },
+        {
+          "@value": "https://ror.org/05d5mza29"
+        }
+      ],
+      "sameAs": [
+        {
+          "@id": "https://ror.org/05d5mza29"
+        }
+      ],
+      "name": [
+        {
+          "@value": "Center for Open Science"
+        }
+      ]
+    }
+  ],
+  "storageByteCount": [
+    {
+      "@value": "723396",
+      "@type": "xsd:integer"
+    }
+  ],
+  "storageRegion": [
+    {
+      "@id": "https://api.osf.io/v2/regions/us/",
+      "prefLabel": [
+        {
+          "@value": "United States",
+          "@language": "en"
+        }
+      ]
+    }
+  ],
+  "usage": [
+    {
+      "viewSessionCount": [
+        {
+          "@value": "1",
+          "@type": "xsd:integer"
+        }
+      ],
+      "temporalCoverage": [
+        {
+          "@value": "2026-05",
+          "@type": "xsd:gYearMonth"
+        }
+      ],
+      "accessService": [
+        {
+          "@id": "https://osf.io"
+        }
+      ],
+      "viewCount": [
+        {
+          "@value": "1",
+          "@type": "xsd:integer"
+        }
+      ],
+      "foaf:primaryTopic": [
+        {
+          "@id": "https://osf.io/ph73m"
+        }
+      ],
+      "downloadSessionCount": [
+        {
+          "@value": "0",
+          "@type": "xsd:integer"
+        }
+      ],
+      "downloadCount": [
+        {
+          "@value": "0",
+          "@type": "xsd:integer"
+        }
+      ]
+    }
+  ],
+  "foaf:isPrimaryTopicOf": [
+    {
+      "@id": "https://share.osf.io/trove/index-card/c801f7a3-8bbe-4740-8df7-dc8e34c971a0"
+    }
+  ]
+},{
+  "@id": "https://osf.io/uewph",
+  "resourceType": [
+    {
+      "@id": "Project"
+    }
+  ],
+  "dateCreated": [
+    {
+      "@value": "2018-10-10"
+    }
+  ],
+  "creator": [
+    {
+      "@id": "https://osf.io/bv2yc",
+      "resourceType": [
+        {
+          "@id": "Agent"
+        },
+        {
+          "@id": "Person"
+        }
+      ],
+      "identifier": [
+        {
+          "@value": "https://osf.io/bv2yc"
+        }
+      ],
+      "foaf:familyName": [
+        {
+          "@value": "Mohammadi"
+        }
+      ],
+      "foaf:givenName": [
+        {
+          "@value": "Hiwa"
+        }
+      ],
+      "name": [
+        {
+          "@value": "Hiwa Mohammadi"
+        }
+      ]
+    },
+    {
+      "@id": "https://osf.io/k63g2",
+      "resourceType": [
+        {
+          "@id": "Agent"
+        },
+        {
+          "@id": "Person"
+        }
+      ],
+      "identifier": [
+        {
+          "@value": "https://orcid.org/0000-0002-2834-4003"
+        },
+        {
+          "@value": "https://osf.io/k63g2"
+        }
+      ],
+      "sameAs": [
+        {
+          "@id": "https://orcid.org/0000-0002-2834-4003"
+        }
+      ],
+      "foaf:familyName": [
+        {
+          "@value": "Papadatou-Pastou"
+        }
+      ],
+      "foaf:givenName": [
+        {
+          "@value": "Marietta"
+        }
+      ],
+      "name": [
+        {
+          "@value": "Marietta Papadatou-Pastou"
+        }
+      ]
+    }
+  ],
+  "dateCopyrighted": [
+    {
+      "@value": "2019"
+    }
+  ],
+  "hasPart": [
+    {
+      "@id": "https://osf.io/fh6yr",
+      "resourceType": [
+        {
+          "@id": "ProjectComponent"
+        }
+      ],
+      "dateCreated": [
+        {
+          "@value": "2018-10-10"
+        }
+      ],
+      "creator": [
+        {
+          "@id": "https://osf.io/bv2yc",
+          "resourceType": [
+            {
+              "@id": "Agent"
+            },
+            {
+              "@id": "Person"
+            }
+          ],
+          "identifier": [
+            {
+              "@value": "https://osf.io/bv2yc"
+            }
+          ],
+          "foaf:familyName": [
+            {
+              "@value": "Mohammadi"
+            }
+          ],
+          "foaf:givenName": [
+            {
+              "@value": "Hiwa"
+            }
+          ],
+          "name": [
+            {
+              "@value": "Hiwa Mohammadi"
+            }
+          ]
+        },
+        {
+          "@id": "https://osf.io/k63g2",
+          "resourceType": [
+            {
+              "@id": "Agent"
+            },
+            {
+              "@id": "Person"
+            }
+          ],
+          "identifier": [
+            {
+              "@value": "https://orcid.org/0000-0002-2834-4003"
+            },
+            {
+              "@value": "https://osf.io/k63g2"
+            }
+          ],
+          "sameAs": [
+            {
+              "@id": "https://orcid.org/0000-0002-2834-4003"
+            }
+          ],
+          "foaf:familyName": [
+            {
+              "@value": "Papadatou-Pastou"
+            }
+          ],
+          "foaf:givenName": [
+            {
+              "@value": "Marietta"
+            }
+          ],
+          "name": [
+            {
+              "@value": "Marietta Papadatou-Pastou"
+            }
+          ]
+        }
+      ],
+      "dateCopyrighted": [
+        {
+          "@value": "2019"
+        }
+      ],
+      "identifier": [
+        {
+          "@value": "https://osf.io/fh6yr"
+        }
+      ],
+      "publisher": [
+        {
+          "@id": "https://osf.io",
+          "resourceType": [
+            {
+              "@id": "Agent"
+            },
+            {
+              "@id": "Organization"
+            }
+          ],
+          "identifier": [
+            {
+              "@value": "https://osf.io"
+            }
+          ],
+          "name": [
+            {
+              "@value": "OSF"
+            }
+          ]
+        }
+      ],
+      "rights": [
+        {
+          "@id": "https://creativecommons.org/licenses/by/4.0/legalcode",
+          "identifier": [
+            {
+              "@value": "https://creativecommons.org/licenses/by/4.0/legalcode"
+            }
+          ],
+          "name": [
+            {
+              "@value": "CC-By Attribution 4.0 International"
+            }
+          ]
+        }
+      ],
+      "title": [
+        {
+          "@value": "Developmental stuttering and cerebral laterality (using handedness as a behavioral index for cerebral laterality)"
+        }
+      ]
+    }
+  ],
+  "identifier": [
+    {
+      "@value": "https://osf.io/uewph"
+    }
+  ],
+  "dateModified": [
+    {
+      "@value": "2019-06-04"
+    }
+  ],
+  "publisher": [
+    {
+      "@id": "https://osf.io",
+      "resourceType": [
+        {
+          "@id": "Agent"
+        },
+        {
+          "@id": "Organization"
+        }
+      ],
+      "identifier": [
+        {
+          "@value": "https://osf.io"
+        }
+      ],
+      "name": [
+        {
+          "@value": "OSF"
+        }
+      ]
+    }
+  ],
+  "rights": [
+    {
+      "@id": "https://creativecommons.org/licenses/by/4.0/legalcode",
+      "identifier": [
+        {
+          "@value": "https://creativecommons.org/licenses/by/4.0/legalcode"
+        }
+      ],
+      "name": [
+        {
+          "@value": "CC-By Attribution 4.0 International"
+        }
+      ]
+    }
+  ],
+  "title": [
+    {
+      "@value": "Laterality and developmental stuttering"
+    }
+  ],
+  "accessService": [
+    {
+      "@id": "https://osf.io",
+      "resourceType": [
+        {
+          "@id": "Agent"
+        },
+        {
+          "@id": "Organization"
+        }
+      ],
+      "identifier": [
+        {
+          "@value": "https://osf.io"
+        }
+      ],
+      "name": [
+        {
+          "@value": "OSF"
+        }
+      ]
+    }
+  ],
+  "qualifiedAttribution": [
+    {
+      "agent": [
+        {
+          "@id": "https://osf.io/bv2yc"
+        }
+      ],
+      "osf:order": [
+        {
+          "@value": "1",
+          "@type": "xsd:integer"
+        }
+      ],
+      "hadRole": [
+        {
+          "@id": "osf:readonly-contributor"
+        }
+      ]
+    },
+    {
+      "osf:order": [
+        {
+          "@value": "0",
+          "@type": "xsd:integer"
+        }
+      ],
+      "agent": [
+        {
+          "@id": "https://osf.io/k63g2"
+        }
+      ],
+      "hadRole": [
+        {
+          "@id": "osf:admin-contributor"
+        }
+      ]
+    }
+  ],
+  "hostingInstitution": [
+    {
+      "@id": "https://cos.io/",
+      "resourceType": [
+        {
+          "@id": "Agent"
+        },
+        {
+          "@id": "Organization"
+        }
+      ],
+      "identifier": [
+        {
+          "@value": "https://cos.io/"
+        },
+        {
+          "@value": "https://ror.org/05d5mza29"
+        }
+      ],
+      "sameAs": [
+        {
+          "@id": "https://ror.org/05d5mza29"
+        }
+      ],
+      "name": [
+        {
+          "@value": "Center for Open Science"
+        }
+      ]
+    }
+  ],
+  "storageByteCount": [
+    {
+      "@value": "0",
+      "@type": "xsd:integer"
+    }
+  ],
+  "storageRegion": [
+    {
+      "@id": "https://api.osf.io/v2/regions/us/",
+      "prefLabel": [
+        {
+          "@value": "United States",
+          "@language": "en"
+        }
+      ]
+    }
+  ],
+  "usage": [
+    {
+      "foaf:primaryTopic": [
+        {
+          "@id": "https://osf.io/uewph"
+        }
+      ],
+      "temporalCoverage": [
+        {
+          "@value": "2026-09",
+          "@type": "xsd:gYearMonth"
+        }
+      ],
+      "accessService": [
+        {
+          "@id": "https://osf.io"
+        }
+      ],
+      "viewCount": [
+        {
+          "@value": "2",
+          "@type": "xsd:integer"
+        }
+      ],
+      "downloadSessionCount": [
+        {
+          "@value": "0",
+          "@type": "xsd:integer"
+        }
+      ],
+      "viewSessionCount": [
+        {
+          "@value": "2",
+          "@type": "xsd:integer"
+        }
+      ],
+      "downloadCount": [
+        {
+          "@value": "0",
+          "@type": "xsd:integer"
+        }
+      ]
+    }
+  ],
+  "foaf:isPrimaryTopicOf": [
+    {
+      "@id": "https://share.osf.io/trove/index-card/bfea9c0b-ad09-4bd8-ac5d-655f31077342"
+    }
+  ]
+},{
+  "@id": "https://osf.io/vctkj",
+  "resourceType": [
+    {
+      "@id": "Project"
+    }
+  ],
+  "dateCreated": [
+    {
+      "@value": "2024-09-26"
+    }
+  ],
+  "creator": [
+    {
+      "@id": "https://osf.io/esgwc",
+      "resourceType": [
+        {
+          "@id": "Agent"
+        },
+        {
+          "@id": "Person"
+        }
+      ],
+      "identifier": [
+        {
+          "@value": "https://osf.io/esgwc"
+        }
+      ],
+      "foaf:familyName": [
+        {
+          "@value": "Harrison"
+        }
+      ],
+      "foaf:givenName": [
+        {
+          "@value": "Elisabeth"
+        }
+      ],
+      "name": [
+        {
+          "@value": "Elisabeth Harrison"
+        }
+      ],
+      "affiliation": [
+        {
+          "@id": "https://ror.org/01sf06y89",
+          "resourceType": [
+            {
+              "@id": "Agent"
+            },
+            {
+              "@id": "Organization"
+            }
+          ],
+          "identifier": [
+            {
+              "@value": "https://ror.org/01sf06y89"
+            }
+          ],
+          "name": [
+            {
+              "@value": "Macquarie University"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "@id": "https://osf.io/mgp48",
+      "resourceType": [
+        {
+          "@id": "Agent"
+        },
+        {
+          "@id": "Person"
+        }
+      ],
+      "identifier": [
+        {
+          "@value": "https://orcid.org/0000-0001-5614-4597"
+        },
+        {
+          "@value": "https://osf.io/mgp48"
+        }
+      ],
+      "sameAs": [
+        {
+          "@id": "https://orcid.org/0000-0001-5614-4597"
+        }
+      ],
+      "foaf:familyName": [
+        {
+          "@value": "Unicomb"
+        }
+      ],
+      "foaf:givenName": [
+        {
+          "@value": "Rachael"
+        }
+      ],
+      "name": [
+        {
+          "@value": "Rachael Unicomb"
+        }
+      ]
+    },
+    {
+      "@id": "https://osf.io/qg572",
+      "resourceType": [
+        {
+          "@id": "Agent"
+        },
+        {
+          "@id": "Person"
+        }
+      ],
+      "identifier": [
+        {
+          "@value": "https://osf.io/qg572"
+        }
+      ],
+      "foaf:familyName": [
+        {
+          "@value": "Walters"
+        }
+      ],
+      "foaf:givenName": [
+        {
+          "@value": "Joanne"
+        }
+      ],
+      "name": [
+        {
+          "@value": "Joanne Walters"
+        }
+      ]
+    },
+    {
+      "@id": "https://osf.io/rzjp8",
+      "resourceType": [
+        {
+          "@id": "Agent"
+        },
+        {
+          "@id": "Person"
+        }
+      ],
+      "identifier": [
+        {
+          "@value": "https://osf.io/rzjp8"
+        }
+      ],
+      "foaf:familyName": [
+        {
+          "@value": "Collins"
+        }
+      ],
+      "foaf:givenName": [
+        {
+          "@value": "Jacqueline"
+        }
+      ],
+      "name": [
+        {
+          "@value": "Jacqueline Collins"
+        }
+      ]
+    }
+  ],
+  "dateCopyrighted": [
+    {
+      "@value": "2024"
+    }
+  ],
+  "description": [
+    {
+      "@value": "A scoping review of the evidence for the treatment of co-occurring stuttering and speech sound disorders in children."
+    }
+  ],
+  "hasVersion": [
+    {
+      "@id": "https://osf.io/kb854",
+      "resourceType": [
+        {
+          "@id": "Registration"
+        }
+      ],
+      "dateCreated": [
+        {
+          "@value": "2024-09-26"
+        }
+      ],
+      "creator": [
+        {
+          "@id": "https://osf.io/esgwc",
+          "resourceType": [
+            {
+              "@id": "Agent"
+            },
+            {
+              "@id": "Person"
+            }
+          ],
+          "identifier": [
+            {
+              "@value": "https://osf.io/esgwc"
+            }
+          ],
+          "foaf:familyName": [
+            {
+              "@value": "Harrison"
+            }
+          ],
+          "foaf:givenName": [
+            {
+              "@value": "Elisabeth"
+            }
+          ],
+          "name": [
+            {
+              "@value": "Elisabeth Harrison"
+            }
+          ],
+          "affiliation": [
+            {
+              "@id": "https://ror.org/01sf06y89",
+              "resourceType": [
+                {
+                  "@id": "Agent"
+                },
+                {
+                  "@id": "Organization"
+                }
+              ],
+              "identifier": [
+                {
+                  "@value": "https://ror.org/01sf06y89"
+                }
+              ],
+              "name": [
+                {
+                  "@value": "Macquarie University"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "@id": "https://osf.io/mgp48",
+          "resourceType": [
+            {
+              "@id": "Agent"
+            },
+            {
+              "@id": "Person"
+            }
+          ],
+          "identifier": [
+            {
+              "@value": "https://orcid.org/0000-0001-5614-4597"
+            },
+            {
+              "@value": "https://osf.io/mgp48"
+            }
+          ],
+          "sameAs": [
+            {
+              "@id": "https://orcid.org/0000-0001-5614-4597"
+            }
+          ],
+          "foaf:familyName": [
+            {
+              "@value": "Unicomb"
+            }
+          ],
+          "foaf:givenName": [
+            {
+              "@value": "Rachael"
+            }
+          ],
+          "name": [
+            {
+              "@value": "Rachael Unicomb"
+            }
+          ]
+        },
+        {
+          "@id": "https://osf.io/qg572",
+          "resourceType": [
+            {
+              "@id": "Agent"
+            },
+            {
+              "@id": "Person"
+            }
+          ],
+          "identifier": [
+            {
+              "@value": "https://osf.io/qg572"
+            }
+          ],
+          "foaf:familyName": [
+            {
+              "@value": "Walters"
+            }
+          ],
+          "foaf:givenName": [
+            {
+              "@value": "Joanne"
+            }
+          ],
+          "name": [
+            {
+              "@value": "Joanne Walters"
+            }
+          ]
+        },
+        {
+          "@id": "https://osf.io/rzjp8",
+          "resourceType": [
+            {
+              "@id": "Agent"
+            },
+            {
+              "@id": "Person"
+            }
+          ],
+          "identifier": [
+            {
+              "@value": "https://osf.io/rzjp8"
+            }
+          ],
+          "foaf:familyName": [
+            {
+              "@value": "Collins"
+            }
+          ],
+          "foaf:givenName": [
+            {
+              "@value": "Jacqueline"
+            }
+          ],
+          "name": [
+            {
+              "@value": "Jacqueline Collins"
+            }
+          ]
+        }
+      ],
+      "dateCopyrighted": [
+        {
+          "@value": "2024"
+        }
+      ],
+      "identifier": [
+        {
+          "@value": "https://doi.org/10.17605/OSF.IO/KB854"
+        },
+        {
+          "@value": "https://osf.io/kb854"
+        }
+      ],
+      "publisher": [
+        {
+          "@id": "https://osf.io/registries/osf",
+          "resourceType": [
+            {
+              "@id": "Agent"
+            },
+            {
+              "@id": "Organization"
+            }
+          ],
+          "identifier": [
+            {
+              "@value": "https://osf.io/"
+            },
+            {
+              "@value": "https://osf.io/registries/osf"
+            }
+          ],
+          "name": [
+            {
+              "@value": "OSF Registries"
+            }
+          ]
+        }
+      ],
+      "rights": [
+        {
+          "name": [
+            {
+              "@value": "No license"
+            }
+          ]
+        }
+      ],
+      "rightsHolder": [
+        {
+          "@value": "University of Newcastle"
+        }
+      ],
+      "title": [
+        {
+          "@value": "Evidence for the treatment of co-occuring stuttering and speech sound disorders in children: A scoping review of the literature."
+        }
+      ],
+      "resourceNature": [
+        {
+          "@id": "datacite:StudyRegistration",
+          "displayLabel": [
+            {
+              "@value": "StudyRegistration",
+              "@language": "en"
+            }
+          ]
+        }
+      ],
+      "sameAs": [
+        {
+          "@id": "https://doi.org/10.17605/OSF.IO/KB854"
+        }
+      ]
+    }
+  ],
+  "identifier": [
+    {
+      "@value": "https://doi.org/10.17605/OSF.IO/VCTKJ"
+    },
+    {
+      "@value": "https://osf.io/vctkj"
+    }
+  ],
+  "dateModified": [
+    {
+      "@value": "2026-06-05"
+    }
+  ],
+  "publisher": [
+    {
+      "@id": "https://osf.io",
+      "resourceType": [
+        {
+          "@id": "Agent"
+        },
+        {
+          "@id": "Organization"
+        }
+      ],
+      "identifier": [
+        {
+          "@value": "https://osf.io"
+        }
+      ],
+      "name": [
+        {
+          "@value": "OSF"
+        }
+      ]
+    }
+  ],
+  "rights": [
+    {
+      "name": [
+        {
+          "@value": "No license"
+        }
+      ]
+    }
+  ],
+  "rightsHolder": [
+    {
+      "@value": "University of Newcastle"
+    }
+  ],
+  "subject": [
+    {
+      "@id": "https://api.osf.io/v2/subjects/584240da54be81056cecaaaa",
+      "resourceType": [
+        {
+          "@id": "Concept"
+        }
+      ],
+      "inScheme": [
+        {
+          "@id": "https://bepress.com/reference_guide_dc/disciplines/",
+          "resourceType": [
+            {
+              "@id": "Concept:Scheme"
+            }
+          ],
+          "title": [
+            {
+              "@value": "bepress Digital Commons Three-Tiered Taxonomy"
+            }
+          ]
+        }
+      ],
+      "prefLabel": [
+        {
+          "@value": "Medicine and Health Sciences"
+        }
+      ]
+    }
+  ],
+  "title": [
+    {
+      "@value": "Evidence for the treatment of co-occuring stuttering and speech sound disorders in children: A scoping review of the literature."
+    }
+  ],
+  "sameAs": [
+    {
+      "@id": "https://doi.org/10.17605/OSF.IO/VCTKJ"
+    }
+  ],
+  "accessService": [
+    {
+      "@id": "https://osf.io",
+      "resourceType": [
+        {
+          "@id": "Agent"
+        },
+        {
+          "@id": "Organization"
+        }
+      ],
+      "identifier": [
+        {
+          "@value": "https://osf.io"
+        }
+      ],
+      "name": [
+        {
+          "@value": "OSF"
+        }
+      ]
+    }
+  ],
+  "qualifiedAttribution": [
+    {
+      "agent": [
+        {
+          "@id": "https://osf.io/esgwc"
+        }
+      ],
+      "osf:order": [
+        {
+          "@value": "3",
+          "@type": "xsd:integer"
+        }
+      ],
+      "hadRole": [
+        {
+          "@id": "osf:admin-contributor"
+        }
+      ]
+    },
+    {
+      "agent": [
+        {
+          "@id": "https://osf.io/mgp48"
+        }
+      ],
+      "osf:order": [
+        {
+          "@value": "1",
+          "@type": "xsd:integer"
+        }
+      ],
+      "hadRole": [
+        {
+          "@id": "osf:admin-contributor"
+        }
+      ]
+    },
+    {
+      "osf:order": [
+        {
+          "@value": "0",
+          "@type": "xsd:integer"
+        }
+      ],
+      "hadRole": [
+        {
+          "@id": "osf:admin-contributor"
+        }
+      ],
+      "agent": [
+        {
+          "@id": "https://osf.io/rzjp8"
+        }
+      ]
+    },
+    {
+      "osf:order": [
+        {
+          "@value": "2",
+          "@type": "xsd:integer"
+        }
+      ],
+      "hadRole": [
+        {
+          "@id": "osf:admin-contributor"
+        }
+      ],
+      "agent": [
+        {
+          "@id": "https://osf.io/qg572"
+        }
+      ]
+    }
+  ],
+  "hostingInstitution": [
+    {
+      "@id": "https://cos.io/",
+      "resourceType": [
+        {
+          "@id": "Agent"
+        },
+        {
+          "@id": "Organization"
+        }
+      ],
+      "identifier": [
+        {
+          "@value": "https://cos.io/"
+        },
+        {
+          "@value": "https://ror.org/05d5mza29"
+        }
+      ],
+      "sameAs": [
+        {
+          "@id": "https://ror.org/05d5mza29"
+        }
+      ],
+      "name": [
+        {
+          "@value": "Center for Open Science"
+        }
+      ]
+    }
+  ],
+  "keyword": [
+    {
+      "@value": "Co-occuring stuttering and speech sound disorders"
+    }
+  ],
+  "storageByteCount": [
+    {
+      "@value": "16669",
+      "@type": "xsd:integer"
+    }
+  ],
+  "storageRegion": [
+    {
+      "@id": "https://api.osf.io/v2/regions/us/",
+      "prefLabel": [
+        {
+          "@value": "United States",
+          "@language": "en"
+        }
+      ]
+    }
+  ],
+  "usage": [
+    {
+      "downloadCount": [
+        {
+          "@value": "0",
+          "@type": "xsd:integer"
+        }
+      ],
+      "viewSessionCount": [
+        {
+          "@value": "1",
+          "@type": "xsd:integer"
+        }
+      ],
+      "viewCount": [
+        {
+          "@value": "1",
+          "@type": "xsd:integer"
+        }
+      ],
+      "accessService": [
+        {
+          "@id": "https://osf.io"
+        }
+      ],
+      "foaf:primaryTopic": [
+        {
+          "@id": "https://osf.io/vctkj"
+        }
+      ],
+      "downloadSessionCount": [
+        {
+          "@value": "0",
+          "@type": "xsd:integer"
+        }
+      ],
+      "temporalCoverage": [
+        {
+          "@value": "2026-09",
+          "@type": "xsd:gYearMonth"
+        }
+      ]
+    }
+  ],
+  "foaf:isPrimaryTopicOf": [
+    {
+      "@id": "https://share.osf.io/trove/index-card/36e54ba4-cbf0-4d56-afde-fbd3325b5ba4"
+    }
+  ]
+},{
+  "@id": "https://osf.io/g6wya",
+  "resourceType": [
+    {
+      "@id": "Project"
+    }
+  ],
+  "dateCreated": [
+    {
+      "@value": "2022-04-29"
+    }
+  ],
+  "creator": [
+    {
+      "@id": "https://osf.io/2s5nx",
+      "resourceType": [
+        {
+          "@id": "Agent"
+        },
+        {
+          "@id": "Person"
+        }
+      ],
+      "identifier": [
+        {
+          "@value": "https://orcid.org/0000-0001-5361-5031"
+        },
+        {
+          "@value": "https://osf.io/2s5nx"
+        }
+      ],
+      "sameAs": [
+        {
+          "@id": "https://orcid.org/0000-0001-5361-5031"
+        }
+      ],
+      "name": [
+        {
+          "@value": "Peter Howell"
+        }
+      ]
+    },
+    {
+      "@id": "https://osf.io/6ucxe",
+      "resourceType": [
+        {
+          "@id": "Agent"
+        },
+        {
+          "@id": "Person"
+        }
+      ],
+      "identifier": [
+        {
+          "@value": "https://orcid.org/0000-0002-8201-7281"
+        },
+        {
+          "@value": "https://osf.io/6ucxe"
+        }
+      ],
+      "sameAs": [
+        {
+          "@id": "https://orcid.org/0000-0002-8201-7281"
+        }
+      ],
+      "name": [
+        {
+          "@value": "Liam Barrett"
+        }
+      ]
+    },
+    {
+      "@id": "https://osf.io/x3ejy",
+      "resourceType": [
+        {
+          "@id": "Agent"
+        },
+        {
+          "@id": "Person"
+        }
+      ],
+      "identifier": [
+        {
+          "@value": "https://osf.io/x3ejy"
+        }
+      ],
+      "name": [
+        {
+          "@value": "Mark Ghiradello"
+        }
+      ]
+    }
+  ],
+  "description": [
+    {
+      "@value": "Open-source materials for Automatic Stuttering Recognition and Classification Project | Speech Lab, UCL"
+    }
+  ],
+  "identifier": [
+    {
+      "@value": "https://doi.org/10.17605/OSF.IO/G6WYA"
+    },
+    {
+      "@value": "https://osf.io/g6wya"
+    }
+  ],
+  "dateModified": [
+    {
+      "@value": "2023-10-05"
+    }
+  ],
+  "publisher": [
+    {
+      "@id": "https://osf.io",
+      "resourceType": [
+        {
+          "@id": "Agent"
+        },
+        {
+          "@id": "Organization"
+        }
+      ],
+      "identifier": [
+        {
+          "@value": "https://osf.io"
+        }
+      ],
+      "name": [
+        {
+          "@value": "OSF"
+        }
+      ]
+    }
+  ],
+  "title": [
+    {
+      "@value": "Benchmark Dataset and Model-set for Automatic Stuttering Recognition (AStuttR)"
+    }
+  ],
+  "sameAs": [
+    {
+      "@id": "https://doi.org/10.17605/OSF.IO/G6WYA"
+    }
+  ],
+  "accessService": [
+    {
+      "@id": "https://osf.io",
+      "resourceType": [
+        {
+          "@id": "Agent"
+        },
+        {
+          "@id": "Organization"
+        }
+      ],
+      "identifier": [
+        {
+          "@value": "https://osf.io"
+        }
+      ],
+      "name": [
+        {
+          "@value": "OSF"
+        }
+      ]
+    }
+  ],
+  "qualifiedAttribution": [
+    {
+      "agent": [
+        {
+          "@id": "https://osf.io/6ucxe"
+        }
+      ],
+      "hadRole": [
+        {
+          "@id": "osf:admin-contributor"
+        }
+      ]
+    },
+    {
+      "agent": [
+        {
+          "@id": "https://osf.io/x3ejy"
+        }
+      ],
+      "hadRole": [
+        {
+          "@id": "osf:write-contributor"
+        }
+      ]
+    },
+    {
+      "hadRole": [
+        {
+          "@id": "osf:write-contributor"
+        }
+      ],
+      "agent": [
+        {
+          "@id": "https://osf.io/2s5nx"
+        }
+      ]
+    }
+  ],
+  "hostingInstitution": [
+    {
+      "@id": "https://cos.io/",
+      "resourceType": [
+        {
+          "@id": "Agent"
+        },
+        {
+          "@id": "Organization"
+        }
+      ],
+      "identifier": [
+        {
+          "@value": "https://cos.io/"
+        },
+        {
+          "@value": "https://ror.org/05d5mza29"
+        }
+      ],
+      "sameAs": [
+        {
+          "@id": "https://ror.org/05d5mza29"
+        }
+      ],
+      "name": [
+        {
+          "@value": "Center for Open Science"
+        }
+      ]
+    }
+  ],
+  "storageByteCount": [
+    {
+      "@value": "873685055",
+      "@type": "xsd:integer"
+    }
+  ],
+  "storageRegion": [
+    {
+      "@id": "https://api.osf.io/v2/regions/de-1/",
+      "prefLabel": [
+        {
+          "@value": "Germany - Frankfurt",
+          "@language": "en"
+        }
+      ]
+    }
+  ],
+  "usage": [
+    {
+      "temporalCoverage": [
+        {
+          "@value": "2026-02",
+          "@type": "xsd:gYearMonth"
+        }
+      ],
+      "viewCount": [
+        {
+          "@value": "1",
+          "@type": "xsd:integer"
+        }
+      ],
+      "downloadSessionCount": [
+        {
+          "@value": "0",
+          "@type": "xsd:integer"
+        }
+      ],
+      "foaf:primaryTopic": [
+        {
+          "@id": "https://osf.io/g6wya"
+        }
+      ],
+      "downloadCount": [
+        {
+          "@value": "0",
+          "@type": "xsd:integer"
+        }
+      ],
+      "accessService": [
+        {
+          "@id": "https://osf.io"
+        }
+      ],
+      "viewSessionCount": [
+        {
+          "@value": "1",
+          "@type": "xsd:integer"
+        }
+      ]
+    }
+  ],
+  "foaf:isPrimaryTopicOf": [
+    {
+      "@id": "https://share.osf.io/trove/index-card/2e2e9b50-77ea-45fd-911d-b3ee5e6da6a0"
+    }
+  ]
+},{
+  "@id": "https://osf.io/jxwha",
+  "resourceType": [
+    {
+      "@id": "Project"
+    }
+  ],
+  "dateCreated": [
+    {
+      "@value": "2022-03-14"
+    }
+  ],
+  "creator": [
+    {
+      "@id": "https://osf.io/4zjes",
+      "resourceType": [
+        {
+          "@id": "Agent"
+        },
+        {
+          "@id": "Person"
+        }
+      ],
+      "identifier": [
+        {
+          "@value": "https://osf.io/4zjes"
+        }
+      ],
+      "name": [
+        {
+          "@value": "Christelle Nilles"
+        }
+      ]
+    },
+    {
+      "@id": "https://osf.io/8dvce",
+      "resourceType": [
+        {
+          "@id": "Agent"
+        },
+        {
+          "@id": "Person"
+        }
+      ],
+      "identifier": [
+        {
+          "@value": "https://osf.io/8dvce"
+        }
+      ],
+      "name": [
+        {
+          "@value": "Lindsay Berg"
+        }
+      ]
+    },
+    {
+      "@id": "https://osf.io/cj789",
+      "resourceType": [
+        {
+          "@id": "Agent"
+        },
+        {
+          "@id": "Person"
+        }
+      ],
+      "identifier": [
+        {
+          "@value": "https://osf.io/cj789"
+        }
+      ],
+      "name": [
+        {
+          "@value": "Davide Martino"
+        }
+      ]
+    },
+    {
+      "@id": "https://osf.io/gmkcs",
+      "resourceType": [
+        {
+          "@id": "Agent"
+        },
+        {
+          "@id": "Person"
+        }
+      ],
+      "identifier": [
+        {
+          "@value": "https://osf.io/gmkcs"
+        }
+      ],
+      "name": [
+        {
+          "@value": "Julian Fletcher"
+        }
+      ]
+    },
+    {
+      "@id": "https://osf.io/k7c4d",
+      "resourceType": [
+        {
+          "@id": "Agent"
+        },
+        {
+          "@id": "Person"
+        }
+      ],
+      "identifier": [
+        {
+          "@value": "https://orcid.org/0000-0002-8229-8431"
+        },
+        {
+          "@value": "https://osf.io/k7c4d"
+        }
+      ],
+      "sameAs": [
+        {
+          "@id": "https://orcid.org/0000-0002-8229-8431"
+        }
+      ],
+      "name": [
+        {
+          "@value": "Tamara Pringsheim"
+        }
+      ]
+    }
+  ],
+  "dateCopyrighted": [
+    {
+      "@value": "2022"
+    }
+  ],
+  "description": [
+    {
+      "@value": "Clinicians often observe the concurrence of disfluencies / stuttering in patients with tic disorders, without fully understanding how the two are related. Another interesting phenomenon in people who stutter is the concomitance of nonspeech behaviours during stuttering, such as certain facial expressions, gestures, and movements of the trunk or limbs. The purpose of the proposed scoping review is to explore the relationship between childhood-onset fluency disorder, tics, and accompanying nonspeech behaviours during stuttering. This will help clinicians to advise families seeking information on this topic."
+    }
+  ],
+  "hasVersion": [
+    {
+      "@id": "https://osf.io/q3uzj",
+      "resourceType": [
+        {
+          "@id": "Registration"
+        }
+      ],
+      "dateCreated": [
+        {
+          "@value": "2022-03-14"
+        }
+      ],
+      "creator": [
+        {
+          "@id": "https://osf.io/4zjes",
+          "resourceType": [
+            {
+              "@id": "Agent"
+            },
+            {
+              "@id": "Person"
+            }
+          ],
+          "identifier": [
+            {
+              "@value": "https://osf.io/4zjes"
+            }
+          ],
+          "name": [
+            {
+              "@value": "Christelle Nilles"
+            }
+          ]
+        }
+      ],
+      "dateCopyrighted": [
+        {
+          "@value": "2022"
+        }
+      ],
+      "identifier": [
+        {
+          "@value": "https://doi.org/10.17605/OSF.IO/Q3UZJ"
+        },
+        {
+          "@value": "https://osf.io/q3uzj"
+        }
+      ],
+      "publisher": [
+        {
+          "@id": "https://osf.io/registries/osf",
+          "resourceType": [
+            {
+              "@id": "Agent"
+            },
+            {
+              "@id": "Organization"
+            }
+          ],
+          "identifier": [
+            {
+              "@value": "https://osf.io/"
+            },
+            {
+              "@value": "https://osf.io/registries/osf"
+            }
+          ],
+          "name": [
+            {
+              "@value": "OSF Registries"
+            }
+          ]
+        }
+      ],
+      "rights": [
+        {
+          "name": [
+            {
+              "@value": "No license"
+            }
+          ]
+        }
+      ],
+      "rightsHolder": [
+        {
+          "@value": "Christelle Nilles"
+        }
+      ],
+      "title": [
+        {
+          "@value": "Stuttering, Tic Disorders and Nonspeech Behaviours Scoping Review"
+        }
+      ],
+      "resourceNature": [
+        {
+          "@id": "datacite:StudyRegistration",
+          "displayLabel": [
+            {
+              "@value": "StudyRegistration",
+              "@language": "en"
+            }
+          ]
+        }
+      ],
+      "sameAs": [
+        {
+          "@id": "https://doi.org/10.17605/OSF.IO/Q3UZJ"
+        }
+      ]
+    }
+  ],
+  "identifier": [
+    {
+      "@value": "https://osf.io/jxwha"
+    }
+  ],
+  "dateModified": [
+    {
+      "@value": "2022-08-11"
+    }
+  ],
+  "publisher": [
+    {
+      "@id": "https://osf.io",
+      "resourceType": [
+        {
+          "@id": "Agent"
+        },
+        {
+          "@id": "Organization"
+        }
+      ],
+      "identifier": [
+        {
+          "@value": "https://osf.io"
+        }
+      ],
+      "name": [
+        {
+          "@value": "OSF"
+        }
+      ]
+    }
+  ],
+  "rights": [
+    {
+      "name": [
+        {
+          "@value": "No license"
+        }
+      ]
+    }
+  ],
+  "rightsHolder": [
+    {
+      "@value": "Christelle Nilles"
+    }
+  ],
+  "subject": [
+    {
+      "@id": "https://api.osf.io/v2/subjects/584240da54be81056cecaaaa",
+      "resourceType": [
+        {
+          "@id": "Concept"
+        }
+      ],
+      "inScheme": [
+        {
+          "@id": "https://bepress.com/reference_guide_dc/disciplines/",
+          "resourceType": [
+            {
+              "@id": "Concept:Scheme"
+            }
+          ],
+          "title": [
+            {
+              "@value": "bepress Digital Commons Three-Tiered Taxonomy"
+            }
+          ]
+        }
+      ],
+      "prefLabel": [
+        {
+          "@value": "Medicine and Health Sciences"
+        }
+      ]
+    }
+  ],
+  "title": [
+    {
+      "@value": "Stuttering, Tic Disorders and Nonspeech Behaviours Scoping Review"
+    }
+  ],
+  "accessService": [
+    {
+      "@id": "https://osf.io",
+      "resourceType": [
+        {
+          "@id": "Agent"
+        },
+        {
+          "@id": "Organization"
+        }
+      ],
+      "identifier": [
+        {
+          "@value": "https://osf.io"
+        }
+      ],
+      "name": [
+        {
+          "@value": "OSF"
+        }
+      ]
+    }
+  ],
+  "qualifiedAttribution": [
+    {
+      "agent": [
+        {
+          "@id": "https://osf.io/8dvce"
+        }
+      ],
+      "hadRole": [
+        {
+          "@id": "osf:write-contributor"
+        }
+      ]
+    },
+    {
+      "agent": [
+        {
+          "@id": "https://osf.io/cj789"
+        }
+      ],
+      "hadRole": [
+        {
+          "@id": "osf:write-contributor"
+        }
+      ]
+    },
+    {
+      "agent": [
+        {
+          "@id": "https://osf.io/gmkcs"
+        }
+      ],
+      "hadRole": [
+        {
+          "@id": "osf:write-contributor"
+        }
+      ]
+    },
+    {
+      "agent": [
+        {
+          "@id": "https://osf.io/k7c4d"
+        }
+      ],
+      "hadRole": [
+        {
+          "@id": "osf:write-contributor"
+        }
+      ]
+    },
+    {
+      "hadRole": [
+        {
+          "@id": "osf:admin-contributor"
+        }
+      ],
+      "agent": [
+        {
+          "@id": "https://osf.io/4zjes"
+        }
+      ]
+    }
+  ],
+  "hostingInstitution": [
+    {
+      "@id": "https://cos.io/",
+      "resourceType": [
+        {
+          "@id": "Agent"
+        },
+        {
+          "@id": "Organization"
+        }
+      ],
+      "identifier": [
+        {
+          "@value": "https://cos.io/"
+        },
+        {
+          "@value": "https://ror.org/05d5mza29"
+        }
+      ],
+      "sameAs": [
+        {
+          "@id": "https://ror.org/05d5mza29"
+        }
+      ],
+      "name": [
+        {
+          "@value": "Center for Open Science"
+        }
+      ]
+    }
+  ],
+  "storageByteCount": [
+    {
+      "@value": "44610",
+      "@type": "xsd:integer"
+    }
+  ],
+  "storageRegion": [
+    {
+      "@id": "https://api.osf.io/v2/regions/us/",
+      "prefLabel": [
+        {
+          "@value": "United States",
+          "@language": "en"
+        }
+      ]
+    }
+  ],
+  "usage": [
+    {
+      "downloadCount": [
+        {
+          "@value": "0",
+          "@type": "xsd:integer"
+        }
+      ],
+      "foaf:primaryTopic": [
+        {
+          "@id": "https://osf.io/jxwha"
+        }
+      ],
+      "downloadSessionCount": [
+        {
+          "@value": "0",
+          "@type": "xsd:integer"
+        }
+      ],
+      "viewCount": [
+        {
+          "@value": "1",
+          "@type": "xsd:integer"
+        }
+      ],
+      "temporalCoverage": [
+        {
+          "@value": "2026-02",
+          "@type": "xsd:gYearMonth"
+        }
+      ],
+      "viewSessionCount": [
+        {
+          "@value": "1",
+          "@type": "xsd:integer"
+        }
+      ],
+      "accessService": [
+        {
+          "@id": "https://osf.io"
+        }
+      ]
+    }
+  ],
+  "foaf:isPrimaryTopicOf": [
+    {
+      "@id": "https://share.osf.io/trove/index-card/83cf8fe4-b018-4a8d-93ca-3006c3157ecd"
+    }
+  ]
+}],"meta": {"total": 62}, "links": {"first": "https://share.osf.io/trove/index-card-search?cardSearchText%5B%2A%5D=stuttering&page%5Bcursor%5D=WyJPQyIsIDEwLCA2MiwgMF0%3D&cardSearchFilter%5BresourceType%5D%5Bany-of%5D=Project%2CProjectComponent", "next": "https://share.osf.io/trove/index-card-search?cardSearchText%5B%2A%5D=stuttering&page%5Bcursor%5D=WyJPQyIsIDEwLCA2MiwgMTBd&cardSearchFilter%5BresourceType%5D%5Bany-of%5D=Project%2CProjectComponent", "atom": "https://share.osf.io/trove/index-card-search/atom.xml?cardSearchFilter%5BresourceType%5D=Project%2CProjectComponent&cardSearchText=stuttering&page%5Bsize%5D=10", "rss": "https://share.osf.io/trove/index-card-search/rss.xml?cardSearchFilter%5BresourceType%5D=Project%2CProjectComponent&cardSearchText=stuttering&page%5Bsize%5D=10"}}

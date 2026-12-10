@@ -17,7 +17,7 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   before the first search; on Claude Haiku that raised loading from 15 to 30 of 30
   runs (`benchmarks/h2h/RESULTS_2026-12-07_skill_description.md`).
 - **`search(sources=...)` accepts archive names.** `geo`, `sra` and `bioproject`
-  select `omics`; `figshare`, `osf`, `openneuro` and `dataverse` select
+  select `omics`; `figshare`, `openneuro` and `dataverse` select
   `datacite`; `dryad` and `pangaea` select `dataone` and `datacite`;
   `metabolights` selects `omicsdi`; `arrayexpress` selects `biostudies`.
   `errors.sources` names the mapping. These names used to fail the whole search
@@ -25,6 +25,16 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   With the fix, Haiku's mean recall on the round-5 tasks rose from 0.45 to 0.52
   (exploratory, across days;
   `benchmarks/h2h/RESULTS_2026-12-08_skill_content.md`).
+- **An `osf` source: OSF projects searched natively.** Many OSF data projects
+  have no DOI, so DataCite never held them; six key deposits of the round-5
+  benchmark were such projects and no run found one. `osf` searches OSF's
+  public projects and components through SHARE (every query word required,
+  paged by offset up to SHARE's 10,000-record window) and finds four of the six
+  by words of their titles. `osf:<guid>` resolves a project, component or
+  registration through the OSF API with its contributors, licence, DOI and the
+  md5-checked files of its own OSF storage, so `fetch` downloads them. A DOI'd
+  project's DataCite record and its `osf:` record are kept as one. `sources=["osf"]`
+  now selects this source instead of DataCite.
 
 ### Fixed
 
@@ -33,6 +43,10 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `literature` search reported `literature/openaire` as failed and every
   `openaire:` id failed to resolve. The adapter now calls v2, which serves the
   same records, paging limits and errors.
+- **An OSF registration's DOI resolves again.** OSF now answers a registration's
+  component and storage lists only under `/registrations/`, and the 404 from
+  `/nodes/` failed the whole `resolve` as "not found" (osf.io/jyrua, 2026-12-10).
+  Those lists are now asked for under `/registrations/` when `/nodes/` has none.
 
 ## [0.76.0] - 2026-11-13
 

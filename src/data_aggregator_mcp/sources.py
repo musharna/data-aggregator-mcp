@@ -44,6 +44,7 @@ from data_aggregator_mcp import (
     omics,
     omicsdi,
     openml,
+    osf,
     pdb,
     uniprot,
     zenodo,
@@ -345,6 +346,23 @@ SOURCES: tuple[SourceSpec, ...] = (
         ),
     ),
     _spec(
+        "osf",
+        osf,
+        # SHARE reads OR and quotes as words to match ("stuttering OR \"speech disfluency\""
+        # 0 hits, 2026-12-10), so an ontology expansion would require every synonym.
+        boolean_query=False,
+        layer="archives",
+        kinds=("dataset",),
+        rate_limit="public API, anonymous; no limit published (courtesy only)",
+        status="live (OSF projects and components searched through SHARE; resolve and file manifest through the OSF API)",
+        fetchable=True,
+        operable=True,
+        fetchable_notes="Files in the project's own OSF storage stream from files.osf.io, md5-verified; its components' files and add-on storage (GitHub, Dropbox…) are named in truncated.files, not listed.",
+        id_example="osf:7gpyb",
+        # No default_license: each project names its own, or none.
+        description="OSF (Open Science Framework) - public research projects and their files, many with no DOI and so in no other index (psychology, neuroscience, ecology, social science); searched in titles, descriptions and tags.",
+    ),
+    _spec(
         "datacite",
         datacite,
         layer="archives",
@@ -355,7 +373,7 @@ SOURCES: tuple[SourceSpec, ...] = (
         operable=True,
         fetchable_notes="Figshare/Dataverse/OSF/Zenodo fetchable; OpenNeuro (10.18112/openneuro.*) datasets fetchable via the snapshot manifest; Dryad manifest-only (token/bot-gated); Mendeley + other repos discovery-only.",
         id_example="datacite:10.5061/dryad.t4b8gtjgj",
-        aliases=("figshare", "dryad", "osf", "openneuro", "dataverse", "pangaea"),
+        aliases=("figshare", "dryad", "openneuro", "dataverse", "pangaea"),
     ),
     _spec(
         "dandi",
@@ -673,6 +691,7 @@ CATALOG_ORDER: tuple[str, ...] = (
     "mwb",
     "massive",
     "kaggle",
+    "osf",
 )
 
 if set(CATALOG_ORDER) != set(_BY_NAME):  # a new source must be given a catalog position
