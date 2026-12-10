@@ -20,6 +20,7 @@ from __future__ import annotations
 import asyncio
 import re
 from collections import deque
+from collections.abc import Callable
 
 import httpx
 
@@ -116,6 +117,41 @@ def _check_storage(body: dict) -> None:
         raise _http.UpstreamEnvelopeError(f"no OSF storage list in {body!r:.200}")
 
 
+# A registration answers its component and storage lists only under /registrations/;
+# /nodes/ answers 404 for them (osf.io/jyrua, live 2026-12-10), so a node's list is
+# asked for there when /nodes/ has none.
+_KINDS = ("nodes", "registrations")
+_MISSING = object()
+
+
+async def _listing(
+    client: httpx.AsyncClient,
+    guid: str,
+    tail: str,
+    *,
+    service: str,
+    check: Callable[[dict], None],
+    params: dict[str, int] | None = None,
+) -> dict | None:
+    """One of a node's or registration's lists, or None when OSF withholds it (401)."""
+    for kind in _KINDS:
+        body = await _http.request_json(
+            client,
+            _GET,
+            f"{API}/{kind}/{guid}/{tail}",
+            service=service,
+            params=params,
+            expect=dict,
+            check=check,
+            not_found_returns=_MISSING,
+            empty_answer=_refused,
+            no_content_returns=None,
+        )
+        if body is not _MISSING:
+            return body
+    raise NotFoundError(f"{service}: OSF has no node or registration {guid} (HTTP 404 on both)")
+
+
 async def unlisted(client: httpx.AsyncClient, doi: str) -> str | None:
     """What ``files`` leaves out of a node: its components' files and its add-on
     storage, or None when it has neither."""
@@ -123,27 +159,15 @@ async def unlisted(client: httpx.AsyncClient, doi: str) -> str | None:
     if not guid:
         return None
     children, storage = await asyncio.gather(
-        _http.request_json(
+        _listing(
             client,
-            _GET,
-            f"{API}/nodes/{guid}/children/",
+            guid,
+            "children/",
             service="OSF components",
             params={"page[size]": _COMPONENTS_NAMED},
-            expect=dict,
             check=_check_children,
-            empty_answer=_refused,
-            no_content_returns=None,
         ),
-        _http.request_json(
-            client,
-            _GET,
-            f"{API}/nodes/{guid}/files/",
-            service="OSF storage",
-            expect=dict,
-            check=_check_storage,
-            empty_answer=_refused,
-            no_content_returns=None,
-        ),
+        _listing(client, guid, "files/", service="OSF storage", check=_check_storage),
     )
     parts = []
     if children is not None and (n := children["links"]["meta"]["total"]):

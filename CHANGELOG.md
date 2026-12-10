@@ -33,6 +33,10 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `literature` search reported `literature/openaire` as failed and every
   `openaire:` id failed to resolve. The adapter now calls v2, which serves the
   same records, paging limits and errors.
+- **An OSF registration's DOI resolves again.** OSF now answers a registration's
+  component and storage lists only under `/registrations/`, and the 404 from
+  `/nodes/` failed the whole `resolve` as "not found" (osf.io/jyrua, 2026-12-10).
+  Those lists are now asked for under `/registrations/` when `/nodes/` has none.
 
 ## [0.76.0] - 2026-11-13
 
