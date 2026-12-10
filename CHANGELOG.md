@@ -44,6 +44,10 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `neurovault:<8-letter key>` from its private link resolves it, as
   `neurovault:<number>` resolves a public one, with its images (NIfTI maps,
   unverified: NeuroVault publishes no checksum) as files `fetch` downloads.
+  With `osf` and `neurovault`, Haiku found the ten unreachable OSF and NeuroVault
+  key studies 8 times in 30 runs (none before) and V3 recall rose from 0.17 to
+  0.33; mean recall over the ten tasks did not move (0.51 and 0.51; exploratory,
+  across days; `benchmarks/h2h/RESULTS_2026-12-10_coverage_fixes.md`).
 
 ### Fixed
 
