@@ -562,3 +562,184 @@ async def test_only_bibliographic_contributors_are_creators_and_only_a_doi_is_th
         r = await osf.resolve(c, "osf:p3ahn")
     assert [a.name for a in r.creators] == ["Nejra van Zalk", "Lorenzo Picinali"]
     assert (r.doi, r.truncated) == ("10.17605/OSF.IO/P3AHN", {})
+
+
+# --- the record, field by field ---------------------------------------------------------
+# Whole-resource comparisons: a mutation of any field `_normalize_node` writes changes the
+# resource, so each test compares all of it, written out (#88: 51 survivors here).
+
+
+def _resource(guid: str, **fields) -> DataResource:
+    return DataResource(
+        id=f"osf:{guid}",
+        source="osf",
+        kind="dataset",
+        access="open",
+        links=[Link(rel="landing_page", target_id=f"https://osf.io/{guid}")],
+        **fields,
+    )
+
+
+_P3AHN = _resource(
+    "p3ahn",
+    title="Virtual reality exposure therapy for reducing social anxiety in stuttering",
+    creators=[
+        Creator(name="Ian Chard", orcid="0000-0003-0539-6289"),
+        Creator(name="Nejra van Zalk", orcid="0000-0002-3504-9037"),
+        Creator(name="Lorenzo Picinali", orcid=None),
+    ],
+    year=2022,
+    description=(
+        "Randomised controlled trial of virtual reality exposure therapy designed to "
+        "reduce social anxiety associated with stuttering"
+    ),
+    doi="10.17605/OSF.IO/P3AHN",
+    subjects=[],
+    license="CC-BY-4.0",
+    last_updated="2023-01-25T09:59:30.818027",
+)
+
+
+@pytest.mark.parametrize(
+    ("fixture", "guid", "expected"),
+    [
+        ("osf_node_p3ahn", "p3ahn", _P3AHN),
+        (
+            # No licence and no identifier: both read as None; five tags.
+            "osf_node_7gpyb",
+            "7gpyb",
+            _resource(
+                "7gpyb",
+                title=(
+                    "Cortical tracking of speech is reduced in adults who stutter when "
+                    "listening for speaking"
+                ),
+                creators=[
+                    Creator(name="Mikel Lizarazu", orcid="0000-0001-5660-3087"),
+                    Creator(name="Simone Gastaldon", orcid="0000-0002-0818-2131"),
+                ],
+                year=2023,
+                description=_load("osf_node_7gpyb")["data"]["attributes"]["description"],
+                doi=None,
+                subjects=[
+                    "adults who stutter",
+                    "cortical tracking of speech",
+                    "electroencephalography",
+                    "speech-brain entrainment",
+                    "speech-motor network",
+                ],
+                license=None,
+                last_updated="2024-02-23T18:05:16.449389",
+            ),
+        ),
+        (
+            # CC0's name maps to no SPDX id; its URL does. The description's newline goes.
+            "osf_registration_jyrua",
+            "jyrua",
+            _resource(
+                "jyrua",
+                title="Stuttering project cross-linguistic analysis",
+                creators=[Creator(name="Sveta Fichman", orcid="0000-0002-4946-4506")],
+                year=2024,
+                description=(
+                    "Bilingualism and Stuttering project, paper on cross-linguistic differences"
+                ),
+                doi="10.17605/OSF.IO/JYRUA",
+                subjects=[],
+                license="CC0-1.0",
+                last_updated="2024-06-09T15:58:13.393686",
+            ),
+        ),
+    ],
+)
+def test_each_live_record_reads_as_this_whole_resource(fixture, guid, expected) -> None:
+    body = _load(fixture)
+    osf._check_node(body)
+    assert osf._normalize_node(guid, body) == expected
+
+
+def _contributor(full_name: str | None, unregistered: str | None, bibliographic=True) -> dict:
+    """A contributor as OSF embeds it; a None full_name stands for a user embed without one."""
+    user = {} if full_name is None else {"full_name": full_name, "external_identity": {}}
+    return {
+        "attributes": {"bibliographic": bibliographic, "unregistered_contributor": unregistered},
+        "embeds": {"users": {"data": {"attributes": user}}},
+    }
+
+
+def _with_contributors(contributors: list[dict], total: int) -> dict:
+    body = _load("osf_node_p3ahn")
+    listed = body["data"]["embeds"]["contributors"]
+    listed["data"] = contributors
+    listed["links"]["meta"]["total_bibliographic"] = total
+    osf._check_node(body)  # every case is a record OSF could serve
+    return body
+
+
+def test_a_creator_is_named_by_the_user_then_by_the_unregistered_name_else_left_out() -> None:
+    body = _with_contributors(
+        [
+            _contributor("Admin Only", None, bibliographic=False),  # left off the citation
+            _contributor("Ada Lovelace", "Ada L."),  # the user's name wins
+            _contributor(None, "Grace Hopper"),  # no user name: the name given on the node
+            _contributor("", "Alan Turing"),
+            _contributor("", ""),  # no name at all: no creator
+            _contributor(None, None),
+        ],
+        total=5,
+    )
+    assert osf._normalize_node("p3ahn", body) == _P3AHN.model_copy(
+        update={
+            "creators": [
+                Creator(name="Ada Lovelace"),
+                Creator(name="Grace Hopper"),
+                Creator(name="Alan Turing"),
+            ],
+            "truncated": {"creators": "the first 3 of 5 contributors"},
+        }
+    )
+
+
+@pytest.mark.parametrize(
+    ("total", "truncated"),
+    [(1, {}), (2, {"creators": "the first 1 of 2 contributors"})],
+)
+def test_creators_are_marked_truncated_only_when_osf_counts_more(total, truncated) -> None:
+    body = _with_contributors([_contributor("Ada Lovelace", None)], total=total)
+    assert osf._normalize_node("p3ahn", body) == _P3AHN.model_copy(
+        update={"creators": [Creator(name="Ada Lovelace")], "truncated": truncated}
+    )
+
+
+@pytest.mark.parametrize(
+    ("description", "tags", "read_as"),
+    [
+        (None, None, (None, [])),
+        ("  \n", [], (None, [])),
+        ("  An abstract.\n", ["b", "", "a", "b"], ("An abstract.", ["b", "a"])),
+    ],
+)
+def test_a_missing_or_blank_description_is_none_and_tags_are_unique(
+    description, tags, read_as
+) -> None:
+    body = _with(_load("osf_node_p3ahn"), ("data", "attributes", "description"), description)
+    body = _with(body, ("data", "attributes", "tags"), tags)
+    osf._check_node(body)
+    r = osf._normalize_node("p3ahn", body)
+    assert (r.description, r.subjects) == read_as
+    assert r == _P3AHN.model_copy(update={"description": read_as[0], "subjects": read_as[1]})
+
+
+def test_the_first_doi_is_the_doi_whatever_identifiers_come_before_it() -> None:
+    body = _load("osf_node_p3ahn")
+    body["data"]["embeds"]["identifiers"]["data"] = [
+        {"attributes": {"category": "ark", "value": "c7605/osf.io/p3ahn"}},
+        {"attributes": {"category": "doi", "value": "10.17605/OSF.IO/P3AHN"}},
+        {"attributes": {"category": "doi", "value": "10.9999/second"}},
+    ]
+    osf._check_node(body)
+    assert osf._normalize_node("p3ahn", body) == _P3AHN
+    body["data"]["embeds"]["identifiers"]["data"] = [
+        {"attributes": {"category": "ark", "value": "c7605/osf.io/p3ahn"}}
+    ]
+    assert osf._normalize_node("p3ahn", body) == _P3AHN.model_copy(update={"doi": None})
