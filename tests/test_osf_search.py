@@ -20,7 +20,7 @@ import pytest
 
 from data_aggregator_mcp import _http, osf, router
 from data_aggregator_mcp.errors import NotFoundError, UpstreamUnavailableError, ValidationError
-from data_aggregator_mcp.models import Creator
+from data_aggregator_mcp.models import Creator, DataResource, Link
 
 _FIX = Path(__file__).parent / "fixtures"
 LIVE = os.environ.get("DATA_AGGREGATOR_MCP_LIVE") == "1"
@@ -228,6 +228,141 @@ def test_no_wrong_typed_card_field_escapes_as_a_bare_error() -> None:
     assert refused > 0
 
 
+def _card(guid: str) -> dict:
+    """A live card from the "stuttering" pages, by its GUID."""
+    for page in ("osf_search_stuttering_p1", "osf_search_stuttering_p2"):
+        for c in _load(page)["data"]:
+            if c["@id"] == f"https://osf.io/{guid}":
+                return c
+    raise KeyError(guid)
+
+
+def _landing(guid: str) -> Link:
+    return Link(rel="landing_page", target_id=f"https://osf.io/{guid}")
+
+
+# Whole records, not fields: a search hit is compacted, which cuts the description and
+# caps the lists, so the tests above read only what survives compaction.
+_WHOLE_CARDS = {
+    # A description as served, with its trailing newline; a DOI beside the OSF URL.
+    "cwkpx": DataResource(
+        id="osf:cwkpx",
+        source="osf",
+        kind="dataset",
+        title="Stuttering project cross-linguistic analysis",
+        creators=[Creator(name="Sveta Fichman", orcid="0000-0002-4946-4506")],
+        year=2024,
+        description="Bilingualism and Stuttering project, paper on cross-linguistic differences",
+        doi="10.17605/OSF.IO/CWKPX",
+        access="open",
+        last_updated="2024-06-09",
+        links=[_landing("cwkpx")],
+    ),
+    # Keywords then subject labels; "No license" names none; modified two years on.
+    "vctkj": DataResource(
+        id="osf:vctkj",
+        source="osf",
+        kind="dataset",
+        title="Evidence for the treatment of co-occuring stuttering and speech sound "
+        "disorders in children: A scoping review of the literature.",
+        creators=[
+            Creator(name="Elisabeth Harrison"),
+            Creator(name="Rachael Unicomb", orcid="0000-0001-5614-4597"),
+            Creator(name="Joanne Walters"),
+            Creator(name="Jacqueline Collins"),
+        ],
+        year=2024,
+        description="A scoping review of the evidence for the treatment of co-occurring "
+        "stuttering and speech sound disorders in children.",
+        doi="10.17605/OSF.IO/VCTKJ",
+        subjects=[
+            "Co-occuring stuttering and speech sound disorders",
+            "Medicine and Health Sciences",
+        ],
+        access="open",
+        last_updated="2026-06-05",
+        links=[_landing("vctkj")],
+    ),
+    # A component: isPartOf names its project.
+    "xse5g": DataResource(
+        id="osf:xse5g",
+        source="osf",
+        kind="dataset",
+        title="Handedness in stuttering: Meta-analyses",
+        creators=[
+            Creator(name="Sebastian Ocklenburg", orcid="0000-0001-5882-3200"),
+            Creator(name="Christos Samsouris"),
+            Creator(name="Marietta Papadatou-Pastou", orcid="0000-0002-2834-4003"),
+            Creator(name="Anastasia-Konstantina Papadopoulou", orcid="0000-0002-8850-8778"),
+            Creator(name="Annakarina Mundorf", orcid="0000-0002-3667-5339"),
+        ],
+        year=2022,
+        access="open",
+        last_updated="2024-07-11",
+        links=[_landing("xse5g"), Link(rel="part_of", target_id="osf:e5g4k")],
+    ),
+    # No description; "Other" names no licence.
+    "mne2u": DataResource(
+        id="osf:mne2u",
+        source="osf",
+        kind="dataset",
+        title="Network Models for Assessing the Co-occurrence between Stuttering and ADHD",
+        creators=[
+            Creator(name="Peter Howell", orcid="0000-0001-5361-5031"),
+            Creator(name="Fjorda Kazazi", orcid="0000-0001-6307-3408"),
+        ],
+        year=2026,
+        subjects=[
+            "ADHD",
+            "co-occurrence",
+            "diversity",
+            "network models",
+            "phonological working memory",
+            "stuttering",
+        ],
+        access="open",
+        last_updated="2026-08-04",
+        links=[_landing("mne2u")],
+    ),
+}
+
+
+@pytest.mark.parametrize("guid", list(_WHOLE_CARDS))
+def test_a_card_reads_whole(guid) -> None:
+    assert osf._normalize_card(_card(guid)) == _WHOLE_CARDS[guid]
+
+
+def test_a_blank_description_or_date_is_none_not_text() -> None:
+    card = _card("cwkpx")
+    blank = {**card, "description": [{"@value": " \n"}]}
+    undated = {k: v for k, v in card.items() if k != "dateModified"}
+    assert osf._normalize_card(card).description == _WHOLE_CARDS["cwkpx"].description
+    assert osf._normalize_card(blank).description is None
+    assert osf._normalize_card(card).last_updated == "2024-06-09"
+    assert osf._normalize_card(undated).last_updated is None
+
+
+# OSF's CC0 licence as its API names it (osf_registration_jyrua.json): the name has no
+# SPDX id, the URL has one.
+_CC0_URL = "https://creativecommons.org/publicdomain/zero/1.0/legalcode"
+_CC0_NAME = [{"@value": "CC0 1.0 Universal"}]
+
+
+@pytest.mark.parametrize(
+    ("rights", "licence"),
+    [
+        ([{"@id": _CC0_URL, "name": _CC0_NAME}], "CC0-1.0"),  # by its URL
+        ([{"name": _CC0_NAME}], "CC0 1.0 Universal"),  # no URL: the name, as written
+        ([{"name": [{"@value": "MIT License"}]}], "MIT"),  # no URL: by its name
+        ([{"name": [{"@value": "Other"}]}, {"name": _CC0_NAME}], "CC0 1.0 Universal"),
+    ],
+)
+def test_a_licence_is_read_by_its_url_then_its_name(rights, licence) -> None:
+    card = _card("p3ahn")
+    assert osf._normalize_card(card).license == "CC-BY-4.0"  # positive control: as served
+    assert osf._normalize_card({**card, "rights": rights}).license == licence
+
+
 # --- resolve ----------------------------------------------------------------------------
 
 
@@ -427,3 +562,184 @@ async def test_only_bibliographic_contributors_are_creators_and_only_a_doi_is_th
         r = await osf.resolve(c, "osf:p3ahn")
     assert [a.name for a in r.creators] == ["Nejra van Zalk", "Lorenzo Picinali"]
     assert (r.doi, r.truncated) == ("10.17605/OSF.IO/P3AHN", {})
+
+
+# --- the record, field by field ---------------------------------------------------------
+# Whole-resource comparisons: a mutation of any field `_normalize_node` writes changes the
+# resource, so each test compares all of it, written out (#88: 51 survivors here).
+
+
+def _resource(guid: str, **fields) -> DataResource:
+    return DataResource(
+        id=f"osf:{guid}",
+        source="osf",
+        kind="dataset",
+        access="open",
+        links=[Link(rel="landing_page", target_id=f"https://osf.io/{guid}")],
+        **fields,
+    )
+
+
+_P3AHN = _resource(
+    "p3ahn",
+    title="Virtual reality exposure therapy for reducing social anxiety in stuttering",
+    creators=[
+        Creator(name="Ian Chard", orcid="0000-0003-0539-6289"),
+        Creator(name="Nejra van Zalk", orcid="0000-0002-3504-9037"),
+        Creator(name="Lorenzo Picinali", orcid=None),
+    ],
+    year=2022,
+    description=(
+        "Randomised controlled trial of virtual reality exposure therapy designed to "
+        "reduce social anxiety associated with stuttering"
+    ),
+    doi="10.17605/OSF.IO/P3AHN",
+    subjects=[],
+    license="CC-BY-4.0",
+    last_updated="2023-01-25T09:59:30.818027",
+)
+
+
+@pytest.mark.parametrize(
+    ("fixture", "guid", "expected"),
+    [
+        ("osf_node_p3ahn", "p3ahn", _P3AHN),
+        (
+            # No licence and no identifier: both read as None; five tags.
+            "osf_node_7gpyb",
+            "7gpyb",
+            _resource(
+                "7gpyb",
+                title=(
+                    "Cortical tracking of speech is reduced in adults who stutter when "
+                    "listening for speaking"
+                ),
+                creators=[
+                    Creator(name="Mikel Lizarazu", orcid="0000-0001-5660-3087"),
+                    Creator(name="Simone Gastaldon", orcid="0000-0002-0818-2131"),
+                ],
+                year=2023,
+                description=_load("osf_node_7gpyb")["data"]["attributes"]["description"],
+                doi=None,
+                subjects=[
+                    "adults who stutter",
+                    "cortical tracking of speech",
+                    "electroencephalography",
+                    "speech-brain entrainment",
+                    "speech-motor network",
+                ],
+                license=None,
+                last_updated="2024-02-23T18:05:16.449389",
+            ),
+        ),
+        (
+            # CC0's name maps to no SPDX id; its URL does. The description's newline goes.
+            "osf_registration_jyrua",
+            "jyrua",
+            _resource(
+                "jyrua",
+                title="Stuttering project cross-linguistic analysis",
+                creators=[Creator(name="Sveta Fichman", orcid="0000-0002-4946-4506")],
+                year=2024,
+                description=(
+                    "Bilingualism and Stuttering project, paper on cross-linguistic differences"
+                ),
+                doi="10.17605/OSF.IO/JYRUA",
+                subjects=[],
+                license="CC0-1.0",
+                last_updated="2024-06-09T15:58:13.393686",
+            ),
+        ),
+    ],
+)
+def test_each_live_record_reads_as_this_whole_resource(fixture, guid, expected) -> None:
+    body = _load(fixture)
+    osf._check_node(body)
+    assert osf._normalize_node(guid, body) == expected
+
+
+def _contributor(full_name: str | None, unregistered: str | None, bibliographic=True) -> dict:
+    """A contributor as OSF embeds it; a None full_name stands for a user embed without one."""
+    user = {} if full_name is None else {"full_name": full_name, "external_identity": {}}
+    return {
+        "attributes": {"bibliographic": bibliographic, "unregistered_contributor": unregistered},
+        "embeds": {"users": {"data": {"attributes": user}}},
+    }
+
+
+def _with_contributors(contributors: list[dict], total: int) -> dict:
+    body = _load("osf_node_p3ahn")
+    listed = body["data"]["embeds"]["contributors"]
+    listed["data"] = contributors
+    listed["links"]["meta"]["total_bibliographic"] = total
+    osf._check_node(body)  # every case is a record OSF could serve
+    return body
+
+
+def test_a_creator_is_named_by_the_user_then_by_the_unregistered_name_else_left_out() -> None:
+    body = _with_contributors(
+        [
+            _contributor("Admin Only", None, bibliographic=False),  # left off the citation
+            _contributor("Ada Lovelace", "Ada L."),  # the user's name wins
+            _contributor(None, "Grace Hopper"),  # no user name: the name given on the node
+            _contributor("", "Alan Turing"),
+            _contributor("", ""),  # no name at all: no creator
+            _contributor(None, None),
+        ],
+        total=5,
+    )
+    assert osf._normalize_node("p3ahn", body) == _P3AHN.model_copy(
+        update={
+            "creators": [
+                Creator(name="Ada Lovelace"),
+                Creator(name="Grace Hopper"),
+                Creator(name="Alan Turing"),
+            ],
+            "truncated": {"creators": "the first 3 of 5 contributors"},
+        }
+    )
+
+
+@pytest.mark.parametrize(
+    ("total", "truncated"),
+    [(1, {}), (2, {"creators": "the first 1 of 2 contributors"})],
+)
+def test_creators_are_marked_truncated_only_when_osf_counts_more(total, truncated) -> None:
+    body = _with_contributors([_contributor("Ada Lovelace", None)], total=total)
+    assert osf._normalize_node("p3ahn", body) == _P3AHN.model_copy(
+        update={"creators": [Creator(name="Ada Lovelace")], "truncated": truncated}
+    )
+
+
+@pytest.mark.parametrize(
+    ("description", "tags", "read_as"),
+    [
+        (None, None, (None, [])),
+        ("  \n", [], (None, [])),
+        ("  An abstract.\n", ["b", "", "a", "b"], ("An abstract.", ["b", "a"])),
+    ],
+)
+def test_a_missing_or_blank_description_is_none_and_tags_are_unique(
+    description, tags, read_as
+) -> None:
+    body = _with(_load("osf_node_p3ahn"), ("data", "attributes", "description"), description)
+    body = _with(body, ("data", "attributes", "tags"), tags)
+    osf._check_node(body)
+    r = osf._normalize_node("p3ahn", body)
+    assert (r.description, r.subjects) == read_as
+    assert r == _P3AHN.model_copy(update={"description": read_as[0], "subjects": read_as[1]})
+
+
+def test_the_first_doi_is_the_doi_whatever_identifiers_come_before_it() -> None:
+    body = _load("osf_node_p3ahn")
+    body["data"]["embeds"]["identifiers"]["data"] = [
+        {"attributes": {"category": "ark", "value": "c7605/osf.io/p3ahn"}},
+        {"attributes": {"category": "doi", "value": "10.17605/OSF.IO/P3AHN"}},
+        {"attributes": {"category": "doi", "value": "10.9999/second"}},
+    ]
+    osf._check_node(body)
+    assert osf._normalize_node("p3ahn", body) == _P3AHN
+    body["data"]["embeds"]["identifiers"]["data"] = [
+        {"attributes": {"category": "ark", "value": "c7605/osf.io/p3ahn"}}
+    ]
+    assert osf._normalize_node("p3ahn", body) == _P3AHN.model_copy(update={"doi": None})
