@@ -12,6 +12,7 @@ import base64
 import copy
 import json
 import os
+import re
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
@@ -20,7 +21,7 @@ import pytest
 
 from data_aggregator_mcp import _http, osf, router
 from data_aggregator_mcp.errors import NotFoundError, UpstreamUnavailableError, ValidationError
-from data_aggregator_mcp.models import Creator, DataResource, Link
+from data_aggregator_mcp.models import Creator, DataResource, FileEntry, Link
 
 _FIX = Path(__file__).parent / "fixtures"
 LIVE = os.environ.get("DATA_AGGREGATOR_MCP_LIVE") == "1"
@@ -743,3 +744,156 @@ def test_the_first_doi_is_the_doi_whatever_identifiers_come_before_it() -> None:
         {"attributes": {"category": "ark", "value": "c7605/osf.io/p3ahn"}}
     ]
     assert osf._normalize_node("p3ahn", body) == _P3AHN.model_copy(update={"doi": None})
+
+
+# --- a contributor's user, read where OSF embeds it --------------------------------------
+# `_is_contributor` reads the user at embeds.users.data.attributes. Every live record has
+# a str name and ORCID id there, so a wrong path read None, which passes as "no user", and
+# nothing failed (#88: 19 survivors). A wrong-typed name or id at the right path is
+# refused only if the check reads that path.
+
+_USER = ("embeds", "users", "data", "attributes")
+
+
+@pytest.mark.parametrize(
+    "field",
+    [("full_name",), ("external_identity", "ORCID", "id")],
+)
+@pytest.mark.parametrize("value", [7, ["Ian Chard"], {"name": "Ian Chard"}, True])
+async def test_a_contributor_whose_user_name_or_orcid_is_not_text_is_refused(field, value) -> None:
+    good = _load("osf_node_p3ahn")
+    contributor = good["data"]["embeds"]["contributors"]["data"][0]
+    assert osf._is_contributor(contributor) is True  # positive control: as served
+    bad = _with(good, ("data", "embeds", "contributors", "data", 0, *_USER, *field), value)
+    assert osf._is_contributor(bad["data"]["embeds"]["contributors"]["data"][0]) is False
+
+    async with _osf_api({"/v2/nodes/p3ahn/": httpx.Response(200, json=good)}) as c:
+        assert await osf.resolve(c, "osf:p3ahn") == _P3AHN  # positive control
+    async with _osf_api({"/v2/nodes/p3ahn/": httpx.Response(200, json=bad)}) as c:
+        with pytest.raises(UpstreamUnavailableError) as caught:
+            await osf.resolve(c, "osf:p3ahn")
+    envelope = _http.UpstreamEnvelopeError(f"no OSF record in {bad!r:.200}")
+    assert str(caught.value) == (
+        "[UpstreamUnavailableError] OSF resolve returned an unparseable 200 body after "
+        f"3 tries: {envelope!r}"
+    )
+
+
+def test_a_contributor_with_no_user_or_a_null_name_and_orcid_is_admitted() -> None:
+    """A user embed without attributes, or a user without a name or an ORCID id, is a
+    contributor the normalizer reads past; a wrong-typed name under them is not."""
+    base = _load("osf_node_p3ahn")["data"]["embeds"]["contributors"]["data"][0]
+    for path in [_USER, (*_USER, "full_name"), (*_USER, "external_identity", "ORCID", "id")]:
+        assert osf._is_contributor(_with(base, path, None)) is True
+    assert osf._is_contributor(_with(base, _USER, {"full_name": 7})) is False
+
+
+# --- resolve, whole --------------------------------------------------------------------
+# A resolved record is the node's normalized record with its files and, merged with the
+# creators' note, what the file list leaves out. No test resolved a node with files, a
+# component or an add-on, or by a padded id (#88: 12 survivors in `resolve`).
+
+_ROOT_FILES = "/v2/nodes/p3ahn/files/osfstorage/"
+# A file entry as the live osf.io/sv3qh root listing serves it, trimmed to what is read.
+_A_FILE = {
+    "id": "68d5cdadcfbda77f33b8f6eb",
+    "type": "files",
+    "attributes": {
+        "name": "Metadata.docx",
+        "kind": "file",
+        "size": 23183,
+        "extra": {"hashes": {"md5": "2eb01bb7a94117ac5053b0cdd03fc3c1"}},
+    },
+    "links": {"download": "https://osf.io/download/f23vk/"},
+}
+_METADATA = FileEntry(
+    name="Metadata.docx",
+    size=23183,
+    url="https://osf.io/download/f23vk/",
+    checksum="md5:2eb01bb7a94117ac5053b0cdd03fc3c1",
+)
+
+
+def _p3ahn_with(total_bibliographic: int, children: dict, storage: dict) -> httpx.AsyncClient:
+    record = _load("osf_node_p3ahn")
+    record["data"]["embeds"]["contributors"]["links"]["meta"]["total_bibliographic"] = (
+        total_bibliographic
+    )
+    return _osf_api(
+        {
+            "/v2/nodes/p3ahn/": httpx.Response(200, json=record),
+            _ROOT_FILES: httpx.Response(200, json={"data": [_A_FILE], "links": {"next": None}}),
+            "/v2/nodes/p3ahn/children/": httpx.Response(200, json=children),
+            "/v2/nodes/p3ahn/files/": httpx.Response(200, json=storage),
+        }
+    )
+
+
+_NO_CHILD = {"data": [], "links": {"meta": {"total": 0}}}
+_OWN_STORAGE_ONLY = {"data": [{"attributes": {"kind": "folder", "provider": "osfstorage"}}]}
+
+
+@pytest.mark.parametrize(
+    ("total_bibliographic", "children", "storage", "truncated"),
+    [
+        # Neither note: no "files" key at all, not an empty one.
+        (3, _NO_CHILD, _OWN_STORAGE_ONLY, {}),
+        # Only the files' note.
+        (
+            3,
+            {"data": [{"id": "ezum7"}], "links": {"meta": {"total": 1}}},
+            _OWN_STORAGE_ONLY,
+            {
+                "files": "not listed: the files of its 1 component (osf.io/ezum7). "
+                "Only the node's own OSF storage is listed"
+            },
+        ),
+        # Both notes, side by side: the creators' from the record, the files' from the lists.
+        (
+            4,
+            {"data": [{"id": "ezum7"}, {"id": "k2x9q"}], "links": {"meta": {"total": 3}}},
+            {
+                "data": [
+                    {"attributes": {"kind": "folder", "provider": "osfstorage"}},
+                    {"attributes": {"kind": "folder", "provider": "github"}},
+                ]
+            },
+            {
+                "creators": "the first 3 of 4 contributors",
+                "files": "not listed: the files of its 3 components (osf.io/ezum7, "
+                "osf.io/k2x9q, …); its files on github. Only the node's own OSF storage "
+                "is listed",
+            },
+        ),
+    ],
+)
+async def test_a_resolved_node_is_its_record_with_its_files_and_what_they_leave_out(
+    total_bibliographic, children, storage, truncated
+) -> None:
+    async with _p3ahn_with(total_bibliographic, children, storage) as c:
+        r = await osf.resolve(c, "osf:p3ahn")
+    assert r == _P3AHN.model_copy(update={"files": [_METADATA], "truncated": truncated})
+
+
+@pytest.mark.parametrize("resource_id", ["osf:p3ahn", "osf:P3AHN", "osf: p3ahn\n", "osf:\tP3ahn "])
+async def test_an_id_resolves_trimmed_and_lower_cased_and_one_with_an_inner_space_does_not(
+    resource_id,
+) -> None:
+    seen: list[str] = []
+    async with _osf_api(
+        {"/v2/nodes/p3ahn/": httpx.Response(200, json=_load("osf_node_p3ahn"))}, seen
+    ) as c:
+        assert await osf.resolve(c, resource_id) == _P3AHN
+        assert sorted(seen) == [
+            "/v2/nodes/p3ahn/",
+            "/v2/nodes/p3ahn/children/",
+            "/v2/nodes/p3ahn/files/",
+            "/v2/nodes/p3ahn/files/osfstorage/",
+        ]
+        seen.clear()
+        with pytest.raises(
+            NotFoundError,
+            match=r"^" + re.escape("[NotFoundError] malformed OSF id 'osf:p3 ahn'") + r"$",
+        ):
+            await osf.resolve(c, "osf:p3 ahn")
+    assert seen == []  # the malformed id asked for nothing
