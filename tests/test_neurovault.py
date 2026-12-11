@@ -19,7 +19,7 @@ import pytest
 
 from data_aggregator_mcp import _http, neurovault, router
 from data_aggregator_mcp.errors import NotFoundError, UpstreamUnavailableError
-from data_aggregator_mcp.models import Creator
+from data_aggregator_mcp.models import Creator, DataResource, Link
 
 _FIX = Path(__file__).parent / "fixtures"
 LIVE = os.environ.get("DATA_AGGREGATOR_MCP_LIVE") == "1"
@@ -243,6 +243,94 @@ async def test_resolve_says_why_an_id_has_no_collection() -> None:
             with pytest.raises(NotFoundError, match=r"^\[NotFoundError\] malformed NeuroVault id"):
                 await neurovault.resolve(c, bad)
     assert seen == []  # a malformed id asks for nothing
+
+
+async def test_a_resolved_collection_is_the_whole_record_asked_for_as_json() -> None:
+    """Every field ``resolve`` writes, compared whole: the description with its CR LF runs
+    and trailing space collapsed, the modify date, kind and access (mutmut survivors, #88);
+    and the collection asked for with ``Accept: application/json``."""
+    seen: list[httpx.Request] = []
+    async with _site(seen) as c:
+        r = await neurovault.resolve(c, "neurovault:UPUDTUZJ")
+    assert r == DataResource(
+        id="neurovault:UPUDTUZJ",
+        source="neurovault",
+        kind="dataset",
+        title="Differences in multi-parameter maps in adults who stutter",
+        creators=[],
+        year=2021,
+        description=(
+            "Group differences in multi-parameter maps (R1, MTsat, and R2*) in adults who "
+            "stutter. Multi-parameter maps were processed with the hMRI toolbox (Tabelow, "
+            "Balteau, Ashburner, Callaghan, … Mohammadi, 2019), which involved segmentation, "
+            "registration/normalization to MNI space, and smoothing that preserves "
+            "quantitative parameter values. Group differences were statistically analyzed "
+            "with permutation testing in FSL. Resultant maps are 1-p, corrected with TFCE."
+        ),
+        access="open",
+        last_updated="2021-03-27T07:01:27.784399+01:00",
+        links=[Link(rel="landing_page", target_id="https://neurovault.org/collections/UPUDTUZJ/")],
+        files=[],
+    )
+    collection = next(q for q in seen if q.url.path == "/api/collections/UPUDTUZJ/")
+    assert collection.headers["Accept"] == "application/json"
+
+
+async def test_a_padded_id_resolves_and_a_malformed_one_names_both_forms() -> None:
+    """``neurovault: 657 `` is collection 657 (the key is stripped before it is checked);
+    a malformed id is refused with the whole message naming both accepted forms."""
+    seen: list[httpx.Request] = []
+    async with _site(seen) as c:
+        padded = await neurovault.resolve(c, "neurovault: 657 \n")
+        plain = await neurovault.resolve(c, "neurovault:657")
+        assert padded == plain
+        assert padded.id == "neurovault:657"
+        assert [q.url.path for q in seen] == [
+            "/api/collections/657/",
+            "/api/collections/657/images/",
+        ] * 2
+        seen.clear()
+        with pytest.raises(NotFoundError) as exc:
+            await neurovault.resolve(c, "neurovault:upudtuzj")
+    assert str(exc.value) == (
+        "[NotFoundError] malformed NeuroVault id 'neurovault:upudtuzj': expected "
+        "neurovault:<collection number> or neurovault:<8-letter private key>"
+    )
+    assert seen == []
+
+
+async def test_a_private_collection_asked_for_by_number_says_how_it_opens() -> None:
+    async with _site() as c:
+        assert (await neurovault.resolve(c, "neurovault:UPUDTUZJ")).id == (
+            "neurovault:UPUDTUZJ"  # positive control: its key opens it
+        )
+        with pytest.raises(NotFoundError) as exc:
+            await neurovault.resolve(c, "neurovault:9572")
+    assert str(exc.value) == (
+        "[NotFoundError] NeuroVault collection 9572 is private: it opens only by the "
+        "8-letter key of its private link (neurovault.org/collections/<key>/)"
+    )
+
+
+async def test_a_public_collection_reached_by_its_key_is_named_by_its_number() -> None:
+    """A collection answered as public under a private key (one made public after its
+    private link was shared) is named, linked and listed by its number, not the key."""
+    public = {**_load("collection_UPUDTUZJ"), "private": False}
+    seen: list[httpx.Request] = []
+    async with _site(seen, **{"/api/collections/UPUDTUZJ/": httpx.Response(200, json=public)}) as c:
+        r = await neurovault.resolve(c, "neurovault:UPUDTUZJ")
+    assert r.id == "neurovault:9572"
+    assert [(lk.rel, lk.target_id) for lk in r.links] == [
+        ("landing_page", "https://neurovault.org/collections/9572/")
+    ]
+    assert [q.url.path for q in seen] == [
+        "/api/collections/UPUDTUZJ/",
+        "/api/collections/9572/images/",
+    ]
+    seen.clear()
+    async with _site(seen) as c:  # control: answered as private, the key names it
+        assert (await neurovault.resolve(c, "neurovault:UPUDTUZJ")).id == "neurovault:UPUDTUZJ"
+    assert seen[-1].url.path == "/api/collections/UPUDTUZJ/images/"
 
 
 @pytest.mark.parametrize(
