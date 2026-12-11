@@ -228,6 +228,141 @@ def test_no_wrong_typed_card_field_escapes_as_a_bare_error() -> None:
     assert refused > 0
 
 
+def _card(guid: str) -> dict:
+    """A live card from the "stuttering" pages, by its GUID."""
+    for page in ("osf_search_stuttering_p1", "osf_search_stuttering_p2"):
+        for c in _load(page)["data"]:
+            if c["@id"] == f"https://osf.io/{guid}":
+                return c
+    raise KeyError(guid)
+
+
+def _landing(guid: str) -> Link:
+    return Link(rel="landing_page", target_id=f"https://osf.io/{guid}")
+
+
+# Whole records, not fields: a search hit is compacted, which cuts the description and
+# caps the lists, so the tests above read only what survives compaction.
+_WHOLE_CARDS = {
+    # A description as served, with its trailing newline; a DOI beside the OSF URL.
+    "cwkpx": DataResource(
+        id="osf:cwkpx",
+        source="osf",
+        kind="dataset",
+        title="Stuttering project cross-linguistic analysis",
+        creators=[Creator(name="Sveta Fichman", orcid="0000-0002-4946-4506")],
+        year=2024,
+        description="Bilingualism and Stuttering project, paper on cross-linguistic differences",
+        doi="10.17605/OSF.IO/CWKPX",
+        access="open",
+        last_updated="2024-06-09",
+        links=[_landing("cwkpx")],
+    ),
+    # Keywords then subject labels; "No license" names none; modified two years on.
+    "vctkj": DataResource(
+        id="osf:vctkj",
+        source="osf",
+        kind="dataset",
+        title="Evidence for the treatment of co-occuring stuttering and speech sound "
+        "disorders in children: A scoping review of the literature.",
+        creators=[
+            Creator(name="Elisabeth Harrison"),
+            Creator(name="Rachael Unicomb", orcid="0000-0001-5614-4597"),
+            Creator(name="Joanne Walters"),
+            Creator(name="Jacqueline Collins"),
+        ],
+        year=2024,
+        description="A scoping review of the evidence for the treatment of co-occurring "
+        "stuttering and speech sound disorders in children.",
+        doi="10.17605/OSF.IO/VCTKJ",
+        subjects=[
+            "Co-occuring stuttering and speech sound disorders",
+            "Medicine and Health Sciences",
+        ],
+        access="open",
+        last_updated="2026-06-05",
+        links=[_landing("vctkj")],
+    ),
+    # A component: isPartOf names its project.
+    "xse5g": DataResource(
+        id="osf:xse5g",
+        source="osf",
+        kind="dataset",
+        title="Handedness in stuttering: Meta-analyses",
+        creators=[
+            Creator(name="Sebastian Ocklenburg", orcid="0000-0001-5882-3200"),
+            Creator(name="Christos Samsouris"),
+            Creator(name="Marietta Papadatou-Pastou", orcid="0000-0002-2834-4003"),
+            Creator(name="Anastasia-Konstantina Papadopoulou", orcid="0000-0002-8850-8778"),
+            Creator(name="Annakarina Mundorf", orcid="0000-0002-3667-5339"),
+        ],
+        year=2022,
+        access="open",
+        last_updated="2024-07-11",
+        links=[_landing("xse5g"), Link(rel="part_of", target_id="osf:e5g4k")],
+    ),
+    # No description; "Other" names no licence.
+    "mne2u": DataResource(
+        id="osf:mne2u",
+        source="osf",
+        kind="dataset",
+        title="Network Models for Assessing the Co-occurrence between Stuttering and ADHD",
+        creators=[
+            Creator(name="Peter Howell", orcid="0000-0001-5361-5031"),
+            Creator(name="Fjorda Kazazi", orcid="0000-0001-6307-3408"),
+        ],
+        year=2026,
+        subjects=[
+            "ADHD",
+            "co-occurrence",
+            "diversity",
+            "network models",
+            "phonological working memory",
+            "stuttering",
+        ],
+        access="open",
+        last_updated="2026-08-04",
+        links=[_landing("mne2u")],
+    ),
+}
+
+
+@pytest.mark.parametrize("guid", list(_WHOLE_CARDS))
+def test_a_card_reads_whole(guid) -> None:
+    assert osf._normalize_card(_card(guid)) == _WHOLE_CARDS[guid]
+
+
+def test_a_blank_description_or_date_is_none_not_text() -> None:
+    card = _card("cwkpx")
+    blank = {**card, "description": [{"@value": " \n"}]}
+    undated = {k: v for k, v in card.items() if k != "dateModified"}
+    assert osf._normalize_card(card).description == _WHOLE_CARDS["cwkpx"].description
+    assert osf._normalize_card(blank).description is None
+    assert osf._normalize_card(card).last_updated == "2024-06-09"
+    assert osf._normalize_card(undated).last_updated is None
+
+
+# OSF's CC0 licence as its API names it (osf_registration_jyrua.json): the name has no
+# SPDX id, the URL has one.
+_CC0_URL = "https://creativecommons.org/publicdomain/zero/1.0/legalcode"
+_CC0_NAME = [{"@value": "CC0 1.0 Universal"}]
+
+
+@pytest.mark.parametrize(
+    ("rights", "licence"),
+    [
+        ([{"@id": _CC0_URL, "name": _CC0_NAME}], "CC0-1.0"),  # by its URL
+        ([{"name": _CC0_NAME}], "CC0 1.0 Universal"),  # no URL: the name, as written
+        ([{"name": [{"@value": "MIT License"}]}], "MIT"),  # no URL: by its name
+        ([{"name": [{"@value": "Other"}]}, {"name": _CC0_NAME}], "CC0 1.0 Universal"),
+    ],
+)
+def test_a_licence_is_read_by_its_url_then_its_name(rights, licence) -> None:
+    card = _card("p3ahn")
+    assert osf._normalize_card(card).license == "CC-BY-4.0"  # positive control: as served
+    assert osf._normalize_card({**card, "rights": rights}).license == licence
+
+
 # --- resolve ----------------------------------------------------------------------------
 
 
