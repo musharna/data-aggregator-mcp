@@ -250,10 +250,12 @@ def test_register_refuses_skills_get_for_an_unknown_uri_and_answers_a_known_one(
     }
 
 
-def _write_skill(root: Path, dirname: str, text: str, extra: dict[str, bytes] | None = None):
+def _write_skill(root: Path, dirname: str, text: str | None, extra: dict[str, bytes] | None = None):
+    """Write one skill directory; ``text=None`` leaves out its SKILL.md."""
     d = root / dirname
     d.mkdir(parents=True)
-    (d / "SKILL.md").write_text(text)
+    if text is not None:
+        (d / "SKILL.md").write_text(text)
     for rel, data in (extra or {}).items():
         (d / rel).parent.mkdir(parents=True, exist_ok=True)
         (d / rel).write_bytes(data)
@@ -262,22 +264,116 @@ def _write_skill(root: Path, dirname: str, text: str, extra: dict[str, bytes] | 
 _GOOD = "---\nname: ok-skill\ndescription: Does a thing.\n---\n\n# Body\n"
 
 
+def _not_simple(line: str) -> str:
+    """The loader's refusal of one frontmatter line, written out, not imported."""
+    return (
+        f"frontmatter line {line!r} is not a simple, unique 'key: text' line "
+        "(no quotes, lists, ': ' or ' #' in the text)"
+    )
+
+
+# Each refusal names the file or directory at fault (`where`, relative to the
+# skill directory; "" is the directory itself) and says what is wrong (`what`).
+# The whole message is compared: a fragment let mutants that dropped the path,
+# or rewrote the rest of the text, pass (#88).
 @pytest.mark.parametrize(
-    ("dirname", "text", "extra", "needle"),
+    ("dirname", "text", "extra", "where", "what"),
     [
-        ("other-name", _GOOD, None, "!= directory name"),
-        ("ok-skill", "# no frontmatter\n", None, "must start with"),
-        ("ok-skill", "---\nname: ok-skill\n---\n", None, "'description'"),
-        ("ok-skill", _GOOD.replace("Does a thing.", '"Quoted."'), None, "simple, unique"),
-        ("ok-skill", _GOOD.replace("Does a thing.", "Use: when asked."), None, "simple, unique"),
-        ("ok-skill", _GOOD.replace("Does a thing.", "true"), None, "simple, unique"),
-        ("ok-skill", _GOOD.replace("---\n\n#", "name: again\n---\n\n#"), None, "simple, unique"),
-        ("Bad_Name", _GOOD.replace("ok-skill", "Bad_Name"), None, "naming rule"),
-        ("ok-skill", _GOOD, {"img.png": b"\x89PNG"}, "unsupported file type"),
-        ("ok-skill", _GOOD, {"big.md": b"x" * (skills.MAX_FILE_BYTES + 1)}, "per-file limit"),
+        (
+            "other-name",
+            _GOOD,
+            None,
+            "SKILL.md",
+            "frontmatter name 'ok-skill' != directory name 'other-name'",
+        ),
+        ("ok-skill", None, {"notes.md": b"x\n"}, "", "no SKILL.md"),
+        (
+            "ok-skill",
+            "# no frontmatter\n",
+            None,
+            "SKILL.md",
+            "SKILL.md must start with a '---' frontmatter line",
+        ),
+        (
+            "ok-skill",
+            "---\nname: ok-skill\ndescription: Does a thing.\n\n# Body\n",
+            None,
+            "SKILL.md",
+            "frontmatter has no closing '---' line",
+        ),
+        # An empty frontmatter: closed, but with no name. It was reported as
+        # having no closing line (#88: mutants 11 and 13 differed only here).
+        (
+            "ok-skill",
+            "---\n---\n# Body\n",
+            None,
+            "SKILL.md",
+            "frontmatter needs a non-empty string 'name'",
+        ),
+        (
+            "ok-skill",
+            "---\nname: ok-skill\n---\n",
+            None,
+            "SKILL.md",
+            "frontmatter needs a non-empty string 'description'",
+        ),
+        (
+            "ok-skill",
+            _GOOD.replace("Does a thing.", '"Quoted."'),
+            None,
+            "SKILL.md",
+            _not_simple('description: "Quoted."'),
+        ),
+        (
+            "ok-skill",
+            _GOOD.replace("Does a thing.", "Use: when asked."),
+            None,
+            "SKILL.md",
+            _not_simple("description: Use: when asked."),
+        ),
+        (
+            "ok-skill",
+            _GOOD.replace("Does a thing.", "true"),
+            None,
+            "SKILL.md",
+            _not_simple("description: true"),
+        ),
+        (
+            "ok-skill",
+            _GOOD.replace("---\n\n#", "name: again\n---\n\n#"),
+            None,
+            "SKILL.md",
+            _not_simple("name: again"),
+        ),
+        # Not "key: text" at all (the key must start lowercase): no match object.
+        (
+            "ok-skill",
+            _GOOD.replace("description:", "Description:"),
+            None,
+            "SKILL.md",
+            _not_simple("Description: Does a thing."),
+        ),
+        # A closing line right after one blank line: the blank line is refused.
+        ("ok-skill", "---\n\n---\n# Body\n", None, "SKILL.md", _not_simple("")),
+        (
+            "Bad_Name",
+            _GOOD.replace("ok-skill", "Bad_Name"),
+            None,
+            "",
+            "skill name 'Bad_Name' breaks the naming rule ^[a-z0-9]+(-[a-z0-9]+)*$",
+        ),
+        (
+            "ok-skill",
+            _GOOD,
+            {"img.png": b"\x89PNG"},
+            "img.png",
+            "unsupported file type '.png'; text files only",
+        ),
     ],
 )
-def test_loader_rejects_bad_skills_and_accepts_a_good_one(tmp_path, dirname, text, extra, needle):
+def test_loader_rejects_bad_skills_and_accepts_a_good_one(
+    tmp_path, dirname, text, extra, where, what
+):
     good_root = tmp_path / "good"
     _write_skill(good_root, "ok-skill", _GOOD, {"references/a.md": b"ref\n"})
     (loaded,) = skills.load_skills(good_root)
@@ -285,23 +381,105 @@ def test_loader_rejects_bad_skills_and_accepts_a_good_one(tmp_path, dirname, tex
         "skill://ok-skill/SKILL.md",
         "skill://ok-skill/references/a.md",
     ]
+    assert loaded.frontmatter == {"name": "ok-skill", "description": "Does a thing."}
 
     bad_root = tmp_path / "bad"
     _write_skill(bad_root, dirname, text, extra)
-    with pytest.raises(skills.SkillError, match=needle):
+    with pytest.raises(skills.SkillError) as refused:
         skills.load_skills(bad_root)
+    assert str(refused.value) == f"{bad_root / dirname / where}: {what}"
 
 
-def test_skill_total_over_claude_code_limit_is_rejected(tmp_path):
-    chunk = b"y" * (skills.MAX_FILE_BYTES - 10)
-    n = skills.MAX_SKILL_BYTES // len(chunk) + 1
-    _write_skill(tmp_path, "ok-skill", _GOOD, {f"r{i}.md": chunk for i in range(n)})
-    with pytest.raises(skills.SkillError, match="per-skill limit"):
+def test_a_name_of_64_characters_loads_and_one_of_65_is_refused(tmp_path):
+    """The Agent Skills naming rule allows up to 64 characters (skills.py: `<= 64`)."""
+    for n in (64, 65):
+        _write_skill(tmp_path / str(n), "a" * n, _GOOD.replace("ok-skill", "a" * n))
+    (loaded,) = skills.load_skills(tmp_path / "64")
+    assert loaded.name == loaded.frontmatter["name"] == "a" * 64
+    assert [f.uri for f in loaded.files] == [f"skill://{'a' * 64}/SKILL.md"]
+
+    with pytest.raises(skills.SkillError) as refused:
+        skills.load_skills(tmp_path / "65")
+    long_name = "a" * 65
+    assert str(refused.value) == (
+        f"{tmp_path / '65' / long_name}: skill name '{long_name}' breaks the naming rule "
+        "^[a-z0-9]+(-[a-z0-9]+)*$"
+    )
+
+
+def test_a_file_of_exactly_the_per_file_limit_loads_and_one_byte_more_is_refused(tmp_path):
+    """The limit is a maximum (skills.py: Claude Code refuses a file *over* 100 KB): a
+    file of exactly MAX_FILE_BYTES is served."""
+    limit = skills.MAX_FILE_BYTES
+    _write_skill(tmp_path / "at", "ok-skill", _GOOD, {"big.md": b"x" * limit})
+    _write_skill(tmp_path / "over", "ok-skill", _GOOD, {"big.md": b"x" * (limit + 1)})
+    (loaded,) = skills.load_skills(tmp_path / "at")
+    assert [(f.uri, len(f.data)) for f in loaded.files] == [
+        ("skill://ok-skill/SKILL.md", len(_GOOD)),
+        ("skill://ok-skill/big.md", 102_400),
+    ]
+
+    with pytest.raises(skills.SkillError) as refused:
+        skills.load_skills(tmp_path / "over")
+    big = tmp_path / "over" / "ok-skill" / "big.md"
+    assert str(refused.value) == f"{big}: 102401 bytes > 102400 per-file limit"
+
+
+def test_a_skill_of_exactly_the_per_skill_limit_loads_and_one_byte_more_is_refused(tmp_path):
+    """The limit is a maximum (skills.py: Claude Code refuses a skill *over* 400 KB): a
+    skill of exactly MAX_SKILL_BYTES, SKILL.md's own bytes included, is served. The
+    fillers stay under the per-file limit, so only the per-skill check is reached."""
+    fill = skills.MAX_SKILL_BYTES - len(_GOOD.encode())
+    chunks = {f"r{i}.md": b"y" * (fill // 5) for i in range(4)}
+    chunks["r4.md"] = b"y" * (fill - 4 * (fill // 5))
+    assert max(len(c) for c in chunks.values()) < skills.MAX_FILE_BYTES
+    _write_skill(tmp_path, "ok-skill", _GOOD, chunks)
+    (loaded,) = skills.load_skills(tmp_path)
+    assert sum(len(f.data) for f in loaded.files) == 409_600
+    assert len(loaded.files) == 6
+
+    (tmp_path / "ok-skill" / "r4.md").write_bytes(chunks["r4.md"] + b"y")
+    with pytest.raises(skills.SkillError) as refused:
         skills.load_skills(tmp_path)
-    # Positive control: two fewer fillers (SKILL.md's own bytes count too) loads.
-    (tmp_path / "ok-skill" / "r0.md").unlink()
-    (tmp_path / "ok-skill" / "r1.md").unlink()
-    assert skills.load_skills(tmp_path)[0].name == "ok-skill"
+    assert str(refused.value) == f"{tmp_path / 'ok-skill'}: 409601 bytes > 409600 per-skill limit"
+
+
+def test_the_loader_serves_each_text_file_with_its_type_and_no_pycache_file(tmp_path):
+    """The whole Skill, compared by value: each served file's URI, bytes and MIME type,
+    in path order. A ``__pycache__`` file, at any depth, is skipped and not refused;
+    files that sort after the top-level one are still served."""
+    extra = {
+        "__pycache__/helper.cpython-313.pyc": b"\xa7\r\r\n\x00\x00",
+        "notes.txt": b"plain\n",
+        "references/a.md": b"ref\n",
+        "references/schema.json": b"{}\n",
+        "scripts/__pycache__/run.cpython-313.pyc": b"\x00",
+    }
+    _write_skill(tmp_path, "ok-skill", _GOOD, extra)
+    (loaded,) = skills.load_skills(tmp_path)
+    assert loaded == skills.Skill(
+        name="ok-skill",
+        frontmatter={"name": "ok-skill", "description": "Does a thing."},
+        files=(
+            skills.SkillFile("skill://ok-skill/SKILL.md", _GOOD.encode(), "text/markdown"),
+            skills.SkillFile("skill://ok-skill/notes.txt", b"plain\n", "text/plain"),
+            skills.SkillFile("skill://ok-skill/references/a.md", b"ref\n", "text/markdown"),
+            skills.SkillFile(
+                "skill://ok-skill/references/schema.json", b"{}\n", "application/json"
+            ),
+        ),
+    )
+
+
+def test_a_rule_line_in_the_body_does_not_end_the_frontmatter(tmp_path):
+    """The frontmatter ends at the FIRST '---' line after the opening one: a Markdown
+    rule further down is body text, as it is to the client-side reader (`_frontmatter`)."""
+    text = _GOOD + "\nAbove the rule.\n\n---\n\nBelow it.\n"
+    _write_skill(tmp_path, "ok-skill", text)
+    (loaded,) = skills.load_skills(tmp_path)
+    assert loaded.frontmatter == {"name": "ok-skill", "description": "Does a thing."}
+    assert loaded.frontmatter == _frontmatter(text)
+    assert loaded.files[0].data == text.encode()
 
 
 @pytest.mark.parametrize(

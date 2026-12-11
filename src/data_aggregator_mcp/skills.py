@@ -115,11 +115,14 @@ def _parse_frontmatter(path: Path, data: bytes) -> dict[str, Any]:
     text = data.decode("utf-8")
     if not text.startswith("---\n"):
         raise SkillError(f"{path}: SKILL.md must start with a '---' frontmatter line")
-    end = text.find("\n---\n", 4)
+    # The first "\n---\n" is the closing line, and its "\n" can be the opening
+    # line's own: "---\n---\n" is an empty frontmatter, not an unclosed one. So the
+    # frontmatter is text[3:end], and each "\n" in it starts one line.
+    end = text.find("\n---\n")
     if end < 0:
         raise SkillError(f"{path}: frontmatter has no closing '---' line")
     meta: dict[str, Any] = {}
-    for line in text[4:end].split("\n"):
+    for line in text[3:end].split("\n")[1:]:
         m = _FRONTMATTER_LINE.fullmatch(line)
         value = m.group(2).strip() if m else ""
         if not m or not _plain_scalar(value) or m.group(1) in meta:
