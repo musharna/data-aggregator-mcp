@@ -51,6 +51,14 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **The README and docs match what the server serves.** The README's opening line
+  said 21 sources where `list_sources` lists 23 (a test now pins every count in the
+  README to the catalog). `docs/reference.md` named the Claude Code prompt commands
+  `/mcp__data_aggregator__*` where Claude Code lists `/mcp__data-aggregator__find_data`
+  and the other two, left `list_sources`'s `check_health` parameter out, and gave the
+  `[operate]` install unquoted, which zsh refuses (`no matches found`).
+  `docs/POSITIONING.md` listed DANDI and MetaboLights among the sources with no
+  checksum, though `fetch` verifies both against sha-256, and listed 17 sources.
 - **A Figshare 403 from its load balancer names its cause.** Figshare's AWS load
   balancer refuses the TLS handshake of Python on OpenSSL 3.0 (Ubuntu 24.04's system
   Python) when it offers ALPN, as httpx always does, so every Figshare file listing

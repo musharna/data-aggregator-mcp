@@ -79,6 +79,27 @@ def test_readme_has_ownership_marker_matching_server_name() -> None:
     assert marker.group(1) == sj["name"]
 
 
+async def test_readme_source_counts_are_the_catalog_list_sources_serves() -> None:
+    # The README's opening line said 21 sources while list_sources served 23: adding
+    # osf and neurovault updated the counts on one line each but not the opening one,
+    # which wraps ("21 public\nresearch-data sources"), so a one-line grep missed it.
+    from data_aggregator_mcp import server
+
+    served = (await server._dispatch("list_sources", {}))["sources"]
+    readme = (_ROOT / "README.md").read_text()
+    stated = re.findall(r"\b(\d+)\s+(?:public\s+research-data\s+)?sources\b", readme)
+    # The opening line, the architecture alt text and the comparison table: a regex that
+    # matched nothing would pass any README, so the count of matches is pinned too.
+    assert len(stated) == 3, stated
+    assert {int(n) for n in stated} == {len(served)}, (stated, len(served))
+    layers = re.search(r"\((\d+) archives, (\d+) omics, (\d+) literature\)", readme)
+    assert layers is not None, "README must state the per-layer split in the alt text"
+    by_layer = [
+        sum(s["layer"] == lay for s in served) for lay in ("archives", "omics", "literature")
+    ]
+    assert [int(n) for n in layers.groups()] == by_layer
+
+
 def test_publish_runbook_covers_the_four_gate_steps() -> None:
     text = (_ROOT / "PUBLISH.md").read_text().lower()
     assert "gh repo create" in text  # 1. public repo

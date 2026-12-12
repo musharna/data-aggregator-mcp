@@ -166,10 +166,15 @@ publishes a checksum.
   Workbench**, **MassIVE** and **Kaggle** are discovery-only and
   raise `FetchNotSupportedError`.
 
-### `list_sources()`
+### `list_sources(check_health?)`
 
 Wired sources with their capabilities — layer, kinds, supported filters,
 fetchability, `operable` flag, id examples, auth, and rate limits.
+
+- `check_health` — probe 5 sources (Zenodo, DataCite, NCBI omics, literature,
+  HuggingFace) and attach `health` (`{status: up|down, latency_ms, detail}`) to
+  them; every other source gets `health: null`. Default false: the static
+  catalog, with no network call.
 
 ### `operate(op, id, file?, query?, n?, columns?)`
 
@@ -191,7 +196,7 @@ first tabular file on the resolved record). Ops:
 Backed by the Parquet footer reader + DuckDB `httpfs` range reads. `sql` runs in
 a locked-down DuckDB (read-only, local filesystem disabled, single-SELECT
 validation, row / wall-clock caps). Requires the optional `[operate]` extra
-(`pip install data-aggregator-mcp[operate]`); without it, `operate` returns a
+(`pip install "data-aggregator-mcp[operate]"`); without it, `operate` returns a
 clear install-the-extra message and the other five tools are unaffected.
 
 Any HuggingFace dataset with a datasets-server converted view is operable
@@ -218,8 +223,8 @@ failures are reported in `errors`, not fatal; an empty result carries an explana
 
 ### Prompts
 
-Three workflow prompts surface in clients (e.g. `/mcp__data_aggregator__*` in
-Claude Code):
+Three workflow prompts surface in clients (in Claude Code as
+`/mcp__data-aggregator__<prompt>`, e.g. `/mcp__data-aggregator__find_data`):
 
 - **`find_data`** — find datasets for a topic, optionally scoped to an organism.
 - **`data_behind_paper`** — find the datasets / accessions behind a paper.

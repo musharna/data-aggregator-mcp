@@ -1,6 +1,6 @@
 # data-aggregator-mcp
 
-data-aggregator-mcp is an MCP server that lets AI agents search 21 public
+data-aggregator-mcp is an MCP server that lets AI agents search 23 public
 research-data sources at once and get back one deduplicated list.
 
 [![CI](https://img.shields.io/github/actions/workflow/status/musharna/data-aggregator-mcp/ci.yml?branch=main&label=CI)](https://github.com/musharna/data-aggregator-mcp/actions/workflows/ci.yml)
