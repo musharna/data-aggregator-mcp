@@ -10,6 +10,6 @@ ffq==0.3.1
 # paper-search-mcp 0.1.4 imports mcp.server.fastmcp, which mcp 2.x removed, but it
 # requires only mcp>=1.6.0; without this cap a fresh install cannot import it.
 # 1.29.1 is above the patched 1.x releases of the advisories pyproject.toml lists.
-mcp[cli]==1.29.1
+mcp[cli]==1.30.0
 # The fake upstream (a local proxy that answers from tests/fixtures).
 mitmproxy==12.3.1
