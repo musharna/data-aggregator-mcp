@@ -545,3 +545,60 @@ def test_loader_rejects_or_reads_the_same_as_yaml(tmp_path, value):
         assert "simple, unique" in str(exc)
         return
     assert loaded.frontmatter == yaml.safe_load(f"name: ok-skill\ndescription: {value}\n")
+
+
+# `load_skills` itself (#88): its two refusals were matched by no test, and no test put
+# anything but skill directories at the root, so what it skips went unchecked.
+def test_load_skills_refuses_a_missing_root_and_loads_a_present_one(tmp_path):
+    _write_skill(tmp_path / "present", "ok-skill", _GOOD)
+    (loaded,) = skills.load_skills(tmp_path / "present")
+    assert loaded.name == "ok-skill"
+
+    missing = tmp_path / "missing"
+    with pytest.raises(skills.SkillError) as refused:
+        skills.load_skills(missing)
+    assert str(refused.value) == (
+        f"skills root {missing} is missing (was it left out of the wheel?)"
+    )
+
+
+def test_load_skills_refuses_a_root_with_no_skills_and_loads_one_with_a_skill(tmp_path):
+    """A root that holds only what the loader skips (a ``__pycache__`` directory and a
+    stray file) holds no skills; add one skill directory and that skill alone loads."""
+    root = tmp_path / "root"
+    (root / "__pycache__").mkdir(parents=True)
+    (root / "__pycache__" / "x.cpython-313.pyc").write_bytes(b"\x00")
+    (root / "README.md").write_text("Not a skill.\n")
+    with pytest.raises(skills.SkillError) as refused:
+        skills.load_skills(root)
+    assert str(refused.value) == f"skills root {root} holds no skills"
+
+    _write_skill(root, "ok-skill", _GOOD)
+    assert skills.load_skills(root) == (
+        skills.Skill(
+            name="ok-skill",
+            frontmatter={"name": "ok-skill", "description": "Does a thing."},
+            files=(skills.SkillFile("skill://ok-skill/SKILL.md", _GOOD.encode(), "text/markdown"),),
+        ),
+    )
+
+
+def test_load_skills_skips_a_pycache_directory_and_a_stray_file_but_not_a_bad_skill(tmp_path):
+    """Only a directory not named ``__pycache__`` is read as a skill: each of the other
+    two, alone beside a good skill, is skipped (neither name passes the naming rule, so
+    reading one as a skill would refuse the whole root). A third, real, bad skill
+    directory is refused, so the skipping is by kind and name, not by failure."""
+    for case in ("pycache", "stray", "bad"):
+        _write_skill(tmp_path / case, "ok-skill", _GOOD)
+    (tmp_path / "pycache" / "__pycache__").mkdir()
+    (tmp_path / "stray" / "Notes_File.md").write_text("Not a skill.\n")
+    _write_skill(tmp_path / "bad", "Bad_Dir", _GOOD.replace("ok-skill", "Bad_Dir"))
+
+    for case in ("pycache", "stray"):
+        assert [s.name for s in skills.load_skills(tmp_path / case)] == ["ok-skill"], case
+    with pytest.raises(skills.SkillError) as refused:
+        skills.load_skills(tmp_path / "bad")
+    assert str(refused.value) == (
+        f"{tmp_path / 'bad' / 'Bad_Dir'}: skill name 'Bad_Dir' breaks the naming rule "
+        "^[a-z0-9]+(-[a-z0-9]+)*$"
+    )
