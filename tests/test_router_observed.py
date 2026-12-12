@@ -233,6 +233,7 @@ async def test_the_query_syntax_note_names_every_keyword_only_source_only_when_e
 ) -> None:
     monkeypatch.setattr(taxonomy, "resolve_taxon", AsyncMock(return_value=_PLANT))
     monkeypatch.setattr(router.query_understanding_mod, "expand", AsyncMock(return_value=["alt"]))
+    _only(monkeypatch, "zenodo", "dandi", "openml")
     for name in ("zenodo", "dandi", "openml"):
         _serve(monkeypatch, name, total=0)
     kw = {"query": "rna", "sources": ["zenodo", "dandi", "openml"], "multi_query": True}
@@ -250,6 +251,7 @@ async def test_a_multi_query_cursor_without_the_later_keys_continues_unfolded_wi
 ) -> None:
     """A multi-query cursor minted before collapse_mirrors and pd were stored."""
     monkeypatch.delenv("EMBEDDING_API_BASE", raising=False)
+    _only(monkeypatch, "zenodo")
     up = _serve(monkeypatch, "zenodo")
     old = _cursor.encode(
         {
@@ -318,6 +320,7 @@ async def test_a_multi_query_cursor_carries_every_setting_to_the_page_after_next
     monkeypatch.setattr(router.query_understanding_mod, "expand", AsyncMock(return_value=["alt"]))
     # Titles that name nothing of the search, so the match tiers tie and the re-rank
     # below sees the round-robin order it reverses.
+    _only(monkeypatch, "zenodo", "dandi")
     zen = _serve(monkeypatch, "zenodo", make=lambda q, i: _rec(f"zenodo:{q}:{i}", title="t"))
     # keyword-only: sent the variant before expansion
     dandi = _serve(monkeypatch, "dandi", make=lambda q, i: _rec(f"dandi:{q}:{i}", title="t"))
@@ -463,6 +466,7 @@ async def test_a_multi_query_first_page_folds_mirrors_and_echoes_every_expansion
         seen.append(query)
         return 2, list(mirrors) if offset == 0 else []
 
+    _only(monkeypatch, "zenodo")
     monkeypatch.setattr(router._ADAPTERS["zenodo"], "search", search)
     async with _client() as client:
         page = await router.search_page(
@@ -491,6 +495,7 @@ async def test_a_multi_query_first_page_folds_mirrors_and_echoes_every_expansion
 async def test_a_multi_query_first_page_reports_a_facet_that_matched_nothing(monkeypatch) -> None:
     monkeypatch.setattr(router.query_understanding_mod, "expand", AsyncMock(return_value=["alt"]))
     monkeypatch.setattr(assay, "resolve_edam", AsyncMock(return_value=None))
+    _only(monkeypatch, "zenodo")
     _serve(monkeypatch, "zenodo", total=0)
     async with _client() as client:
         page = await router.search_page(
@@ -512,6 +517,7 @@ async def test_a_failed_lookup_is_recorded_for_every_multi_query_variant_not_rai
     ):
         monkeypatch.setattr(module, name, down)
     monkeypatch.setattr(router.query_understanding_mod, "expand", AsyncMock(return_value=["alt"]))
+    _only(monkeypatch, "zenodo")
     up = _serve(monkeypatch, "zenodo", total=0)
     async with _client() as client:
         page = await router.search_page(
@@ -623,6 +629,7 @@ async def test_the_callers_client_reaches_every_upstream_call(monkeypatch) -> No
         return resources, None
 
     monkeypatch.setattr(embeddings, "rerank", rerank)
+    _only(monkeypatch, "zenodo", "dandi")
     for name in ("zenodo", "dandi"):
         up = _Upstream(name, make=lambda q, i, n=name: _rec(f"{n}:{i}", organism=["Zea mays"]))
 
@@ -785,6 +792,7 @@ async def test_a_record_two_variants_both_return_is_emitted_once_and_advances_bo
 ) -> None:
     monkeypatch.setattr(router.query_understanding_mod, "expand", AsyncMock(return_value=["alt"]))
     monkeypatch.delenv("EMBEDDING_API_BASE", raising=False)  # no re-rank
+    _only(monkeypatch, "zenodo")
     # Titles that name nothing of the search: the match tiers tie, so round-robin order.
     _serve(
         monkeypatch,
@@ -1157,6 +1165,7 @@ async def test_operator_limit_notes_of_two_variants_are_joined_once_each(monkeyp
         "expand",
         AsyncMock(return_value=["scRNA-seq", "droplet AND scRNA-seq"]),
     )
+    _only(monkeypatch, "literature")
     _serve_literature(monkeypatch)
     async with _client() as client:
         page = await router.search_page(
