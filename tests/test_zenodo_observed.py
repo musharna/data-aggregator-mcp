@@ -96,6 +96,22 @@ async def test_a_relative_location_is_read_against_the_lookup_url():
 
 
 @pytest.mark.asyncio
+async def test_a_latest_redirect_back_to_the_record_names_no_newer_version():
+    """Zenodo's ``is_last`` can lag the ``/versions/latest`` redirect. A redirect to the
+    record itself means it IS the latest: it is not superseded by itself."""
+    sent: list[httpx.Request] = []
+    self_loc = _moved(f"https://zenodo.org/api/records/{_OLD}")
+    async with _routed(sent, record=_superseded(), latest=self_loc) as c:
+        r = await zenodo.resolve(c, f"zenodo:{_OLD}")
+    assert [s.method for s in sent] == ["GET", "HEAD"]  # the lookup was made
+    assert (r.superseded_by, r.errors) == (None, {})
+    # Positive control: a redirect to another record names it.
+    async with _routed([], record=_superseded(), latest=_moved(f"/api/records/{_NEW}")) as c:
+        r = await zenodo.resolve(c, f"zenodo:{_OLD}")
+    assert (r.superseded_by, r.errors) == (f"zenodo:{_NEW}", {})
+
+
+@pytest.mark.asyncio
 async def test_a_failed_newer_version_lookup_says_what_failed(caplog):
     sent: list[httpx.Request] = []
     caplog.set_level(logging.WARNING, logger="data_aggregator_mcp.zenodo")
