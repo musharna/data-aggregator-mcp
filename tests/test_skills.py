@@ -602,3 +602,21 @@ def test_load_skills_skips_a_pycache_directory_and_a_stray_file_but_not_a_bad_sk
         f"{tmp_path / 'bad' / 'Bad_Dir'}: skill name 'Bad_Dir' breaks the naming rule "
         "^[a-z0-9]+(-[a-z0-9]+)*$"
     )
+
+
+# `SkillSet` built in the test (#88): the one `server.py` builds at import is made before
+# mutmut forks a worker, so a test that reads through it never runs a mutant of
+# `__init__`, `resources` or `read`.
+def test_a_skill_set_refuses_two_skills_of_one_name_and_indexes_distinct_ones(tmp_path):
+    alpha, beta = _two_skills(tmp_path).skills
+    skill_set = skills.SkillSet((alpha, beta))
+    assert skill_set.skills == (alpha, beta)
+    # Every file of every skill reads back, by its own URI, as its own bytes.
+    for skill in (alpha, beta):
+        for f in skill.files:
+            (content,) = skill_set.read(f.uri).contents
+            assert content.text.encode() == f.data, f.uri
+
+    with pytest.raises(skills.SkillError) as refused:
+        skills.SkillSet((alpha, beta, alpha))
+    assert str(refused.value) == "two skills share a name"
