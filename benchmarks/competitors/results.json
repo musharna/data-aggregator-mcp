@@ -2,7 +2,7 @@
  "date": "2026-12-12",
  "reps": 5,
  "versions": {
-  "data-aggregator-mcp": "0.76.0 (this checkout, b98ad94)",
+  "data-aggregator-mcp": "0.76.0 (this checkout, 2ede545)",
   "datahugger-ng": "0.6.11",
   "Mobus": "b230b33 (source; npm deps: @modelcontextprotocol/sdk@1.32.2, @types/node@25.9.13, @types/pg@8.23.1, dotenv@17.4.2, pg@8.23.1, tsx@4.23.15, typescript@6.0.3, zod@4.6.7)",
   "paper-search-mcp": "0.1.4 (with mcp 1.29.1)",
@@ -124,9 +124,9 @@
      "exact": 5,
      "of": 5
     },
-    "median_ms": 28.0,
-    "min_ms": 27.0,
-    "max_ms": 32.7,
+    "median_ms": 30.0,
+    "min_ms": 28.7,
+    "max_ms": 33.4,
     "requests": 1,
     "misses": [],
     "first_run": {
@@ -179,9 +179,9 @@
      "exact": 5,
      "of": 5
     },
-    "median_ms": 8.4,
-    "min_ms": 8.0,
-    "max_ms": 9.6,
+    "median_ms": 10.0,
+    "min_ms": 8.6,
+    "max_ms": 11.0,
     "requests": 1,
     "misses": [],
     "first_run": {
@@ -234,9 +234,9 @@
      "exact": 0,
      "of": 5
     },
-    "median_ms": 23.7,
-    "min_ms": 23.5,
-    "max_ms": 24.4,
+    "median_ms": 24.1,
+    "min_ms": 23.7,
+    "max_ms": 25.0,
     "requests": 1,
     "misses": [],
     "first_run": {
@@ -310,8 +310,8 @@
      "of": 2
     },
     "median_ms": 42.9,
-    "min_ms": 38.6,
-    "max_ms": 44.9,
+    "min_ms": 40.5,
+    "max_ms": 44.3,
     "requests": 3,
     "misses": [],
     "first_run": {
@@ -348,9 +348,9 @@
      "exact": 2,
      "of": 2
     },
-    "median_ms": 13.6,
-    "min_ms": 13.2,
-    "max_ms": 16.9,
+    "median_ms": 16.2,
+    "min_ms": 13.3,
+    "max_ms": 17.4,
     "requests": 3,
     "misses": [],
     "first_run": {
@@ -399,9 +399,9 @@
      "exact": 2,
      "of": 2
     },
-    "median_ms": 19.8,
-    "min_ms": 18.8,
-    "max_ms": 22.8,
+    "median_ms": 22.5,
+    "min_ms": 21.3,
+    "max_ms": 24.2,
     "requests": 3,
     "misses": [],
     "first_run": {
@@ -440,9 +440,9 @@
      "exact": 1,
      "of": 1
     },
-    "median_ms": 30.5,
-    "min_ms": 30.2,
-    "max_ms": 35.1,
+    "median_ms": 38.9,
+    "min_ms": 33.6,
+    "max_ms": 51.4,
     "requests": 2,
     "misses": [],
     "first_run": {
@@ -468,9 +468,9 @@
      "exact": 1,
      "of": 1
     },
-    "median_ms": 10.0,
-    "min_ms": 9.2,
-    "max_ms": 13.1,
+    "median_ms": 14.0,
+    "min_ms": 12.5,
+    "max_ms": 16.6,
     "requests": 2,
     "misses": [],
     "first_run": {
@@ -517,9 +517,9 @@
      "exact": 0,
      "of": 1
     },
-    "median_ms": 18.3,
-    "min_ms": 17.9,
-    "max_ms": 19.6,
+    "median_ms": 24.8,
+    "min_ms": 22.1,
+    "max_ms": 26.6,
     "requests": 3,
     "misses": [],
     "first_run": {
@@ -560,9 +560,9 @@
      "exact": 3,
      "of": 3
     },
-    "median_ms": 113.5,
-    "min_ms": 101.2,
-    "max_ms": 117.1,
+    "median_ms": 112.0,
+    "min_ms": 107.6,
+    "max_ms": 125.6,
     "requests": 3,
     "misses": [],
     "first_run": {
@@ -617,9 +617,9 @@
      "exact": 3,
      "of": 3
     },
-    "median_ms": 31.9,
-    "min_ms": 31.6,
-    "max_ms": 36.2,
+    "median_ms": 36.3,
+    "min_ms": 34.1,
+    "max_ms": 43.2,
     "requests": 2,
     "misses": [],
     "first_run": {
@@ -682,9 +682,9 @@
      "exact": 20,
      "of": 20
     },
-    "median_ms": 33.2,
-    "min_ms": 29.7,
-    "max_ms": 39.8,
+    "median_ms": 34.6,
+    "min_ms": 32.8,
+    "max_ms": 36.5,
     "requests": 1,
     "misses": [],
     "first_run": {
@@ -860,9 +860,9 @@
      "exact": 19,
      "of": 20
     },
-    "median_ms": 25.4,
-    "min_ms": 24.7,
-    "max_ms": 27.8,
+    "median_ms": 26.5,
+    "min_ms": 24.0,
+    "max_ms": 27.0,
     "requests": 1,
     "misses": [],
     "first_run": {
@@ -1062,9 +1062,9 @@
      "exact": 25,
      "of": 25
     },
-    "median_ms": 43.6,
-    "min_ms": 38.1,
-    "max_ms": 44.6,
+    "median_ms": 44.5,
+    "min_ms": 40.9,
+    "max_ms": 54.5,
     "requests": 2,
     "misses": [],
     "first_run": {
@@ -1275,9 +1275,9 @@
      "exact": 19,
      "of": 25
     },
-    "median_ms": 25.9,
-    "min_ms": 23.5,
-    "max_ms": 27.2,
+    "median_ms": 33.7,
+    "min_ms": 26.3,
+    "max_ms": 35.0,
     "requests": 1,
     "misses": [],
     "first_run": {
@@ -1477,9 +1477,9 @@
      "exact": 1,
      "of": 1
     },
-    "median_ms": 36.9,
-    "min_ms": 35.4,
-    "max_ms": 40.9,
+    "median_ms": 39.8,
+    "min_ms": 38.6,
+    "max_ms": 48.9,
     "requests": 3,
     "misses": [],
     "first_run": {
@@ -1524,9 +1524,9 @@
      "exact": 1,
      "of": 1
     },
-    "median_ms": 23.1,
-    "min_ms": 22.5,
-    "max_ms": 24.7,
+    "median_ms": 23.8,
+    "min_ms": 23.2,
+    "max_ms": 25.5,
     "requests": 1,
     "misses": [],
     "first_run": {
@@ -1563,9 +1563,9 @@
      "exact": 0,
      "of": 1
     },
-    "median_ms": 12.7,
-    "min_ms": 11.2,
-    "max_ms": 14.3,
+    "median_ms": 13.3,
+    "min_ms": 11.9,
+    "max_ms": 14.7,
     "requests": 1,
     "misses": [],
     "first_run": {
@@ -1602,9 +1602,9 @@
      "of": 20,
      "wrong_on": []
     },
-    "median_ms": 29.8,
-    "min_ms": 28.8,
-    "max_ms": 32.4,
+    "median_ms": 32.0,
+    "min_ms": 31.0,
+    "max_ms": 38.6,
     "requests": 1,
     "misses": [],
     "first_run": {
@@ -1759,9 +1759,9 @@
      "of": 20,
      "wrong_on": []
     },
-    "median_ms": 25.3,
-    "min_ms": 24.5,
-    "max_ms": 26.3,
+    "median_ms": 26.2,
+    "min_ms": 25.7,
+    "max_ms": 27.4,
     "requests": 1,
     "misses": [],
     "first_run": {
@@ -1918,9 +1918,9 @@
      "of": 16,
      "wrong_on": []
     },
-    "median_ms": 0.9,
-    "min_ms": 0.8,
-    "max_ms": 0.9,
+    "median_ms": 1.0,
+    "min_ms": 0.9,
+    "max_ms": 1.1,
     "requests": 0,
     "misses": [],
     "first_run": {
@@ -2035,7 +2035,7 @@
     },
     "median_ms": 0.4,
     "min_ms": 0.4,
-    "max_ms": 0.5,
+    "max_ms": 0.6,
     "requests": 0,
     "misses": [],
     "first_run": {
@@ -2146,6 +2146,27 @@
  },
  "guard_probes": [
   {
+   "runtime": "mitmdump (normal)",
+   "target": "guard loaded",
+   "want": "True",
+   "got": "True",
+   "ok": true
+  },
+  {
+   "runtime": "mitmdump (normal)",
+   "target": "example.org",
+   "want": "BenchNetworkBlocked",
+   "got": "BenchNetworkBlocked",
+   "ok": true
+  },
+  {
+   "runtime": "mitmdump (normal)",
+   "target": "127.0.0.1",
+   "want": "connected",
+   "got": "connected",
+   "ok": true
+  },
+  {
    "runtime": "python",
    "target": "example.org",
    "want": "BenchNetworkBlocked",
@@ -2172,7 +2193,44 @@
    "want": "connected",
    "got": "connected",
    "ok": true
+  },
+  {
+   "runtime": "mitmdump (tampered)",
+   "target": "guard loaded",
+   "want": "True",
+   "got": "True",
+   "ok": true
+  },
+  {
+   "runtime": "mitmdump (tampered)",
+   "target": "example.org",
+   "want": "BenchNetworkBlocked",
+   "got": "BenchNetworkBlocked",
+   "ok": true
+  },
+  {
+   "runtime": "mitmdump (tampered)",
+   "target": "127.0.0.1",
+   "want": "connected",
+   "got": "connected",
+   "ok": true
   }
  ],
+ "proxy_refusals": {
+  "normal": [
+   {
+    "pid": 2614,
+    "refused": "name lookup of",
+    "target": "'example.org'"
+   }
+  ],
+  "tampered": [
+   {
+    "pid": 3522,
+    "refused": "name lookup of",
+    "target": "'example.org'"
+   }
+  ]
+ },
  "silent_cells": []
 }

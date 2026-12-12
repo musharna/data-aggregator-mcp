@@ -95,6 +95,19 @@ def out(cmd: list[str], **kw) -> str:
     return subprocess.run(cmd, check=True, text=True, capture_output=True, **kw).stdout.strip()
 
 
+def guarded_env(extra: dict[str, str] | None = None) -> dict[str, str]:
+    """The environment of every process the run step starts, the fake upstream and the
+    version and import checks included: proxy settings from the caller's environment
+    dropped, and the network guard loaded into Python (sitecustomize) and Node."""
+    drop = {"PYTHONPATH", "NODE_OPTIONS", "HOME", "KAGGLE_USERNAME", "KAGGLE_KEY"}
+    drop |= {"BENCH_GUARD_LOG", "BENCH_FAKE_DNS", "BENCH_PROXY_PROBE"}
+    env = {k: v for k, v in os.environ.items() if "proxy" not in k.lower() and k not in drop}
+    env["PYTHONPATH"] = str(HERE / "netguard")
+    env["NODE_OPTIONS"] = f"--require={HERE / 'netguard' / 'guard.cjs'}"
+    env.update(extra or {})
+    return env
+
+
 # --- setup (network) -------------------------------------------------------------------
 
 
@@ -147,9 +160,10 @@ def setup() -> None:
 
 
 def versions() -> dict:
+    env = guarded_env()
     pip = {
         line.split("==")[0].lower(): line.split("==")[1]
-        for line in out(["uv", "pip", "freeze", "--python", str(VPY)]).splitlines()
+        for line in out(["uv", "pip", "freeze", "--python", str(VPY)], env=env).splitlines()
         if "==" in line
     }
     dam = out(
@@ -157,31 +171,35 @@ def versions() -> dict:
             str(PROJECT_PY),
             "-c",
             "import importlib.metadata as m; print(m.version('data-aggregator-mcp'))",
-        ]
+        ],
+        env=env,
+    )
+    # npm ls exits non-zero on any peer-dependency warning; its JSON is still complete.
+    npm = subprocess.run(
+        ["npm", "ls", "--json", "--depth=0"], cwd=MOBUS, env=env, capture_output=True, text=True
     )
     return {
         "data-aggregator-mcp": f"{dam} (this checkout, {out(['git', '-C', str(REPO), 'rev-parse', '--short', 'HEAD'])})",
         "datahugger-ng": pip.get("datahugger-ng"),
         "Mobus": f"{MOBUS_COMMIT[:7]} (source; npm deps: "
         + ", ".join(
-            f"{k}@{v['version']}"
-            for k, v in json.loads(out(["npm", "ls", "--json", "--depth=0"], cwd=MOBUS))
-            .get("dependencies", {})
-            .items()
+            f"{k}@{v['version']}" for k, v in json.loads(npm.stdout).get("dependencies", {}).items()
         )
         + ")",
         "paper-search-mcp": f"{pip.get('paper-search-mcp')} (with mcp {pip.get('mcp')})",
         "pysradb": pip.get("pysradb"),
         "ffq": pip.get("ffq"),
         "mitmproxy": pip.get("mitmproxy"),
-        "node": out(["node", "--version"]),
+        "node": out(["node", "--version"], env=env),
         "python": platform.python_version(),
         "platform": f"{platform.system()} {platform.machine()}",
     }
 
 
 def imports_ok(mod: str) -> str:
-    r = subprocess.run([str(VPY), "-c", f"import {mod}"], capture_output=True, text=True)
+    r = subprocess.run(
+        [str(VPY), "-c", f"import {mod}"], env=guarded_env(), capture_output=True, text=True
+    )
     return "imports" if r.returncode == 0 else f"import fails: {r.stderr.strip().splitlines()[-1]}"
 
 
@@ -198,11 +216,25 @@ class FakeUpstream:
     def __init__(self, scenario: str) -> None:
         self.scenario = scenario
         self.log = WORK / f"requests-{scenario}.jsonl"
+        self.guard_log = WORK / f"mitm-guard-{scenario}.jsonl"
+        self.probe_file = WORK / f"mitm-probe-{scenario}.json"
         self.port = _free_port()
+        self.probe: dict = {}
+
+    def env(self) -> dict[str, str]:
+        return guarded_env(
+            {
+                "BENCH_SCENARIO": self.scenario,
+                "BENCH_REQUEST_LOG": str(self.log),
+                "BENCH_GUARD_LOG": str(self.guard_log),
+                "BENCH_PROXY_PROBE": str(self.probe_file),
+            }
+        )
 
     def __enter__(self) -> FakeUpstream:
         self.log.write_text("")
-        env = {**os.environ, "BENCH_SCENARIO": self.scenario, "BENCH_REQUEST_LOG": str(self.log)}
+        self.guard_log.write_text("")
+        self.probe_file.unlink(missing_ok=True)
         self.proc = subprocess.Popen(
             [
                 str(VENV / "bin" / "mitmdump"), "-q", "--listen-host", "127.0.0.1",
@@ -210,7 +242,7 @@ class FakeUpstream:
                 "--set", "connection_strategy=lazy", "--set", "upstream_cert=false",
                 "-s", str(HERE / "upstream_addon.py"),
             ],
-            env=env,
+            env=self.env(),
             stdout=(WORK / f"mitm-{self.scenario}.log").open("w"),
             stderr=subprocess.STDOUT,
         )  # fmt: skip
@@ -220,7 +252,8 @@ class FakeUpstream:
                 sys.exit(f"fake upstream exited; see {WORK / f'mitm-{self.scenario}.log'}")
             try:
                 socket.create_connection(("127.0.0.1", self.port), timeout=0.5).close()
-                if (MITM_CONF / "mitmproxy-ca-cert.pem").exists():
+                if (MITM_CONF / "mitmproxy-ca-cert.pem").exists() and self.probe_file.exists():
+                    self.probe = json.loads(self.probe_file.read_text())
                     return self
             except OSError:
                 pass
@@ -230,6 +263,10 @@ class FakeUpstream:
     def __exit__(self, *exc: object) -> None:
         self.proc.terminate()
         self.proc.wait(timeout=10)
+
+    def refusals(self) -> list[dict]:
+        """What the guard refused inside the proxy, its own start-up probe included."""
+        return [json.loads(x) for x in self.guard_log.read_text().splitlines()]
 
     def lines(self) -> int:
         return len(self.log.read_text().splitlines())
@@ -241,16 +278,13 @@ class FakeUpstream:
 def tool_env(port: int, extra: dict[str, str], state_dir: Path) -> dict[str, str]:
     ca = str(MITM_CONF / "mitmproxy-ca-cert.pem")
     proxy = f"http://127.0.0.1:{port}"
-    drop = {"PYTHONPATH", "NODE_OPTIONS", "HOME", "KAGGLE_USERNAME", "KAGGLE_KEY"}
-    env = {k: v for k, v in os.environ.items() if "proxy" not in k.lower() and k not in drop}
+    env = guarded_env()
     env.update(
         {
             "HTTPS_PROXY": proxy, "https_proxy": proxy, "HTTP_PROXY": proxy, "http_proxy": proxy,
             "NO_PROXY": "127.0.0.1,localhost", "no_proxy": "127.0.0.1,localhost",
             "SSL_CERT_FILE": ca, "REQUESTS_CA_BUNDLE": ca, "CURL_CA_BUNDLE": ca,
             "NODE_EXTRA_CA_CERTS": ca, "NODE_USE_ENV_PROXY": "1", "NODE_NO_WARNINGS": "1",
-            "NODE_OPTIONS": f"--require={HERE / 'netguard' / 'guard.cjs'}",
-            "PYTHONPATH": str(HERE / "netguard"),
             "BENCH_FAKE_DNS": ",".join(sorted({r.host for r in routes.ROUTES})),
             "HOME": str(HOME_DIR),
             "DATA_AGGREGATOR_MCP_STATE_DIR": str(state_dir),
@@ -279,10 +313,20 @@ s.on("error", (e) => console.log(e.code || e.name));
 
 
 def guard_probes(up: FakeUpstream, scenario: str) -> list[dict]:
-    """Run under the tools' own environment: a direct connection must be refused by the
-    guard, and the same process must still reach the fake upstream on loopback."""
+    """In the fake upstream itself (every scenario) and, once, under the tools' own
+    environment: a direct connection off loopback must be refused by the guard, and the
+    same process must still connect on loopback."""
+    probes = [
+        {"runtime": f"mitmdump ({scenario})", "target": "guard loaded", "want": "True",
+         "got": str(up.probe.get("guard_loaded")), "ok": up.probe.get("guard_loaded") is True},
+        *(
+            {"runtime": f"mitmdump ({scenario})", "target": target, "want": want,
+             "got": str(up.probe.get(target)), "ok": up.probe.get(target) == want}
+            for target, want in (("example.org", "BenchNetworkBlocked"), ("127.0.0.1", "connected"))
+        ),
+    ]  # fmt: skip
     if scenario != "normal":
-        return []
+        return probes
     env = tool_env(up.port, {}, WORK)
     cases = [
         ("python", [str(VPY), "-c", _PY_PROBE], "example.org", "443", "BenchNetworkBlocked"),
@@ -290,7 +334,6 @@ def guard_probes(up: FakeUpstream, scenario: str) -> list[dict]:
         ("node", ["node", "-e", _NODE_PROBE], "example.org", "443", "BENCH_NETWORK_BLOCKED"),
         ("node", ["node", "-e", _NODE_PROBE], "127.0.0.1", str(up.port), "connected"),
     ]
-    probes = []
     for lang, cmd, host, port, want in cases:
         got = subprocess.run(
             [*cmd, host, port], env=env, capture_output=True, text=True, timeout=30
@@ -365,6 +408,7 @@ def run(reps: int) -> dict:
         sys.exit("run: no setup yet; run `python3 benchmarks/competitors/bench.py setup` first")
     cells: dict[str, dict[str, dict]] = {t.id: {} for t in tasks.TASKS}
     probes: list[dict] = []
+    proxy_refusals: dict[str, list[dict]] = {}
     for scenario in ("normal", "tampered"):
         with FakeUpstream(scenario) as up:
             probes += guard_probes(up, scenario)
@@ -378,6 +422,7 @@ def run(reps: int) -> dict:
                             break
                     cells[task.id][tool] = summarize(task.id, runs)
                     print(f"{task.id:24} {tool:20} {cells[task.id][tool]['cell']}", file=sys.stderr)
+        proxy_refusals[scenario] = up.refusals()
     # A tampered download is credited only to a tool that downloads correctly when the
     # bytes are right: failing for any other reason detects nothing.
     for tool, c in cells["fetch-tampered"].items():  # the control included
@@ -400,6 +445,9 @@ def run(reps: int) -> dict:
         ],
         "cells": _strip_paths(cells),
         "guard_probes": probes,
+        # Everything the guard refused inside the fake upstream. Its start-up probe of
+        # example.org must be there (the log works in that process); nothing else may be.
+        "proxy_refusals": proxy_refusals,
         "silent_cells": [  # ran, needed HTTP, yet the fake upstream saw nothing
             f"{t}/{tool}"
             for t, row in cells.items()
@@ -521,8 +569,15 @@ def table(res: dict) -> str:
         want = "pass" if t == "fetch-verified" else "FAIL"
         lines.append(f"- `{t}`, {CONTROL}: {c['cell']} (expected {want}).")
     for p in res["guard_probes"]:
+        what = "loaded" if p["target"] == "guard loaded" else f"to {p['target']}"
+        lines.append(f"- network guard, {p['runtime']} {what}: {p['got']} (expected {p['want']}).")
+    for scenario, refused in res["proxy_refusals"].items():
+        other = [r["target"] for r in refused if not _is_proxy_probe(r)]
         lines.append(
-            f"- network guard, {p['runtime']} to {p['target']}: {p['got']} (expected {p['want']})."
+            f"- connections the fake upstream ({scenario}) attempted, refused by the guard: "
+            + (", ".join(other) if other else "none")
+            + f" besides its own probe ({len(refused) - len(other)} logged; expected none"
+            + " besides at least one probe)."
         )
     silent = res["silent_cells"]
     lines.append(
@@ -531,6 +586,13 @@ def table(res: dict) -> str:
         + " (expected none)."
     )
     return "\n".join(lines)
+
+
+N_PROBES = 3 * 2 + 4  # mitmdump: 3 per scenario; the tools' Python and Node: 4, once
+
+
+def _is_proxy_probe(refusal: dict) -> bool:
+    return refusal.get("target") == repr("example.org")
 
 
 def controls_off(res: dict) -> list[str]:
@@ -548,8 +610,18 @@ def controls_off(res: dict) -> list[str]:
     if not (tampered.get("first_run") or {}).get("changed_file_left_on_disk"):
         off.append("the tampered scenario served sample.csv unchanged")
     off += [f"guard probe {p}" for p in res["guard_probes"] if not p["ok"]]
-    if len(res["guard_probes"]) != 4:
-        off.append(f"{len(res['guard_probes'])} guard probes ran, not 4")
+    if len(res["guard_probes"]) != N_PROBES:
+        off.append(f"{len(res['guard_probes'])} guard probes ran, not {N_PROBES}")
+    for scenario, refused in res["proxy_refusals"].items():
+        if not any(_is_proxy_probe(r) for r in refused):
+            off.append(f"the fake upstream's guard log ({scenario}) missed its own probe")
+        tried: dict[str, int] = {}
+        for r in refused:
+            if not _is_proxy_probe(r):
+                tried[r["target"]] = tried.get(r["target"], 0) + 1
+        off += [
+            f"the fake upstream ({scenario}) tried to reach {t} ({n}x)" for t, n in tried.items()
+        ]
     off += [f"no upstream request from {cell}" for cell in res["silent_cells"]]
     return off
 

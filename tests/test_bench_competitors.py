@@ -22,6 +22,7 @@ import pytest
 
 BENCH = Path(__file__).resolve().parents[1] / "benchmarks" / "competitors"
 sys.path.insert(0, str(BENCH))
+import bench  # noqa: E402
 import routes  # noqa: E402
 import tasks  # noqa: E402
 
@@ -220,7 +221,9 @@ def test_licence_scoring_tells_abstaining_from_wrong() -> None:
 # --- network guard: real processes ----------------------------------------------------
 
 
-def _probe(host: str, port: int, guarded: bool, raw: bool = False) -> str:
+def _probe(
+    host: str, port: int, guarded: bool, raw: bool = False, extra: dict[str, str] | None = None
+) -> str:
     """raw: socket.connect on an address tuple, which skips getaddrinfo, so the connect
     check is what answers (create_connection resolves even a literal first)."""
     call = (
@@ -238,6 +241,7 @@ def _probe(host: str, port: int, guarded: bool, raw: bool = False) -> str:
     env = {k: v for k, v in os.environ.items() if k != "PYTHONPATH"}
     if guarded:
         env["PYTHONPATH"] = str(BENCH / "netguard")
+    env.update(extra or {})
     return subprocess.run(
         [sys.executable, "-c", code], env=env, capture_output=True, text=True, timeout=30
     ).stdout.strip()
@@ -257,6 +261,59 @@ def test_the_python_guard_refuses_the_network_and_allows_loopback() -> None:
     assert _probe("192.0.2.1", 9, guarded=True) == "BenchNetworkBlocked"
     assert _probe("192.0.2.1", 9, guarded=True, raw=True) == "BenchNetworkBlocked"
     assert _probe("example.org", 443, guarded=True) == "BenchNetworkBlocked"
+
+
+def test_the_python_guard_logs_each_refusal_and_nothing_else(tmp_path: Path) -> None:
+    """The fake upstream runs with BENCH_GUARD_LOG: an empty log is the evidence that the
+    proxy never tried to dial out, so a refusal must land in it and a loopback connect
+    must not."""
+    log = tmp_path / "guard.jsonl"
+    log.write_text("")
+    extra = {"BENCH_GUARD_LOG": str(log)}
+    with socket.socket() as srv:
+        srv.bind(("127.0.0.1", 0))
+        srv.listen()
+        assert _probe("127.0.0.1", srv.getsockname()[1], guarded=True, extra=extra) == "connected"
+    assert log.read_text() == ""
+    assert _probe("example.org", 443, guarded=True, extra=extra) == "BenchNetworkBlocked"
+    assert _probe("192.0.2.1", 9, guarded=True, raw=True, extra=extra) == "BenchNetworkBlocked"
+    entries = [json.loads(x) for x in log.read_text().splitlines()]
+    assert [(e["refused"], e["target"]) for e in entries] == [
+        ("name lookup of", repr("example.org")),
+        ("connection to", repr(("192.0.2.1", 9))),
+    ]
+    assert bench._is_proxy_probe(entries[0]) and not bench._is_proxy_probe(entries[1])
+
+
+def test_the_fake_upstream_and_every_tool_run_with_the_guard_and_no_ambient_proxy(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The proxy is the process placed to reach a real upstream: it must load the guard
+    and must not inherit a proxy from the caller's environment (review of PR 397)."""
+    ambient = {
+        "HTTPS_PROXY": "http://ambient.invalid:1",
+        "http_proxy": "http://ambient.invalid:1",
+        "PYTHONPATH": "/ambient",
+        "BENCH_GUARD_LOG": "/ambient.jsonl",
+    }
+    for k, v in ambient.items():
+        monkeypatch.setenv(k, v)
+    netguard = str(BENCH / "netguard")
+    up = bench.FakeUpstream("normal")
+    proxy_env = up.env()
+    for env in (bench.guarded_env(), proxy_env):
+        assert not [k for k in env if k.lower() in ("https_proxy", "http_proxy", "all_proxy")]
+        assert not [k for k, v in env.items() if v in ambient.values()]
+        assert env["PYTHONPATH"] == netguard
+        assert env["NODE_OPTIONS"] == f"--require={BENCH / 'netguard' / 'guard.cjs'}"
+    assert proxy_env["BENCH_GUARD_LOG"] == str(up.guard_log)
+    assert proxy_env["BENCH_PROXY_PROBE"] == str(up.probe_file)
+    # Positive control: the tools' environment keeps the guard and points at the fake
+    # upstream, not at the ambient proxy.
+    tool = bench.tool_env(up.port, {}, BENCH)
+    assert tool["HTTPS_PROXY"] == f"http://127.0.0.1:{up.port}"
+    assert tool["PYTHONPATH"] == netguard
+    assert "BENCH_GUARD_LOG" not in tool
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")

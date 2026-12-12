@@ -74,8 +74,11 @@ How it works:
   gets a 599 and is logged as a miss.
 - [`upstream_addon.py`](upstream_addon.py) serves those routes from a local mitmproxy;
   every tool runs with `HTTPS_PROXY` pointing at it.
-- [`netguard/`](netguard) is loaded into every Python and Node process and refuses any
-  connection or name lookup off the loopback interface.
+- [`netguard/`](netguard) is loaded into every Python and Node process the run starts,
+  the proxy included, and refuses any connection or name lookup off the loopback
+  interface. The proxy is the one process placed to reach a real upstream, so it checks
+  the guard from inside itself at start-up, and logs every refusal; any refusal other
+  than that start-up probe fails the run.
 - [`tasks.py`](tasks.py) holds the tasks, the known answers and the scorer.
 - `run_dam.py`, `run_py.py` and `run_mobus.mjs` are one adapter per tool. Each calls the
   tool's public API and prints one JSON result. Only the tool call is timed: imports
@@ -116,7 +119,7 @@ a download. These are the four closest:
 ## Results
 
 <!-- results:start -->
-Run 2026-12-12, 5 runs per cell, offline (fake upstream). Versions: data-aggregator-mcp 0.76.0 (this checkout, b98ad94); datahugger-ng 0.6.11; Mobus b230b33 (source; npm deps: @modelcontextprotocol/sdk@1.32.2, @types/node@25.9.13, @types/pg@8.23.1, dotenv@17.4.2, pg@8.23.1, tsx@4.23.15, typescript@6.0.3, zod@4.6.7); paper-search-mcp 0.1.4 (with mcp 1.29.1); pysradb 2.5.1; ffq 0.3.1; mitmproxy 12.3.1; node v22.23.5; python 3.13.18; platform Linux x86_64.
+Run 2026-12-12, 5 runs per cell, offline (fake upstream). Versions: data-aggregator-mcp 0.76.0 (this checkout, 2ede545); datahugger-ng 0.6.11; Mobus b230b33 (source; npm deps: @modelcontextprotocol/sdk@1.32.2, @types/node@25.9.13, @types/pg@8.23.1, dotenv@17.4.2, pg@8.23.1, tsx@4.23.15, typescript@6.0.3, zod@4.6.7); paper-search-mcp 0.1.4 (with mcp 1.29.1); pysradb 2.5.1; ffq 0.3.1; mitmproxy 12.3.1; node v22.23.5; python 3.13.18; platform Linux x86_64.
 
 Installed but not run (see Not run): pysradb 2.5.1 (imports); ffq 0.3.1 (imports).
 
@@ -163,15 +166,15 @@ Installed but not run (see Not run): pysradb 2.5.1 (imports); ffq 0.3.1 (imports
 
 | task | data-aggregator-mcp | datahugger-ng | Mobus | paper-search-mcp |
 | --- | ---: | ---: | ---: | ---: |
-| `zenodo-manifest` | 28 (27 to 33), 1 req | 8 (8 to 10), 1 req | 24 (24 to 24), 1 req |  |
-| `fetch-verified` | 43 (39 to 45), 3 req | 14 (13 to 17), 3 req |  |  |
-| `fetch-tampered` | 30 (30 to 35), 2 req | 10 (9 to 13), 2 req |  |  |
-| `csv-preview` | 114 (101 to 117), 3 req |  | 32 (32 to 36), 2 req |  |
-| `kaggle-search-20` | 33 (30 to 40), 1 req |  | 25 (25 to 28), 1 req |  |
-| `kaggle-search-25` | 44 (38 to 45), 2 req |  | 26 (24 to 27), 1 req |  |
-| `zenodo-dataset-search` | 37 (35 to 41), 3 req |  | 23 (22 to 25), 1 req | 13 (11 to 14), 1 req |
-| `license-kaggle-records` | 30 (29 to 32), 1 req |  | 25 (24 to 26), 1 req |  |
-| `license-text` | 1 (1 to 1), 0 req |  | 0 (0 to 0), 0 req |  |
+| `zenodo-manifest` | 30 (29 to 33), 1 req | 10 (9 to 11), 1 req | 24 (24 to 25), 1 req |  |
+| `fetch-verified` | 43 (40 to 44), 3 req | 16 (13 to 17), 3 req |  |  |
+| `fetch-tampered` | 39 (34 to 51), 2 req | 14 (12 to 17), 2 req |  |  |
+| `csv-preview` | 112 (108 to 126), 3 req |  | 36 (34 to 43), 2 req |  |
+| `kaggle-search-20` | 35 (33 to 36), 1 req |  | 26 (24 to 27), 1 req |  |
+| `kaggle-search-25` | 44 (41 to 54), 2 req |  | 34 (26 to 35), 1 req |  |
+| `zenodo-dataset-search` | 40 (39 to 49), 3 req |  | 24 (23 to 26), 1 req | 13 (12 to 15), 1 req |
+| `license-kaggle-records` | 32 (31 to 39), 1 req |  | 26 (26 to 27), 1 req |  |
+| `license-text` | 1 (1 to 1), 0 req |  | 0 (0 to 1), 0 req |  |
 
 Cell notes:
 
@@ -196,10 +199,18 @@ Cell notes:
 
 - `fetch-verified`, control: download, no checksum check: pass: 2/2 files on disk with the published md5 (expected pass).
 - `fetch-tampered`, control: download, no checksum check: FAIL: reported success; the changed file was handed back at 1 path(s); changed file left on disk (expected FAIL).
+- network guard, mitmdump (normal) loaded: True (expected True).
+- network guard, mitmdump (normal) to example.org: BenchNetworkBlocked (expected BenchNetworkBlocked).
+- network guard, mitmdump (normal) to 127.0.0.1: connected (expected connected).
 - network guard, python to example.org: BenchNetworkBlocked (expected BenchNetworkBlocked).
 - network guard, python to 127.0.0.1: connected (expected connected).
 - network guard, node to example.org: BENCH_NETWORK_BLOCKED (expected BENCH_NETWORK_BLOCKED).
 - network guard, node to 127.0.0.1: connected (expected connected).
+- network guard, mitmdump (tampered) loaded: True (expected True).
+- network guard, mitmdump (tampered) to example.org: BenchNetworkBlocked (expected BenchNetworkBlocked).
+- network guard, mitmdump (tampered) to 127.0.0.1: connected (expected connected).
+- connections the fake upstream (normal) attempted, refused by the guard: none besides its own probe (1 logged; expected none besides at least one probe).
+- connections the fake upstream (tampered) attempted, refused by the guard: none besides its own probe (1 logged; expected none besides at least one probe).
 - cells that ran with no request reaching the fake upstream: none (expected none).
 <!-- results:end -->
 
