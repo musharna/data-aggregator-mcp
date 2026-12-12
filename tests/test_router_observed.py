@@ -1192,3 +1192,27 @@ async def test_an_archive_name_searches_every_source_that_holds_it_across_pages(
     assert first.errors["sources"] == rest.errors["sources"] == note
     assert "sources" not in plain.errors  # control: a source name adds no note
     assert {r.id for r in plain.results} == {r.id for r in dataone_hits}
+
+
+def test_two_archive_names_are_each_named_in_the_note_in_the_order_given() -> None:
+    """Every alias test named one archive, so nothing read how two are joined (#88:
+    ``_select`` mutant 27 rewrote the separator). A source name between them selects
+    itself and is not named; the selection keeps the order the names were given in."""
+    errors: dict[str, str] = {}
+    picked = router._select(["geo", "zenodo", "figshare"], errors)
+    assert list(picked) == ["omics", "zenodo", "datacite"]
+    assert errors == {
+        "sources": "archive names searched through the sources that hold them: geo -> omics; "
+        "figshare -> datacite. Results come from the whole source, not only that archive."
+    }
+    # Controls: source names alone select themselves with no note, and an empty list is
+    # refused, naming every source a caller could have picked.
+    errors = {}
+    assert list(router._select(["zenodo", "omics"], errors)) == ["zenodo", "omics"]
+    assert errors == {}
+    with pytest.raises(ValidationError) as refused:
+        router._select([])
+    assert str(refused.value) == (
+        "[ValidationError] sources must name at least one source (or be omitted for all): "
+        + ", ".join(router.available_sources())
+    )
