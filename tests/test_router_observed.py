@@ -407,6 +407,43 @@ async def test_a_multi_query_cursor_names_facet_groups_only_when_a_facet_expande
     assert _cursor.decode(faceted.next_cursor)["fg"] == [["Zea mays", ["Zea mays", "maize"]]]
 
 
+async def test_a_single_query_cursor_names_facet_groups_only_when_a_facet_expanded_the_query(
+    monkeypatch,
+) -> None:
+    """The single-query twin of the test above: its cursor test searched with every facet,
+    so ``fg`` was there with or without its condition (#88: ``search_page`` mutant 665
+    wrote ``"fg": []`` into every cursor)."""
+    monkeypatch.setattr(taxonomy, "resolve_taxon", AsyncMock(return_value=_PLANT))
+    _only(monkeypatch, "zenodo")
+    _serve(monkeypatch, "zenodo")
+    async with _client() as client:
+        bare = await router.search_page(client, query="rna", size=2, sources=["zenodo"])
+        faceted = await router.search_page(
+            client, query="rna", size=2, sources=["zenodo"], organism="Zea mays"
+        )
+    assert _settings(_cursor.decode(bare.next_cursor)) == {
+        "q": "rna",
+        "eq": "rna",
+        "sources": ["zenodo"],
+        "organism": None,
+        "disease": None,
+        "tissue": None,
+        "chemical": None,
+        "assay": None,
+        "filters": {"published_after": None, "published_before": None, "kind": None},
+        "size": 2,
+        "rank": "relevance",
+        "collapse_mirrors": False,
+        "pd": True,
+        "pl": True,
+        "tt": True,
+        "dt": True,
+        "ps": True,
+        "aw": True,
+    }
+    assert _cursor.decode(faceted.next_cursor)["fg"] == [["Zea mays", ["Zea mays", "maize"]]]
+
+
 # --- the multi-query first page -------------------------------------------------------
 
 
