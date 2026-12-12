@@ -208,6 +208,24 @@ async def test_file_list_guard_message(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.mark.asyncio
+async def test_a_body_that_is_not_a_study_names_no_file_list() -> None:
+    """``_read_file_lists`` takes the study body as it came: anything but an object
+    names no list and asks for none, rather than failing on ``.get``."""
+    seen: list[httpx.Request] = []
+    async with httpx.AsyncClient(transport=_server(seen)) as c:
+        for body in (["File List"], "S-BIAD8", None):
+            assert await biostudies._read_file_lists(c, "S-BIAD8", body) == []
+        assert seen == []
+        # Positive control: the study object names its two lists, and their rows are read.
+        rows = await biostudies._read_file_lists(c, "S-BIAD8", FL_STUDY)
+    assert [r.url.path.rsplit("/", 1)[-1] for r in seen] == [
+        "smlm_data.json",
+        "non-smlm_data.json",
+    ]
+    assert rows == FILE_LISTS["smlm_data.json"] + FILE_LISTS["non-smlm_data.json"]
+
+
+@pytest.mark.asyncio
 async def test_a_zero_page_size_still_asks_for_page_one() -> None:
     seen: list[httpx.Request] = []
     async with httpx.AsyncClient(transport=_server(seen)) as c:
