@@ -15,8 +15,10 @@ import httpx
 import pytest
 
 from data_aggregator_mcp import _cursor, embeddings, literature, omics, router
+from data_aggregator_mcp._relevance import MatchTiers
 from data_aggregator_mcp.errors import UpstreamUnavailableError, ValidationError
 from data_aggregator_mcp.models import DataResource
+from tests._bounded import within
 
 
 def _rec(src: str, i: int, doi: str | None = None) -> DataResource:
@@ -374,3 +376,54 @@ def test_cursor_rejects_malformed_paging_state(bad: dict) -> None:
     assert _cursor.decode(_cursor.encode(base))["offsets"] == {"zenodo": 3}  # control
     with pytest.raises(ValidationError):
         _cursor.decode(_cursor.encode({**base, **bad}))
+
+
+async def test_the_offset_advances_over_the_positions_handled_and_skips_those_ahead() -> None:
+    """The paging core alone, one stream, two pages. The offset advances over the
+    contiguous run of positions handled; a position handled past a gap waits in
+    ``ahead``, and the next window skips it. Bounded because the advance is a loop: a
+    mutant that never leaves it (#88: ``_fetch_page`` mutants 231, 232) hung the first
+    test to reach it until mutmut's limit, and is now a failure naming the function."""
+    recs = [_rec("s", i) for i in range(3)]
+    sent: list[int] = []
+
+    async def call(*, size: int, offset: int):
+        sent.append(offset)
+        return len(recs), recs[offset : offset + size]
+
+    stream = router._Stream(key="s", label="s", call=call, source="s", post_filtered=False)
+
+    async def page(offsets: dict[str, int], ahead: dict[str, list[int]]) -> router._Page:
+        errors: dict[str, str] = {}
+        # No client: _fetch_page reads it only to re-rank, and rank_query is None. Making
+        # one costs more than the call itself, and mutmut runs a mutant's tests fastest
+        # first, so this test runs ahead of the search tests a looping mutant would hang.
+        with within(2, "_fetch_page"):
+            got = await router._fetch_page(
+                None,  # type: ignore[arg-type]
+                [stream],
+                size=2,
+                offsets=offsets,
+                ahead=ahead,
+                filters={},
+                rank_query=None,
+                errors=errors,
+                tiers=MatchTiers("s", ()),
+            )
+        assert errors == {}
+        return got
+
+    first = await page({}, {})
+    assert ([r.id for r in first.emitted], first.total) == (["s:0", "s:1"], 3)
+    assert (first.offsets, first.ahead, first.more) == ({"s": 2}, {}, True)
+    # A cursor that handled position 1 of the window at 0, but not 0: the window is
+    # fetched again, position 1 is skipped rather than sent again, and the offset then
+    # advances over both.
+    second = await page({"s": 0}, {"s": [1]})
+    assert [r.id for r in second.emitted] == ["s:0"]
+    assert (second.offsets, second.ahead, second.more) == ({"s": 2}, {}, True)
+    # The last record: the offset reaches the total and there is no more.
+    last = await page(second.offsets, second.ahead)
+    assert [r.id for r in last.emitted] == ["s:2"]
+    assert (last.offsets, last.ahead, last.more) == ({"s": 3}, {}, False)
+    assert sent == [0, 0, 2]
