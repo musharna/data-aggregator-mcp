@@ -152,6 +152,10 @@ the Haiku and Sonnet runs:
 Where they are ahead: BioMCP reaches clinical trials, ChEMBL and AlphaFold;
 ToolUniverse covers far more ground overall; paper-search-mcp covers far more
 literature sources; Mobus also compares datasets and checks schema compatibility.
+Run side by side on the same recorded inputs with known answers, against datahugger-ng,
+Mobus and paper-search-mcp, this server matched the known answer on 8 of 9 tasks and was
+the slowest tool on every task another tool also ran:
+[benchmarks/competitors](https://github.com/musharna/data-aggregator-mcp/blob/main/benchmarks/competitors/README.md).
 More: [docs/POSITIONING.md](https://github.com/musharna/data-aggregator-mcp/blob/main/docs/POSITIONING.md).
 
 ## Reference and development
