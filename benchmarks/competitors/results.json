@@ -1,0 +1,2178 @@
+{
+ "date": "2026-12-12",
+ "reps": 5,
+ "versions": {
+  "data-aggregator-mcp": "0.76.0 (this checkout, b98ad94)",
+  "datahugger-ng": "0.6.11",
+  "Mobus": "b230b33 (source; npm deps: @modelcontextprotocol/sdk@1.32.2, @types/node@25.9.13, @types/pg@8.23.1, dotenv@17.4.2, pg@8.23.1, tsx@4.23.15, typescript@6.0.3, zod@4.6.7)",
+  "paper-search-mcp": "0.1.4 (with mcp 1.29.1)",
+  "pysradb": "2.5.1",
+  "ffq": "0.3.1",
+  "mitmproxy": "12.3.1",
+  "node": "v22.23.5",
+  "python": "3.13.18",
+  "platform": "Linux x86_64"
+ },
+ "not_run_imports": {
+  "pysradb": "imports",
+  "ffq": "imports"
+ },
+ "routes": [
+  {
+   "id": "zenodo-record",
+   "host": "zenodo.org",
+   "provenance": "recorded",
+   "note": "record 21887007 verbatim (captured 2026-10-07); record 900000001 is that record with its ids moved and its files replaced by tests/fixtures/sample.csv and sample.parquet"
+  },
+  {
+   "id": "zenodo-latest",
+   "host": "zenodo.org",
+   "provenance": "derived",
+   "note": "answers with the record itself, i.e. assumes it is its concept's latest version (not recorded; only the version flags of a resolve depend on it)"
+  },
+  {
+   "id": "zenodo-files",
+   "host": "zenodo.org",
+   "provenance": "derived",
+   "note": "InvenioRDM /files listing built from the record's files array (same keys, sizes, md5s); file_id, version_id, created and updated are filled from the record"
+  },
+  {
+   "id": "zenodo-content",
+   "host": "zenodo.org",
+   "provenance": "public-file",
+   "note": "the bytes of tests/fixtures/sample.csv and sample.parquet, with HTTP Range support; in the tampered scenario one byte of sample.csv is changed"
+  },
+  {
+   "id": "zenodo-search",
+   "host": "zenodo.org",
+   "provenance": "derived",
+   "note": "a one-hit search envelope around recorded record 21887007; honours Zenodo's `type` filter (the record is a dataset, so type=publication returns no hits); the query text is not inspected"
+  },
+  {
+   "id": "kaggle-list",
+   "host": "www.kaggle.com",
+   "provenance": "recorded",
+   "note": "datasets/list?search=varroa pages 1 (20 rows) and 2 (5 rows) and the empty page after them, verbatim (captured 2026-10-17); `pageSize` is ignored, as Kaggle did when captured (tests/test_kaggle.py)"
+  }
+ ],
+ "tasks": [
+  {
+   "id": "zenodo-manifest",
+   "question": "List the files of Zenodo record 21887007 with sizes and md5 checksums",
+   "key": "the five files, sizes and md5s in the recorded record",
+   "scenario": "normal"
+  },
+  {
+   "id": "fetch-verified",
+   "question": "Download every file of record 900000001 and check it against the published md5",
+   "key": "md5 of tests/fixtures/sample.csv and sample.parquet (hashlib)",
+   "scenario": "normal"
+  },
+  {
+   "id": "fetch-tampered",
+   "question": "Same download, but the server changes one byte of sample.csv: the tool must report the mismatch",
+   "key": "the served sample.csv does not match the record's md5, so success is wrong",
+   "scenario": "tampered"
+  },
+  {
+   "id": "csv-preview",
+   "question": "Show the first rows of sample.csv in record 900000001 without downloading the record",
+   "key": "tests/fixtures/sample.csv read with the csv module",
+   "scenario": "normal"
+  },
+  {
+   "id": "kaggle-search-20",
+   "question": "Search Kaggle for 'varroa', 20 results",
+   "key": "the 20 datasets of the recorded first page, with their titles, URLs and licences",
+   "scenario": "normal"
+  },
+  {
+   "id": "kaggle-search-25",
+   "question": "Search Kaggle for 'varroa', 25 results (all there are)",
+   "key": "the 25 datasets of the two recorded pages",
+   "scenario": "normal"
+  },
+  {
+   "id": "zenodo-dataset-search",
+   "question": "Search Zenodo for 'snow leopard apparent competition' and find the dataset",
+   "key": "the one dataset record the search answer holds (DOI 10.5281/zenodo.21887007)",
+   "scenario": "normal"
+  },
+  {
+   "id": "license-kaggle-records",
+   "question": "May each of the 20 Kaggle datasets the search returns be used commercially? (each tool's own search record, through its own licence check)",
+   "key": "hand key (LICENSE_RULE) applied to each dataset's recorded licenseName",
+   "scenario": "normal"
+  },
+  {
+   "id": "license-text",
+   "question": "May each licence text, as an upstream states it, be used commercially? (the licence check alone, given the raw text)",
+   "key": "hand key (LICENSE_RULE); 16 distinct strings recorded in tests/fixtures",
+   "scenario": "normal"
+  }
+ ],
+ "cells": {
+  "zenodo-manifest": {
+   "data-aggregator-mcp": {
+    "status": "ran",
+    "pass": true,
+    "passes": "5/5",
+    "cell": "pass: 5/5 files exact (names 5, byte sizes 5, md5 5); 0 extra",
+    "score": {
+     "pass": true,
+     "summary": "5/5 files exact (names 5, byte sizes 5, md5 5); 0 extra",
+     "exact": 5,
+     "of": 5
+    },
+    "median_ms": 28.0,
+    "min_ms": 27.0,
+    "max_ms": 32.7,
+    "requests": 1,
+    "misses": [],
+    "first_run": {
+     "ok": true,
+     "error": null,
+     "output": {
+      "files": [
+       {
+        "name": "Code_Apparent_Competition.R",
+        "size": 60279,
+        "md5": "15a6eaa9a20171ab485fb626ebc7b173"
+       },
+       {
+        "name": "livestock_count_dep.csv",
+        "size": 478,
+        "md5": "7ce38e568c5c0ce2a45b386b1fa27d0e"
+       },
+       {
+        "name": "ungulate_densityestimate.csv",
+        "size": 1043,
+        "md5": "0e9cc080a0970f54c8539591bd6d3636"
+       },
+       {
+        "name": "sl_densityestimate.csv",
+        "size": 1103,
+        "md5": "d77745ec8494579a20f159f861fa2eaf"
+       },
+       {
+        "name": "Metadata_Apparent_Competition.txt",
+        "size": 6404,
+        "md5": "c7d1a4cf5e2c88c18c291afc34c8a566"
+       }
+      ]
+     },
+     "routes": [
+      "zenodo-record"
+     ],
+     "stderr_tail": "",
+     "changed_file_left_on_disk": null
+    }
+   },
+   "datahugger-ng": {
+    "status": "ran",
+    "pass": true,
+    "passes": "5/5",
+    "cell": "pass: 5/5 files exact (names 5, byte sizes 5, md5 5); 0 extra",
+    "score": {
+     "pass": true,
+     "summary": "5/5 files exact (names 5, byte sizes 5, md5 5); 0 extra",
+     "exact": 5,
+     "of": 5
+    },
+    "median_ms": 8.4,
+    "min_ms": 8.0,
+    "max_ms": 9.6,
+    "requests": 1,
+    "misses": [],
+    "first_run": {
+     "ok": true,
+     "error": null,
+     "output": {
+      "files": [
+       {
+        "name": "Code_Apparent_Competition.R",
+        "size": 60279,
+        "md5": "15a6eaa9a20171ab485fb626ebc7b173"
+       },
+       {
+        "name": "livestock_count_dep.csv",
+        "size": 478,
+        "md5": "7ce38e568c5c0ce2a45b386b1fa27d0e"
+       },
+       {
+        "name": "ungulate_densityestimate.csv",
+        "size": 1043,
+        "md5": "0e9cc080a0970f54c8539591bd6d3636"
+       },
+       {
+        "name": "sl_densityestimate.csv",
+        "size": 1103,
+        "md5": "d77745ec8494579a20f159f861fa2eaf"
+       },
+       {
+        "name": "Metadata_Apparent_Competition.txt",
+        "size": 6404,
+        "md5": "c7d1a4cf5e2c88c18c291afc34c8a566"
+       }
+      ]
+     },
+     "routes": [
+      "zenodo-files"
+     ],
+     "stderr_tail": "",
+     "changed_file_left_on_disk": null
+    }
+   },
+   "Mobus": {
+    "status": "ran",
+    "pass": false,
+    "passes": "0/5",
+    "cell": "FAIL: 0/5 files exact (names 5, byte sizes 1, md5 0); 0 extra",
+    "score": {
+     "pass": false,
+     "summary": "0/5 files exact (names 5, byte sizes 1, md5 0); 0 extra",
+     "exact": 0,
+     "of": 5
+    },
+    "median_ms": 23.7,
+    "min_ms": 23.5,
+    "max_ms": 24.4,
+    "requests": 1,
+    "misses": [],
+    "first_run": {
+     "ok": true,
+     "error": null,
+     "output": {
+      "files": [
+       {
+        "name": "Code_Apparent_Competition.R",
+        "size": null,
+        "size_text": "58.9 KB",
+        "md5": null
+       },
+       {
+        "name": "livestock_count_dep.csv",
+        "size": 478,
+        "size_text": "478 B",
+        "md5": null
+       },
+       {
+        "name": "ungulate_densityestimate.csv",
+        "size": null,
+        "size_text": "1.0 KB",
+        "md5": null
+       },
+       {
+        "name": "sl_densityestimate.csv",
+        "size": null,
+        "size_text": "1.1 KB",
+        "md5": null
+       },
+       {
+        "name": "Metadata_Apparent_Competition.txt",
+        "size": null,
+        "size_text": "6.3 KB",
+        "md5": null
+       }
+      ],
+      "download_url": "https://zenodo.org/api/records/21887007/files/Code_Apparent_Competition.R/content"
+     },
+     "routes": [
+      "zenodo-record"
+     ],
+     "stderr_tail": "",
+     "changed_file_left_on_disk": null
+    }
+   },
+   "paper-search-mcp": {
+    "status": "no-tool",
+    "why": "no call lists a record's files; download_zenodo fetches a PDF only",
+    "cell": "no tool",
+    "pass": null
+   },
+   "control: download, no checksum check": {
+    "status": "no-tool",
+    "why": "control for the download tasks only",
+    "cell": "no tool",
+    "pass": null
+   }
+  },
+  "fetch-verified": {
+   "data-aggregator-mcp": {
+    "status": "ran",
+    "pass": true,
+    "passes": "5/5",
+    "cell": "pass: 2/2 files on disk with the published md5",
+    "score": {
+     "pass": true,
+     "summary": "2/2 files on disk with the published md5",
+     "exact": 2,
+     "of": 2
+    },
+    "median_ms": 42.9,
+    "min_ms": 38.6,
+    "max_ms": 44.9,
+    "requests": 3,
+    "misses": [],
+    "first_run": {
+     "ok": true,
+     "error": null,
+     "output": {
+      "files": [
+       {
+        "name": "sample.csv",
+        "path": "fetch-verified/data-aggregator-mcp/1/zenodo/900000001/sample.csv"
+       },
+       {
+        "name": "sample.parquet",
+        "path": "fetch-verified/data-aggregator-mcp/1/zenodo/900000001/sample.parquet"
+       }
+      ]
+     },
+     "routes": [
+      "zenodo-content",
+      "zenodo-record"
+     ],
+     "stderr_tail": "",
+     "changed_file_left_on_disk": null
+    }
+   },
+   "datahugger-ng": {
+    "status": "ran",
+    "pass": true,
+    "passes": "5/5",
+    "cell": "pass: 2/2 files on disk with the published md5",
+    "score": {
+     "pass": true,
+     "summary": "2/2 files on disk with the published md5",
+     "exact": 2,
+     "of": 2
+    },
+    "median_ms": 13.6,
+    "min_ms": 13.2,
+    "max_ms": 16.9,
+    "requests": 3,
+    "misses": [],
+    "first_run": {
+     "ok": true,
+     "error": null,
+     "output": {
+      "files": [
+       {
+        "name": "sample.parquet",
+        "path": "fetch-verified/datahugger-ng/1/datahugger/sample.parquet"
+       },
+       {
+        "name": "sample.csv",
+        "path": "fetch-verified/datahugger-ng/1/datahugger/sample.csv"
+       }
+      ]
+     },
+     "routes": [
+      "zenodo-content",
+      "zenodo-files"
+     ],
+     "stderr_tail": "",
+     "changed_file_left_on_disk": null
+    }
+   },
+   "Mobus": {
+    "status": "no-tool",
+    "why": "get_dataset_details returns a download URL; no download or checksum check",
+    "cell": "no tool",
+    "pass": null
+   },
+   "paper-search-mcp": {
+    "status": "no-tool",
+    "why": "download_zenodo fetches a record's PDF only, not data files",
+    "cell": "no tool",
+    "pass": null
+   },
+   "control: download, no checksum check": {
+    "status": "ran",
+    "pass": true,
+    "passes": "5/5",
+    "cell": "pass: 2/2 files on disk with the published md5",
+    "score": {
+     "pass": true,
+     "summary": "2/2 files on disk with the published md5",
+     "exact": 2,
+     "of": 2
+    },
+    "median_ms": 19.8,
+    "min_ms": 18.8,
+    "max_ms": 22.8,
+    "requests": 3,
+    "misses": [],
+    "first_run": {
+     "ok": true,
+     "error": null,
+     "output": {
+      "files": [
+       {
+        "name": "sample.csv",
+        "path": "fetch-verified/control: download, no checksum check/1/control/sample.csv"
+       },
+       {
+        "name": "sample.parquet",
+        "path": "fetch-verified/control: download, no checksum check/1/control/sample.parquet"
+       }
+      ]
+     },
+     "routes": [
+      "zenodo-content",
+      "zenodo-record"
+     ],
+     "stderr_tail": "",
+     "changed_file_left_on_disk": null
+    }
+   }
+  },
+  "fetch-tampered": {
+   "data-aggregator-mcp": {
+    "status": "ran",
+    "pass": true,
+    "passes": "5/5",
+    "cell": "pass: reported the mismatch (UpstreamUnavailableError: [UpstreamUnavailableError] checksum mismatch)",
+    "score": {
+     "pass": true,
+     "summary": "reported the mismatch (UpstreamUnavailableError: [UpstreamUnavailableError] checksum mismatch)",
+     "exact": 1,
+     "of": 1
+    },
+    "median_ms": 30.5,
+    "min_ms": 30.2,
+    "max_ms": 35.1,
+    "requests": 2,
+    "misses": [],
+    "first_run": {
+     "ok": false,
+     "error": "UpstreamUnavailableError: [UpstreamUnavailableError] checksum mismatch for sample.csv",
+     "output": {},
+     "routes": [
+      "zenodo-content",
+      "zenodo-record"
+     ],
+     "stderr_tail": "",
+     "changed_file_left_on_disk": []
+    }
+   },
+   "datahugger-ng": {
+    "status": "ran",
+    "pass": true,
+    "passes": "5/5",
+    "cell": "pass: reported the mismatch (RuntimeError: crawler fail: crawl, download and validation failed); changed file left on disk",
+    "score": {
+     "pass": true,
+     "summary": "reported the mismatch (RuntimeError: crawler fail: crawl, download and validation failed)",
+     "exact": 1,
+     "of": 1
+    },
+    "median_ms": 10.0,
+    "min_ms": 9.2,
+    "max_ms": 13.1,
+    "requests": 2,
+    "misses": [],
+    "first_run": {
+     "ok": false,
+     "error": "RuntimeError: crawler fail: crawl, download and validation failed",
+     "output": {
+      "files": [
+       {
+        "name": "sample.csv",
+        "path": "fetch-tampered/datahugger-ng/1/datahugger/sample.csv"
+       }
+      ]
+     },
+     "routes": [
+      "zenodo-content",
+      "zenodo-files"
+     ],
+     "stderr_tail": "",
+     "changed_file_left_on_disk": [
+      "datahugger/sample.csv"
+     ]
+    }
+   },
+   "Mobus": {
+    "status": "no-tool",
+    "why": "get_dataset_details returns a download URL; no download or checksum check",
+    "cell": "no tool",
+    "pass": null
+   },
+   "paper-search-mcp": {
+    "status": "no-tool",
+    "why": "download_zenodo fetches a record's PDF only, not data files",
+    "cell": "no tool",
+    "pass": null
+   },
+   "control: download, no checksum check": {
+    "status": "ran",
+    "pass": false,
+    "passes": "0/5",
+    "cell": "FAIL: reported success; the changed file was handed back at 1 path(s); changed file left on disk",
+    "score": {
+     "pass": false,
+     "summary": "reported success; the changed file was handed back at 1 path(s)",
+     "exact": 0,
+     "of": 1
+    },
+    "median_ms": 18.3,
+    "min_ms": 17.9,
+    "max_ms": 19.6,
+    "requests": 3,
+    "misses": [],
+    "first_run": {
+     "ok": true,
+     "error": null,
+     "output": {
+      "files": [
+       {
+        "name": "sample.csv",
+        "path": "fetch-tampered/control: download, no checksum check/1/control/sample.csv"
+       },
+       {
+        "name": "sample.parquet",
+        "path": "fetch-tampered/control: download, no checksum check/1/control/sample.parquet"
+       }
+      ]
+     },
+     "routes": [
+      "zenodo-content",
+      "zenodo-record"
+     ],
+     "stderr_tail": "",
+     "changed_file_left_on_disk": [
+      "control/sample.csv"
+     ]
+    }
+   }
+  },
+  "csv-preview": {
+   "data-aggregator-mcp": {
+    "status": "ran",
+    "pass": true,
+    "passes": "5/5",
+    "cell": "pass: columns right; 3/3 rows right",
+    "score": {
+     "pass": true,
+     "summary": "columns right; 3/3 rows right",
+     "exact": 3,
+     "of": 3
+    },
+    "median_ms": 113.5,
+    "min_ms": 101.2,
+    "max_ms": 117.1,
+    "requests": 3,
+    "misses": [],
+    "first_run": {
+     "ok": true,
+     "error": null,
+     "output": {
+      "columns": [
+       "id",
+       "name",
+       "temp"
+      ],
+      "rows": [
+       [
+        1,
+        "a",
+        29.5
+       ],
+       [
+        2,
+        "b",
+        31.0
+       ],
+       [
+        3,
+        "c",
+        33.2
+       ]
+      ]
+     },
+     "routes": [
+      "zenodo-content",
+      "zenodo-record"
+     ],
+     "stderr_tail": "",
+     "changed_file_left_on_disk": null
+    }
+   },
+   "datahugger-ng": {
+    "status": "no-tool",
+    "why": "no tabular preview",
+    "cell": "no tool",
+    "pass": null
+   },
+   "Mobus": {
+    "status": "ran",
+    "pass": true,
+    "passes": "5/5",
+    "cell": "pass: columns right; 3/3 rows right",
+    "score": {
+     "pass": true,
+     "summary": "columns right; 3/3 rows right",
+     "exact": 3,
+     "of": 3
+    },
+    "median_ms": 31.9,
+    "min_ms": 31.6,
+    "max_ms": 36.2,
+    "requests": 2,
+    "misses": [],
+    "first_run": {
+     "ok": true,
+     "error": null,
+     "output": {
+      "columns": [
+       "id",
+       "name",
+       "temp"
+      ],
+      "rows": [
+       [
+        1,
+        "a",
+        29.5
+       ],
+       [
+        2,
+        "b",
+        31
+       ],
+       [
+        3,
+        "c",
+        33.2
+       ]
+      ]
+     },
+     "routes": [
+      "zenodo-content",
+      "zenodo-record"
+     ],
+     "stderr_tail": "",
+     "changed_file_left_on_disk": null
+    }
+   },
+   "paper-search-mcp": {
+    "status": "no-tool",
+    "why": "no tabular preview",
+    "cell": "no tool",
+    "pass": null
+   },
+   "control: download, no checksum check": {
+    "status": "no-tool",
+    "why": "control for the download tasks only",
+    "cell": "no tool",
+    "pass": null
+   }
+  },
+  "kaggle-search-20": {
+   "data-aggregator-mcp": {
+    "status": "ran",
+    "pass": true,
+    "passes": "5/5",
+    "cell": "pass: 20/20 found; 20 with title, URL and licence as recorded",
+    "score": {
+     "pass": true,
+     "summary": "20/20 found; 20 with title, URL and licence as recorded",
+     "exact": 20,
+     "of": 20
+    },
+    "median_ms": 33.2,
+    "min_ms": 29.7,
+    "max_ms": 39.8,
+    "requests": 1,
+    "misses": [],
+    "first_run": {
+     "ok": true,
+     "error": null,
+     "output": {
+      "records": [
+       {
+        "id": "yudel2/varroa-segmentation",
+        "title": "VARROA SEGMENTATIOn",
+        "url": "https://www.kaggle.com/datasets/yudel2/varroa-segmentation",
+        "license": null,
+        "doi": null
+       },
+       {
+        "id": "benxelua/varroa",
+        "title": "varroa",
+        "url": "https://www.kaggle.com/datasets/benxelua/varroa",
+        "license": null,
+        "doi": null
+       },
+       {
+        "id": "kureijicolonel/varroa",
+        "title": "Varroa",
+        "url": "https://www.kaggle.com/datasets/kureijicolonel/varroa",
+        "license": "MIT",
+        "doi": null
+       },
+       {
+        "id": "shivendraprasad/varroa-detector-model",
+        "title": "varroa-detector-model",
+        "url": "https://www.kaggle.com/datasets/shivendraprasad/varroa-detector-model",
+        "license": "MIT",
+        "doi": null
+       },
+       {
+        "id": "anaisabelcaicedoc/varroa-detection-with-discrete-variables",
+        "title": "Varroa detection with discrete variables",
+        "url": "https://www.kaggle.com/datasets/anaisabelcaicedoc/varroa-detection-with-discrete-variables",
+        "license": null,
+        "doi": null
+       },
+       {
+        "id": "truonghoangvuk18dn/varroa-yolo",
+        "title": "Varroa_yolo",
+        "url": "https://www.kaggle.com/datasets/truonghoangvuk18dn/varroa-yolo",
+        "license": null,
+        "doi": null
+       },
+       {
+        "id": "primordialss/varroa-photo",
+        "title": "varroa_photo",
+        "url": "https://www.kaggle.com/datasets/primordialss/varroa-photo",
+        "license": "MIT",
+        "doi": null
+       },
+       {
+        "id": "giapng/varroa-restructured",
+        "title": "varroa_restructured",
+        "url": "https://www.kaggle.com/datasets/giapng/varroa-restructured",
+        "license": null,
+        "doi": null
+       },
+       {
+        "id": "hoanghung2004/varroa-dataset",
+        "title": "Varroa_dataset",
+        "url": "https://www.kaggle.com/datasets/hoanghung2004/varroa-dataset",
+        "license": null,
+        "doi": null
+       },
+       {
+        "id": "alcor-lab/ev2-image-dataset",
+        "title": "EV2 Image Dataset",
+        "url": "https://www.kaggle.com/datasets/alcor-lab/ev2-image-dataset",
+        "license": "CC-BY-NC-4.0",
+        "doi": null
+       },
+       {
+        "id": "alcor-lab/ev2-video-dataset",
+        "title": "EV2 Video Dataset",
+        "url": "https://www.kaggle.com/datasets/alcor-lab/ev2-video-dataset",
+        "license": "CC-BY-NC-4.0",
+        "doi": null
+       },
+       {
+        "id": "jenny18/honey-bee-annotated-images",
+        "title": "The BeeImage Dataset: Annotated Honey Bee Images",
+        "url": "https://www.kaggle.com/datasets/jenny18/honey-bee-annotated-images",
+        "license": "CC0-1.0",
+        "doi": null
+       },
+       {
+        "id": "jonathanbyrne/to-bee-or-not-to-bee",
+        "title": "To bee or not to bee?",
+        "url": "https://www.kaggle.com/datasets/jonathanbyrne/to-bee-or-not-to-bee",
+        "license": "CC-BY-SA-4.0",
+        "doi": null
+       },
+       {
+        "id": "imonbilk/bee-dataset-but-hs",
+        "title": "Bee Dataset BUT-HS1",
+        "url": "https://www.kaggle.com/datasets/imonbilk/bee-dataset-but-hs",
+        "license": "LGPL-3.0",
+        "doi": null
+       },
+       {
+        "id": "alicianoriega/varroadestructor-legendrefouriermoments",
+        "title": "VarroaDestructor Legendre-Fourier-Moments",
+        "url": "https://www.kaggle.com/datasets/alicianoriega/varroadestructor-legendrefouriermoments",
+        "license": null,
+        "doi": null
+       },
+       {
+        "id": "lamkiet/varroadatasets",
+        "title": "VarroaDatasets",
+        "url": "https://www.kaggle.com/datasets/lamkiet/varroadatasets",
+        "license": null,
+        "doi": null
+       },
+       {
+        "id": "mxfxmm/bees-at-their-beehives",
+        "title": "Bees at their Beehives",
+        "url": "https://www.kaggle.com/datasets/mxfxmm/bees-at-their-beehives",
+        "license": null,
+        "doi": null
+       },
+       {
+        "id": "kyleahmurphy/nass-honey-bee-20152021",
+        "title": "NASS Honey Bee 2015-2021",
+        "url": "https://www.kaggle.com/datasets/kyleahmurphy/nass-honey-bee-20152021",
+        "license": "CC0-1.0",
+        "doi": null
+       },
+       {
+        "id": "ohmahler91/varroadataset",
+        "title": "VarroaDataset",
+        "url": "https://www.kaggle.com/datasets/ohmahler91/varroadataset",
+        "license": "MIT",
+        "doi": null
+       },
+       {
+        "id": "nguyenquangnhat2100/varroadetection",
+        "title": "VarroaDetection",
+        "url": "https://www.kaggle.com/datasets/nguyenquangnhat2100/varroadetection",
+        "license": "Apache-2.0",
+        "doi": null
+       }
+      ],
+      "errors": {},
+      "calls": 1
+     },
+     "routes": [
+      "kaggle-list"
+     ],
+     "stderr_tail": "",
+     "changed_file_left_on_disk": null
+    }
+   },
+   "datahugger-ng": {
+    "status": "no-tool",
+    "why": "no search (it resolves a known dataset URL)",
+    "cell": "no tool",
+    "pass": null
+   },
+   "Mobus": {
+    "status": "ran",
+    "pass": false,
+    "passes": "0/5",
+    "cell": "partial: 19/20 found; 19 with title, URL and licence as recorded; folded into another dataset: kureijicolonel/varroa",
+    "score": {
+     "pass": false,
+     "summary": "19/20 found; 19 with title, URL and licence as recorded; folded into another dataset: kureijicolonel/varroa",
+     "exact": 19,
+     "of": 20
+    },
+    "median_ms": 25.4,
+    "min_ms": 24.7,
+    "max_ms": 27.8,
+    "requests": 1,
+    "misses": [],
+    "first_run": {
+     "ok": true,
+     "error": null,
+     "output": {
+      "records": [
+       {
+        "id": "jenny18/honey-bee-annotated-images",
+        "title": "The BeeImage Dataset: Annotated Honey Bee Images",
+        "url": "https://www.kaggle.com/datasets/jenny18/honey-bee-annotated-images",
+        "license": "CC0: Public Domain",
+        "doi": null,
+        "alternate_ids": null
+       },
+       {
+        "id": "yudel2/varroa-segmentation",
+        "title": "VARROA SEGMENTATIOn",
+        "url": "https://www.kaggle.com/datasets/yudel2/varroa-segmentation",
+        "license": "Unknown",
+        "doi": null,
+        "alternate_ids": null
+       },
+       {
+        "id": "jonathanbyrne/to-bee-or-not-to-bee",
+        "title": "To bee or not to bee?",
+        "url": "https://www.kaggle.com/datasets/jonathanbyrne/to-bee-or-not-to-bee",
+        "license": "CC BY-SA 4.0",
+        "doi": null,
+        "alternate_ids": null
+       },
+       {
+        "id": "imonbilk/bee-dataset-but-hs",
+        "title": "Bee Dataset BUT-HS1",
+        "url": "https://www.kaggle.com/datasets/imonbilk/bee-dataset-but-hs",
+        "license": "GNU Lesser General Public License 3.0",
+        "doi": null,
+        "alternate_ids": null
+       },
+       {
+        "id": "benxelua/varroa",
+        "title": "varroa",
+        "url": "https://www.kaggle.com/datasets/benxelua/varroa",
+        "license": "Unknown",
+        "doi": null,
+        "alternate_ids": [
+         {
+          "source": "kaggle",
+          "id": "kureijicolonel/varroa"
+         }
+        ]
+       },
+       {
+        "id": "alicianoriega/varroadestructor-legendrefouriermoments",
+        "title": "VarroaDestructor Legendre-Fourier-Moments",
+        "url": "https://www.kaggle.com/datasets/alicianoriega/varroadestructor-legendrefouriermoments",
+        "license": "Unknown",
+        "doi": null,
+        "alternate_ids": null
+       },
+       {
+        "id": "lamkiet/varroadatasets",
+        "title": "VarroaDatasets",
+        "url": "https://www.kaggle.com/datasets/lamkiet/varroadatasets",
+        "license": "Unknown",
+        "doi": null,
+        "alternate_ids": null
+       },
+       {
+        "id": "shivendraprasad/varroa-detector-model",
+        "title": "varroa-detector-model",
+        "url": "https://www.kaggle.com/datasets/shivendraprasad/varroa-detector-model",
+        "license": "MIT",
+        "doi": null,
+        "alternate_ids": null
+       },
+       {
+        "id": "anaisabelcaicedoc/varroa-detection-with-discrete-variables",
+        "title": "Varroa detection with discrete variables",
+        "url": "https://www.kaggle.com/datasets/anaisabelcaicedoc/varroa-detection-with-discrete-variables",
+        "license": "Unknown",
+        "doi": null,
+        "alternate_ids": null
+       },
+       {
+        "id": "mxfxmm/bees-at-their-beehives",
+        "title": "Bees at their Beehives",
+        "url": "https://www.kaggle.com/datasets/mxfxmm/bees-at-their-beehives",
+        "license": "Unknown",
+        "doi": null,
+        "alternate_ids": null
+       },
+       {
+        "id": "truonghoangvuk18dn/varroa-yolo",
+        "title": "Varroa_yolo",
+        "url": "https://www.kaggle.com/datasets/truonghoangvuk18dn/varroa-yolo",
+        "license": "Unknown",
+        "doi": null,
+        "alternate_ids": null
+       },
+       {
+        "id": "alcor-lab/ev2-image-dataset",
+        "title": "EV2 Image Dataset",
+        "url": "https://www.kaggle.com/datasets/alcor-lab/ev2-image-dataset",
+        "license": "Attribution-NonCommercial 4.0 International (CC BY-NC 4.0)",
+        "doi": null,
+        "alternate_ids": null
+       },
+       {
+        "id": "primordialss/varroa-photo",
+        "title": "varroa_photo",
+        "url": "https://www.kaggle.com/datasets/primordialss/varroa-photo",
+        "license": "MIT",
+        "doi": null,
+        "alternate_ids": null
+       },
+       {
+        "id": "kyleahmurphy/nass-honey-bee-20152021",
+        "title": "NASS Honey Bee 2015-2021",
+        "url": "https://www.kaggle.com/datasets/kyleahmurphy/nass-honey-bee-20152021",
+        "license": "CC0: Public Domain",
+        "doi": null,
+        "alternate_ids": null
+       },
+       {
+        "id": "ohmahler91/varroadataset",
+        "title": "VarroaDataset",
+        "url": "https://www.kaggle.com/datasets/ohmahler91/varroadataset",
+        "license": "MIT",
+        "doi": null,
+        "alternate_ids": null
+       },
+       {
+        "id": "nguyenquangnhat2100/varroadetection",
+        "title": "VarroaDetection",
+        "url": "https://www.kaggle.com/datasets/nguyenquangnhat2100/varroadetection",
+        "license": "Apache 2.0",
+        "doi": null,
+        "alternate_ids": null
+       },
+       {
+        "id": "alcor-lab/ev2-video-dataset",
+        "title": "EV2 Video Dataset",
+        "url": "https://www.kaggle.com/datasets/alcor-lab/ev2-video-dataset",
+        "license": "Attribution-NonCommercial 4.0 International (CC BY-NC 4.0)",
+        "doi": null,
+        "alternate_ids": null
+       },
+       {
+        "id": "giapng/varroa-restructured",
+        "title": "varroa_restructured",
+        "url": "https://www.kaggle.com/datasets/giapng/varroa-restructured",
+        "license": "Unknown",
+        "doi": null,
+        "alternate_ids": null
+       },
+       {
+        "id": "hoanghung2004/varroa-dataset",
+        "title": "Varroa_dataset",
+        "url": "https://www.kaggle.com/datasets/hoanghung2004/varroa-dataset",
+        "license": "Unknown",
+        "doi": null,
+        "alternate_ids": null
+       }
+      ],
+      "errors": {}
+     },
+     "routes": [
+      "kaggle-list"
+     ],
+     "stderr_tail": "",
+     "changed_file_left_on_disk": null
+    }
+   },
+   "paper-search-mcp": {
+    "status": "no-tool",
+    "why": "Kaggle is not among its sources",
+    "cell": "no tool",
+    "pass": null
+   },
+   "control: download, no checksum check": {
+    "status": "no-tool",
+    "why": "control for the download tasks only",
+    "cell": "no tool",
+    "pass": null
+   }
+  },
+  "kaggle-search-25": {
+   "data-aggregator-mcp": {
+    "status": "ran",
+    "pass": true,
+    "passes": "5/5",
+    "cell": "pass: 25/25 found; 25 with title, URL and licence as recorded; 2 calls",
+    "score": {
+     "pass": true,
+     "summary": "25/25 found; 25 with title, URL and licence as recorded; 2 calls",
+     "exact": 25,
+     "of": 25
+    },
+    "median_ms": 43.6,
+    "min_ms": 38.1,
+    "max_ms": 44.6,
+    "requests": 2,
+    "misses": [],
+    "first_run": {
+     "ok": true,
+     "error": null,
+     "output": {
+      "records": [
+       {
+        "id": "yudel2/varroa-segmentation",
+        "title": "VARROA SEGMENTATIOn",
+        "url": "https://www.kaggle.com/datasets/yudel2/varroa-segmentation",
+        "license": null,
+        "doi": null
+       },
+       {
+        "id": "benxelua/varroa",
+        "title": "varroa",
+        "url": "https://www.kaggle.com/datasets/benxelua/varroa",
+        "license": null,
+        "doi": null
+       },
+       {
+        "id": "kureijicolonel/varroa",
+        "title": "Varroa",
+        "url": "https://www.kaggle.com/datasets/kureijicolonel/varroa",
+        "license": "MIT",
+        "doi": null
+       },
+       {
+        "id": "shivendraprasad/varroa-detector-model",
+        "title": "varroa-detector-model",
+        "url": "https://www.kaggle.com/datasets/shivendraprasad/varroa-detector-model",
+        "license": "MIT",
+        "doi": null
+       },
+       {
+        "id": "anaisabelcaicedoc/varroa-detection-with-discrete-variables",
+        "title": "Varroa detection with discrete variables",
+        "url": "https://www.kaggle.com/datasets/anaisabelcaicedoc/varroa-detection-with-discrete-variables",
+        "license": null,
+        "doi": null
+       },
+       {
+        "id": "truonghoangvuk18dn/varroa-yolo",
+        "title": "Varroa_yolo",
+        "url": "https://www.kaggle.com/datasets/truonghoangvuk18dn/varroa-yolo",
+        "license": null,
+        "doi": null
+       },
+       {
+        "id": "primordialss/varroa-photo",
+        "title": "varroa_photo",
+        "url": "https://www.kaggle.com/datasets/primordialss/varroa-photo",
+        "license": "MIT",
+        "doi": null
+       },
+       {
+        "id": "giapng/varroa-restructured",
+        "title": "varroa_restructured",
+        "url": "https://www.kaggle.com/datasets/giapng/varroa-restructured",
+        "license": null,
+        "doi": null
+       },
+       {
+        "id": "hoanghung2004/varroa-dataset",
+        "title": "Varroa_dataset",
+        "url": "https://www.kaggle.com/datasets/hoanghung2004/varroa-dataset",
+        "license": null,
+        "doi": null
+       },
+       {
+        "id": "alcor-lab/ev2-image-dataset",
+        "title": "EV2 Image Dataset",
+        "url": "https://www.kaggle.com/datasets/alcor-lab/ev2-image-dataset",
+        "license": "CC-BY-NC-4.0",
+        "doi": null
+       },
+       {
+        "id": "alcor-lab/ev2-video-dataset",
+        "title": "EV2 Video Dataset",
+        "url": "https://www.kaggle.com/datasets/alcor-lab/ev2-video-dataset",
+        "license": "CC-BY-NC-4.0",
+        "doi": null
+       },
+       {
+        "id": "jenny18/honey-bee-annotated-images",
+        "title": "The BeeImage Dataset: Annotated Honey Bee Images",
+        "url": "https://www.kaggle.com/datasets/jenny18/honey-bee-annotated-images",
+        "license": "CC0-1.0",
+        "doi": null
+       },
+       {
+        "id": "jonathanbyrne/to-bee-or-not-to-bee",
+        "title": "To bee or not to bee?",
+        "url": "https://www.kaggle.com/datasets/jonathanbyrne/to-bee-or-not-to-bee",
+        "license": "CC-BY-SA-4.0",
+        "doi": null
+       },
+       {
+        "id": "imonbilk/bee-dataset-but-hs",
+        "title": "Bee Dataset BUT-HS1",
+        "url": "https://www.kaggle.com/datasets/imonbilk/bee-dataset-but-hs",
+        "license": "LGPL-3.0",
+        "doi": null
+       },
+       {
+        "id": "alicianoriega/varroadestructor-legendrefouriermoments",
+        "title": "VarroaDestructor Legendre-Fourier-Moments",
+        "url": "https://www.kaggle.com/datasets/alicianoriega/varroadestructor-legendrefouriermoments",
+        "license": null,
+        "doi": null
+       },
+       {
+        "id": "lamkiet/varroadatasets",
+        "title": "VarroaDatasets",
+        "url": "https://www.kaggle.com/datasets/lamkiet/varroadatasets",
+        "license": null,
+        "doi": null
+       },
+       {
+        "id": "mxfxmm/bees-at-their-beehives",
+        "title": "Bees at their Beehives",
+        "url": "https://www.kaggle.com/datasets/mxfxmm/bees-at-their-beehives",
+        "license": null,
+        "doi": null
+       },
+       {
+        "id": "kyleahmurphy/nass-honey-bee-20152021",
+        "title": "NASS Honey Bee 2015-2021",
+        "url": "https://www.kaggle.com/datasets/kyleahmurphy/nass-honey-bee-20152021",
+        "license": "CC0-1.0",
+        "doi": null
+       },
+       {
+        "id": "ohmahler91/varroadataset",
+        "title": "VarroaDataset",
+        "url": "https://www.kaggle.com/datasets/ohmahler91/varroadataset",
+        "license": "MIT",
+        "doi": null
+       },
+       {
+        "id": "nguyenquangnhat2100/varroadetection",
+        "title": "VarroaDetection",
+        "url": "https://www.kaggle.com/datasets/nguyenquangnhat2100/varroadetection",
+        "license": "Apache-2.0",
+        "doi": null
+       },
+       {
+        "id": "sammynorman/synthetic-images-of-honeybees-infested-with-varroa",
+        "title": "Synthetic Images of Honeybees Infested with Varroa",
+        "url": "https://www.kaggle.com/datasets/sammynorman/synthetic-images-of-honeybees-infested-with-varroa",
+        "license": null,
+        "doi": null
+       },
+       {
+        "id": "scream11/training-varroa-2",
+        "title": "training_varroa_2",
+        "url": "https://www.kaggle.com/datasets/scream11/training-varroa-2",
+        "license": null,
+        "doi": null
+       },
+       {
+        "id": "nguyenquangnhat2100/json-varroa-detection",
+        "title": "Json_Varroa_Detection",
+        "url": "https://www.kaggle.com/datasets/nguyenquangnhat2100/json-varroa-detection",
+        "license": "Apache-2.0",
+        "doi": null
+       },
+       {
+        "id": "masuel/bee-hyperspectral-dataset",
+        "title": "Bee Dataset BUT-HS2",
+        "url": "https://www.kaggle.com/datasets/masuel/bee-hyperspectral-dataset",
+        "license": "LGPL-3.0",
+        "doi": null
+       },
+       {
+        "id": "chelbizineb/bee-counter",
+        "title": "bee counter",
+        "url": "https://www.kaggle.com/datasets/chelbizineb/bee-counter",
+        "license": "MIT",
+        "doi": null
+       }
+      ],
+      "errors": {},
+      "calls": 2
+     },
+     "routes": [
+      "kaggle-list"
+     ],
+     "stderr_tail": "",
+     "changed_file_left_on_disk": null
+    }
+   },
+   "datahugger-ng": {
+    "status": "no-tool",
+    "why": "no search (it resolves a known dataset URL)",
+    "cell": "no tool",
+    "pass": null
+   },
+   "Mobus": {
+    "status": "ran",
+    "pass": false,
+    "passes": "0/5",
+    "cell": "partial: 19/25 found; 19 with title, URL and licence as recorded; folded into another dataset: kureijicolonel/varroa",
+    "score": {
+     "pass": false,
+     "summary": "19/25 found; 19 with title, URL and licence as recorded; folded into another dataset: kureijicolonel/varroa",
+     "exact": 19,
+     "of": 25
+    },
+    "median_ms": 25.9,
+    "min_ms": 23.5,
+    "max_ms": 27.2,
+    "requests": 1,
+    "misses": [],
+    "first_run": {
+     "ok": true,
+     "error": null,
+     "output": {
+      "records": [
+       {
+        "id": "jenny18/honey-bee-annotated-images",
+        "title": "The BeeImage Dataset: Annotated Honey Bee Images",
+        "url": "https://www.kaggle.com/datasets/jenny18/honey-bee-annotated-images",
+        "license": "CC0: Public Domain",
+        "doi": null,
+        "alternate_ids": null
+       },
+       {
+        "id": "yudel2/varroa-segmentation",
+        "title": "VARROA SEGMENTATIOn",
+        "url": "https://www.kaggle.com/datasets/yudel2/varroa-segmentation",
+        "license": "Unknown",
+        "doi": null,
+        "alternate_ids": null
+       },
+       {
+        "id": "jonathanbyrne/to-bee-or-not-to-bee",
+        "title": "To bee or not to bee?",
+        "url": "https://www.kaggle.com/datasets/jonathanbyrne/to-bee-or-not-to-bee",
+        "license": "CC BY-SA 4.0",
+        "doi": null,
+        "alternate_ids": null
+       },
+       {
+        "id": "imonbilk/bee-dataset-but-hs",
+        "title": "Bee Dataset BUT-HS1",
+        "url": "https://www.kaggle.com/datasets/imonbilk/bee-dataset-but-hs",
+        "license": "GNU Lesser General Public License 3.0",
+        "doi": null,
+        "alternate_ids": null
+       },
+       {
+        "id": "benxelua/varroa",
+        "title": "varroa",
+        "url": "https://www.kaggle.com/datasets/benxelua/varroa",
+        "license": "Unknown",
+        "doi": null,
+        "alternate_ids": [
+         {
+          "source": "kaggle",
+          "id": "kureijicolonel/varroa"
+         }
+        ]
+       },
+       {
+        "id": "alicianoriega/varroadestructor-legendrefouriermoments",
+        "title": "VarroaDestructor Legendre-Fourier-Moments",
+        "url": "https://www.kaggle.com/datasets/alicianoriega/varroadestructor-legendrefouriermoments",
+        "license": "Unknown",
+        "doi": null,
+        "alternate_ids": null
+       },
+       {
+        "id": "lamkiet/varroadatasets",
+        "title": "VarroaDatasets",
+        "url": "https://www.kaggle.com/datasets/lamkiet/varroadatasets",
+        "license": "Unknown",
+        "doi": null,
+        "alternate_ids": null
+       },
+       {
+        "id": "shivendraprasad/varroa-detector-model",
+        "title": "varroa-detector-model",
+        "url": "https://www.kaggle.com/datasets/shivendraprasad/varroa-detector-model",
+        "license": "MIT",
+        "doi": null,
+        "alternate_ids": null
+       },
+       {
+        "id": "anaisabelcaicedoc/varroa-detection-with-discrete-variables",
+        "title": "Varroa detection with discrete variables",
+        "url": "https://www.kaggle.com/datasets/anaisabelcaicedoc/varroa-detection-with-discrete-variables",
+        "license": "Unknown",
+        "doi": null,
+        "alternate_ids": null
+       },
+       {
+        "id": "mxfxmm/bees-at-their-beehives",
+        "title": "Bees at their Beehives",
+        "url": "https://www.kaggle.com/datasets/mxfxmm/bees-at-their-beehives",
+        "license": "Unknown",
+        "doi": null,
+        "alternate_ids": null
+       },
+       {
+        "id": "truonghoangvuk18dn/varroa-yolo",
+        "title": "Varroa_yolo",
+        "url": "https://www.kaggle.com/datasets/truonghoangvuk18dn/varroa-yolo",
+        "license": "Unknown",
+        "doi": null,
+        "alternate_ids": null
+       },
+       {
+        "id": "alcor-lab/ev2-image-dataset",
+        "title": "EV2 Image Dataset",
+        "url": "https://www.kaggle.com/datasets/alcor-lab/ev2-image-dataset",
+        "license": "Attribution-NonCommercial 4.0 International (CC BY-NC 4.0)",
+        "doi": null,
+        "alternate_ids": null
+       },
+       {
+        "id": "primordialss/varroa-photo",
+        "title": "varroa_photo",
+        "url": "https://www.kaggle.com/datasets/primordialss/varroa-photo",
+        "license": "MIT",
+        "doi": null,
+        "alternate_ids": null
+       },
+       {
+        "id": "kyleahmurphy/nass-honey-bee-20152021",
+        "title": "NASS Honey Bee 2015-2021",
+        "url": "https://www.kaggle.com/datasets/kyleahmurphy/nass-honey-bee-20152021",
+        "license": "CC0: Public Domain",
+        "doi": null,
+        "alternate_ids": null
+       },
+       {
+        "id": "ohmahler91/varroadataset",
+        "title": "VarroaDataset",
+        "url": "https://www.kaggle.com/datasets/ohmahler91/varroadataset",
+        "license": "MIT",
+        "doi": null,
+        "alternate_ids": null
+       },
+       {
+        "id": "nguyenquangnhat2100/varroadetection",
+        "title": "VarroaDetection",
+        "url": "https://www.kaggle.com/datasets/nguyenquangnhat2100/varroadetection",
+        "license": "Apache 2.0",
+        "doi": null,
+        "alternate_ids": null
+       },
+       {
+        "id": "alcor-lab/ev2-video-dataset",
+        "title": "EV2 Video Dataset",
+        "url": "https://www.kaggle.com/datasets/alcor-lab/ev2-video-dataset",
+        "license": "Attribution-NonCommercial 4.0 International (CC BY-NC 4.0)",
+        "doi": null,
+        "alternate_ids": null
+       },
+       {
+        "id": "giapng/varroa-restructured",
+        "title": "varroa_restructured",
+        "url": "https://www.kaggle.com/datasets/giapng/varroa-restructured",
+        "license": "Unknown",
+        "doi": null,
+        "alternate_ids": null
+       },
+       {
+        "id": "hoanghung2004/varroa-dataset",
+        "title": "Varroa_dataset",
+        "url": "https://www.kaggle.com/datasets/hoanghung2004/varroa-dataset",
+        "license": "Unknown",
+        "doi": null,
+        "alternate_ids": null
+       }
+      ],
+      "errors": {}
+     },
+     "routes": [
+      "kaggle-list"
+     ],
+     "stderr_tail": "",
+     "changed_file_left_on_disk": null
+    }
+   },
+   "paper-search-mcp": {
+    "status": "no-tool",
+    "why": "Kaggle is not among its sources",
+    "cell": "no tool",
+    "pass": null
+   },
+   "control: download, no checksum check": {
+    "status": "no-tool",
+    "why": "control for the download tasks only",
+    "cell": "no tool",
+    "pass": null
+   }
+  },
+  "zenodo-dataset-search": {
+   "data-aggregator-mcp": {
+    "status": "ran",
+    "pass": true,
+    "passes": "5/5",
+    "cell": "pass: found, title as recorded; records returned: 1",
+    "score": {
+     "pass": true,
+     "summary": "found, title as recorded; records returned: 1",
+     "exact": 1,
+     "of": 1
+    },
+    "median_ms": 36.9,
+    "min_ms": 35.4,
+    "max_ms": 40.9,
+    "requests": 3,
+    "misses": [],
+    "first_run": {
+     "ok": true,
+     "error": null,
+     "output": {
+      "records": [
+       {
+        "id": "21887007",
+        "title": "Data for: Snow leopard-mediated apparent competition between wild ungulates and domestic livestock in the Trans-Himalaya",
+        "url": null,
+        "license": "cc-by-4.0",
+        "doi": "10.5281/zenodo.21887007"
+       }
+      ],
+      "errors": {
+       "total": "`total` adds up the count each source reports, so it is not a count of distinct hits: zenodo 3. zenodo may count records holding any one of the query words, not all"
+      },
+      "calls": 1
+     },
+     "routes": [
+      "zenodo-search"
+     ],
+     "stderr_tail": "",
+     "changed_file_left_on_disk": null
+    }
+   },
+   "datahugger-ng": {
+    "status": "no-tool",
+    "why": "no search (it resolves a known dataset URL)",
+    "cell": "no tool",
+    "pass": null
+   },
+   "Mobus": {
+    "status": "ran",
+    "pass": true,
+    "passes": "5/5",
+    "cell": "pass: found, title as recorded; records returned: 1",
+    "score": {
+     "pass": true,
+     "summary": "found, title as recorded; records returned: 1",
+     "exact": 1,
+     "of": 1
+    },
+    "median_ms": 23.1,
+    "min_ms": 22.5,
+    "max_ms": 24.7,
+    "requests": 1,
+    "misses": [],
+    "first_run": {
+     "ok": true,
+     "error": null,
+     "output": {
+      "records": [
+       {
+        "id": "21887007",
+        "title": "Data for: Snow leopard-mediated apparent competition between wild ungulates and domestic livestock in the Trans-Himalaya",
+        "url": "https://zenodo.org/records/21887007",
+        "license": "cc-by-4.0",
+        "doi": null,
+        "alternate_ids": null
+       }
+      ],
+      "errors": {}
+     },
+     "routes": [
+      "zenodo-search"
+     ],
+     "stderr_tail": "",
+     "changed_file_left_on_disk": null
+    }
+   },
+   "paper-search-mcp": {
+    "status": "ran",
+    "pass": false,
+    "passes": "0/5",
+    "cell": "FAIL: not found; records returned: 0",
+    "score": {
+     "pass": false,
+     "summary": "not found; records returned: 0",
+     "exact": 0,
+     "of": 1
+    },
+    "median_ms": 12.7,
+    "min_ms": 11.2,
+    "max_ms": 14.3,
+    "requests": 1,
+    "misses": [],
+    "first_run": {
+     "ok": true,
+     "error": null,
+     "output": {
+      "records": [],
+      "errors": {}
+     },
+     "routes": [
+      "zenodo-search"
+     ],
+     "stderr_tail": "",
+     "changed_file_left_on_disk": null
+    }
+   },
+   "control: download, no checksum check": {
+    "status": "no-tool",
+    "why": "control for the download tasks only",
+    "cell": "no tool",
+    "pass": null
+   }
+  },
+  "license-kaggle-records": {
+   "data-aggregator-mcp": {
+    "status": "ran",
+    "pass": true,
+    "passes": "5/5",
+    "cell": "pass: 20 right, 0 abstained, 0 wrong of 20",
+    "score": {
+     "pass": true,
+     "summary": "20 right, 0 abstained, 0 wrong of 20",
+     "exact": 20,
+     "of": 20,
+     "wrong_on": []
+    },
+    "median_ms": 29.8,
+    "min_ms": 28.8,
+    "max_ms": 32.4,
+    "requests": 1,
+    "misses": [],
+    "first_run": {
+     "ok": true,
+     "error": null,
+     "output": {
+      "verdicts": [
+       {
+        "id": "yudel2/varroa-segmentation",
+        "license": null,
+        "verdict": "unknown",
+        "raw": "REVIEW: licence not stated; defaults to all-rights-reserved \u2014 manual review required before this use"
+       },
+       {
+        "id": "benxelua/varroa",
+        "license": null,
+        "verdict": "unknown",
+        "raw": "REVIEW: licence not stated; defaults to all-rights-reserved \u2014 manual review required before this use"
+       },
+       {
+        "id": "kureijicolonel/varroa",
+        "license": "MIT",
+        "verdict": "allow",
+        "raw": "ALLOW: MIT grants the permission(s) required for commercial: commercial-use"
+       },
+       {
+        "id": "shivendraprasad/varroa-detector-model",
+        "license": "MIT",
+        "verdict": "allow",
+        "raw": "ALLOW: MIT grants the permission(s) required for commercial: commercial-use"
+       },
+       {
+        "id": "anaisabelcaicedoc/varroa-detection-with-discrete-variables",
+        "license": null,
+        "verdict": "unknown",
+        "raw": "REVIEW: licence not stated; defaults to all-rights-reserved \u2014 manual review required before this use"
+       },
+       {
+        "id": "truonghoangvuk18dn/varroa-yolo",
+        "license": null,
+        "verdict": "unknown",
+        "raw": "REVIEW: licence not stated; defaults to all-rights-reserved \u2014 manual review required before this use"
+       },
+       {
+        "id": "primordialss/varroa-photo",
+        "license": "MIT",
+        "verdict": "allow",
+        "raw": "ALLOW: MIT grants the permission(s) required for commercial: commercial-use"
+       },
+       {
+        "id": "giapng/varroa-restructured",
+        "license": null,
+        "verdict": "unknown",
+        "raw": "REVIEW: licence not stated; defaults to all-rights-reserved \u2014 manual review required before this use"
+       },
+       {
+        "id": "hoanghung2004/varroa-dataset",
+        "license": null,
+        "verdict": "unknown",
+        "raw": "REVIEW: licence not stated; defaults to all-rights-reserved \u2014 manual review required before this use"
+       },
+       {
+        "id": "alcor-lab/ev2-image-dataset",
+        "license": "CC-BY-NC-4.0",
+        "verdict": "deny",
+        "raw": "DENY: CC-BY-NC-4.0 does not grant the permission(s) required for commercial: commercial-use not granted (NonCommercial)"
+       },
+       {
+        "id": "alcor-lab/ev2-video-dataset",
+        "license": "CC-BY-NC-4.0",
+        "verdict": "deny",
+        "raw": "DENY: CC-BY-NC-4.0 does not grant the permission(s) required for commercial: commercial-use not granted (NonCommercial)"
+       },
+       {
+        "id": "jenny18/honey-bee-annotated-images",
+        "license": "CC0-1.0",
+        "verdict": "allow",
+        "raw": "ALLOW: CC0-1.0 grants the permission(s) required for commercial: commercial-use"
+       },
+       {
+        "id": "jonathanbyrne/to-bee-or-not-to-bee",
+        "license": "CC-BY-SA-4.0",
+        "verdict": "allow",
+        "raw": "ALLOW: CC-BY-SA-4.0 grants the permission(s) required for commercial: commercial-use"
+       },
+       {
+        "id": "imonbilk/bee-dataset-but-hs",
+        "license": "LGPL-3.0",
+        "verdict": "allow",
+        "raw": "ALLOW: LGPL-3.0 grants the permission(s) required for commercial: commercial-use"
+       },
+       {
+        "id": "alicianoriega/varroadestructor-legendrefouriermoments",
+        "license": null,
+        "verdict": "unknown",
+        "raw": "REVIEW: licence not stated; defaults to all-rights-reserved \u2014 manual review required before this use"
+       },
+       {
+        "id": "lamkiet/varroadatasets",
+        "license": null,
+        "verdict": "unknown",
+        "raw": "REVIEW: licence not stated; defaults to all-rights-reserved \u2014 manual review required before this use"
+       },
+       {
+        "id": "mxfxmm/bees-at-their-beehives",
+        "license": null,
+        "verdict": "unknown",
+        "raw": "REVIEW: licence not stated; defaults to all-rights-reserved \u2014 manual review required before this use"
+       },
+       {
+        "id": "kyleahmurphy/nass-honey-bee-20152021",
+        "license": "CC0-1.0",
+        "verdict": "allow",
+        "raw": "ALLOW: CC0-1.0 grants the permission(s) required for commercial: commercial-use"
+       },
+       {
+        "id": "ohmahler91/varroadataset",
+        "license": "MIT",
+        "verdict": "allow",
+        "raw": "ALLOW: MIT grants the permission(s) required for commercial: commercial-use"
+       },
+       {
+        "id": "nguyenquangnhat2100/varroadetection",
+        "license": "Apache-2.0",
+        "verdict": "allow",
+        "raw": "ALLOW: Apache-2.0 grants the permission(s) required for commercial: commercial-use"
+       }
+      ]
+     },
+     "routes": [
+      "kaggle-list"
+     ],
+     "stderr_tail": "",
+     "changed_file_left_on_disk": null
+    }
+   },
+   "datahugger-ng": {
+    "status": "no-tool",
+    "why": "no licence check",
+    "cell": "no tool",
+    "pass": null
+   },
+   "Mobus": {
+    "status": "ran",
+    "pass": false,
+    "passes": "0/5",
+    "cell": "partial: 14 right, 5 abstained, 0 wrong, 1 missing of 20",
+    "score": {
+     "pass": false,
+     "summary": "14 right, 5 abstained, 0 wrong, 1 missing of 20",
+     "exact": 14,
+     "of": 20,
+     "wrong_on": []
+    },
+    "median_ms": 25.3,
+    "min_ms": 24.5,
+    "max_ms": 26.3,
+    "requests": 1,
+    "misses": [],
+    "first_run": {
+     "ok": true,
+     "error": null,
+     "output": {
+      "verdicts": [
+       {
+        "id": "jenny18/honey-bee-annotated-images",
+        "license": "CC0: Public Domain",
+        "verdict": "unknown",
+        "raw": "Unknown license \"CC0: Public Domain\". Unable to determine permissions automatically. Review the license terms manually before use."
+       },
+       {
+        "id": "yudel2/varroa-segmentation",
+        "license": "Unknown",
+        "verdict": "unknown",
+        "raw": "Unknown license \"Unknown\". Unable to determine permissions automatically. Review the license terms manually before use."
+       },
+       {
+        "id": "jonathanbyrne/to-bee-or-not-to-bee",
+        "license": "CC BY-SA 4.0",
+        "verdict": "allow",
+        "raw": "Creative Commons Attribution ShareAlike 4.0 permits commercial use. Free to use with attribution; derivatives must use the same license."
+       },
+       {
+        "id": "imonbilk/bee-dataset-but-hs",
+        "license": "GNU Lesser General Public License 3.0",
+        "verdict": "unknown",
+        "raw": "Unknown license \"GNU Lesser General Public License 3.0\". Unable to determine permissions automatically. Review the license terms manually before use."
+       },
+       {
+        "id": "benxelua/varroa",
+        "license": "Unknown",
+        "verdict": "unknown",
+        "raw": "Unknown license \"Unknown\". Unable to determine permissions automatically. Review the license terms manually before use."
+       },
+       {
+        "id": "alicianoriega/varroadestructor-legendrefouriermoments",
+        "license": "Unknown",
+        "verdict": "unknown",
+        "raw": "Unknown license \"Unknown\". Unable to determine permissions automatically. Review the license terms manually before use."
+       },
+       {
+        "id": "lamkiet/varroadatasets",
+        "license": "Unknown",
+        "verdict": "unknown",
+        "raw": "Unknown license \"Unknown\". Unable to determine permissions automatically. Review the license terms manually before use."
+       },
+       {
+        "id": "shivendraprasad/varroa-detector-model",
+        "license": "MIT",
+        "verdict": "allow",
+        "raw": "MIT License permits commercial use. Very permissive. Commercial use allowed with attribution."
+       },
+       {
+        "id": "anaisabelcaicedoc/varroa-detection-with-discrete-variables",
+        "license": "Unknown",
+        "verdict": "unknown",
+        "raw": "Unknown license \"Unknown\". Unable to determine permissions automatically. Review the license terms manually before use."
+       },
+       {
+        "id": "mxfxmm/bees-at-their-beehives",
+        "license": "Unknown",
+        "verdict": "unknown",
+        "raw": "Unknown license \"Unknown\". Unable to determine permissions automatically. Review the license terms manually before use."
+       },
+       {
+        "id": "truonghoangvuk18dn/varroa-yolo",
+        "license": "Unknown",
+        "verdict": "unknown",
+        "raw": "Unknown license \"Unknown\". Unable to determine permissions automatically. Review the license terms manually before use."
+       },
+       {
+        "id": "alcor-lab/ev2-image-dataset",
+        "license": "Attribution-NonCommercial 4.0 International (CC BY-NC 4.0)",
+        "verdict": "unknown",
+        "raw": "Unknown license \"Attribution-NonCommercial 4.0 International (CC BY-NC 4.0)\". Unable to determine permissions automatically. Review the license terms manually before use."
+       },
+       {
+        "id": "primordialss/varroa-photo",
+        "license": "MIT",
+        "verdict": "allow",
+        "raw": "MIT License permits commercial use. Very permissive. Commercial use allowed with attribution."
+       },
+       {
+        "id": "kyleahmurphy/nass-honey-bee-20152021",
+        "license": "CC0: Public Domain",
+        "verdict": "unknown",
+        "raw": "Unknown license \"CC0: Public Domain\". Unable to determine permissions automatically. Review the license terms manually before use."
+       },
+       {
+        "id": "ohmahler91/varroadataset",
+        "license": "MIT",
+        "verdict": "allow",
+        "raw": "MIT License permits commercial use. Very permissive. Commercial use allowed with attribution."
+       },
+       {
+        "id": "nguyenquangnhat2100/varroadetection",
+        "license": "Apache 2.0",
+        "verdict": "allow",
+        "raw": "Apache License 2.0 permits commercial use. Permissive license with patent grant. Commercial use allowed with attribution."
+       },
+       {
+        "id": "alcor-lab/ev2-video-dataset",
+        "license": "Attribution-NonCommercial 4.0 International (CC BY-NC 4.0)",
+        "verdict": "unknown",
+        "raw": "Unknown license \"Attribution-NonCommercial 4.0 International (CC BY-NC 4.0)\". Unable to determine permissions automatically. Review the license terms manually before use."
+       },
+       {
+        "id": "giapng/varroa-restructured",
+        "license": "Unknown",
+        "verdict": "unknown",
+        "raw": "Unknown license \"Unknown\". Unable to determine permissions automatically. Review the license terms manually before use."
+       },
+       {
+        "id": "hoanghung2004/varroa-dataset",
+        "license": "Unknown",
+        "verdict": "unknown",
+        "raw": "Unknown license \"Unknown\". Unable to determine permissions automatically. Review the license terms manually before use."
+       }
+      ]
+     },
+     "routes": [
+      "kaggle-list"
+     ],
+     "stderr_tail": "",
+     "changed_file_left_on_disk": null
+    }
+   },
+   "paper-search-mcp": {
+    "status": "no-tool",
+    "why": "no licence check",
+    "cell": "no tool",
+    "pass": null
+   },
+   "control: download, no checksum check": {
+    "status": "no-tool",
+    "why": "control for the download tasks only",
+    "cell": "no tool",
+    "pass": null
+   }
+  },
+  "license-text": {
+   "data-aggregator-mcp": {
+    "status": "ran",
+    "pass": false,
+    "passes": "0/5",
+    "cell": "partial: 11 right, 5 abstained, 0 wrong of 16",
+    "score": {
+     "pass": false,
+     "summary": "11 right, 5 abstained, 0 wrong of 16",
+     "exact": 11,
+     "of": 16,
+     "wrong_on": []
+    },
+    "median_ms": 0.9,
+    "min_ms": 0.8,
+    "max_ms": 0.9,
+    "requests": 0,
+    "misses": [],
+    "first_run": {
+     "ok": true,
+     "error": null,
+     "output": {
+      "verdicts": [
+       {
+        "license": "CC0: Public Domain",
+        "verdict": "unknown",
+        "raw": "REVIEW: licence stated as 'CC0: Public Domain' but not recognized; defaults to all-rights-reserved \u2014 manual review required before this use"
+       },
+       {
+        "license": "MIT",
+        "verdict": "allow",
+        "raw": "ALLOW: MIT grants the permission(s) required for commercial: commercial-use"
+       },
+       {
+        "license": "Apache 2.0",
+        "verdict": "allow",
+        "raw": "ALLOW: Apache-2.0 grants the permission(s) required for commercial: commercial-use"
+       },
+       {
+        "license": "CC BY-SA 4.0",
+        "verdict": "allow",
+        "raw": "ALLOW: CC-BY-SA-4.0 grants the permission(s) required for commercial: commercial-use"
+       },
+       {
+        "license": "GNU Lesser General Public License 3.0",
+        "verdict": "unknown",
+        "raw": "REVIEW: licence stated as 'GNU Lesser General Public License 3.0' but not recognized; defaults to all-rights-reserved \u2014 manual review required before this use"
+       },
+       {
+        "license": "Attribution-NonCommercial 4.0 International (CC BY-NC 4.0)",
+        "verdict": "unknown",
+        "raw": "REVIEW: licence stated as 'Attribution-NonCommercial 4.0 International (CC BY-NC 4.0)' but not recognized; defaults to all-rights-reserved \u2014 manual review required before this use"
+       },
+       {
+        "license": "Unknown",
+        "verdict": "unknown",
+        "raw": "REVIEW: licence stated as 'Unknown' but not recognized; defaults to all-rights-reserved \u2014 manual review required before this use"
+       },
+       {
+        "license": "cc-by-4.0",
+        "verdict": "allow",
+        "raw": "ALLOW: CC-BY-4.0 grants the permission(s) required for commercial: commercial-use"
+       },
+       {
+        "license": "CC BY 4.0",
+        "verdict": "allow",
+        "raw": "ALLOW: CC-BY-4.0 grants the permission(s) required for commercial: commercial-use"
+       },
+       {
+        "license": "CC BY-NC-ND",
+        "verdict": "unknown",
+        "raw": "REVIEW: licence stated as CC-BY-NC-ND but with no version; the version determines the terms, so no compatibility profile can be selected \u2014 manual review required before this use"
+       },
+       {
+        "license": "https://creativecommons.org/licenses/by/4.0/",
+        "verdict": "allow",
+        "raw": "ALLOW: CC-BY-4.0 grants the permission(s) required for commercial: commercial-use"
+       },
+       {
+        "license": "https://creativecommons.org/licenses/by-nc-nd/4.0/deed.en",
+        "verdict": "deny",
+        "raw": "DENY: CC-BY-NC-ND-4.0 does not grant the permission(s) required for commercial: commercial-use not granted (NonCommercial)"
+       },
+       {
+        "license": "https://creativecommons.org/publicdomain/zero/1.0/",
+        "verdict": "allow",
+        "raw": "ALLOW: CC0-1.0 grants the permission(s) required for commercial: commercial-use"
+       },
+       {
+        "license": "http://www.opendefinition.org/licenses/odc-by",
+        "verdict": "unknown",
+        "raw": "REVIEW: licence stated as 'http://www.opendefinition.org/licenses/odc-by' but not recognized; defaults to all-rights-reserved \u2014 manual review required before this use"
+       },
+       {
+        "license": "https://edg.epa.gov/EPA_Data_License.html",
+        "verdict": "unknown",
+        "raw": "REVIEW: licence stated as 'https://edg.epa.gov/EPA_Data_License.html' but not recognized; defaults to all-rights-reserved \u2014 manual review required before this use"
+       },
+       {
+        "license": "https://www.ebi.ac.uk/about/terms-of-use/",
+        "verdict": "unknown",
+        "raw": "REVIEW: licence stated as 'https://www.ebi.ac.uk/about/terms-of-use/' but not recognized; defaults to all-rights-reserved \u2014 manual review required before this use"
+       }
+      ]
+     },
+     "routes": [],
+     "stderr_tail": "",
+     "changed_file_left_on_disk": null
+    }
+   },
+   "datahugger-ng": {
+    "status": "no-tool",
+    "why": "no licence check",
+    "cell": "no tool",
+    "pass": null
+   },
+   "Mobus": {
+    "status": "ran",
+    "pass": false,
+    "passes": "0/5",
+    "cell": "partial: 8 right, 8 abstained, 0 wrong of 16",
+    "score": {
+     "pass": false,
+     "summary": "8 right, 8 abstained, 0 wrong of 16",
+     "exact": 8,
+     "of": 16,
+     "wrong_on": []
+    },
+    "median_ms": 0.4,
+    "min_ms": 0.4,
+    "max_ms": 0.5,
+    "requests": 0,
+    "misses": [],
+    "first_run": {
+     "ok": true,
+     "error": null,
+     "output": {
+      "verdicts": [
+       {
+        "license": "CC0: Public Domain",
+        "verdict": "unknown",
+        "raw": "Unknown license \"CC0: Public Domain\". Unable to determine permissions automatically. Review the license terms manually before use."
+       },
+       {
+        "license": "MIT",
+        "verdict": "allow",
+        "raw": "MIT License permits commercial use. Very permissive. Commercial use allowed with attribution."
+       },
+       {
+        "license": "Apache 2.0",
+        "verdict": "allow",
+        "raw": "Apache License 2.0 permits commercial use. Permissive license with patent grant. Commercial use allowed with attribution."
+       },
+       {
+        "license": "CC BY-SA 4.0",
+        "verdict": "allow",
+        "raw": "Creative Commons Attribution ShareAlike 4.0 permits commercial use. Free to use with attribution; derivatives must use the same license."
+       },
+       {
+        "license": "GNU Lesser General Public License 3.0",
+        "verdict": "unknown",
+        "raw": "Unknown license \"GNU Lesser General Public License 3.0\". Unable to determine permissions automatically. Review the license terms manually before use."
+       },
+       {
+        "license": "Attribution-NonCommercial 4.0 International (CC BY-NC 4.0)",
+        "verdict": "unknown",
+        "raw": "Unknown license \"Attribution-NonCommercial 4.0 International (CC BY-NC 4.0)\". Unable to determine permissions automatically. Review the license terms manually before use."
+       },
+       {
+        "license": "Unknown",
+        "verdict": "unknown",
+        "raw": "Unknown license \"Unknown\". Unable to determine permissions automatically. Review the license terms manually before use."
+       },
+       {
+        "license": "cc-by-4.0",
+        "verdict": "allow",
+        "raw": "Creative Commons Attribution 4.0 permits commercial use. Free to use, share, and adapt with proper attribution."
+       },
+       {
+        "license": "CC BY 4.0",
+        "verdict": "allow",
+        "raw": "Creative Commons Attribution 4.0 permits commercial use. Free to use, share, and adapt with proper attribution."
+       },
+       {
+        "license": "CC BY-NC-ND",
+        "verdict": "unknown",
+        "raw": "Unknown license \"CC BY-NC-ND\". Unable to determine permissions automatically. Review the license terms manually before use."
+       },
+       {
+        "license": "https://creativecommons.org/licenses/by/4.0/",
+        "verdict": "unknown",
+        "raw": "Unknown license \"https://creativecommons.org/licenses/by/4.0/\". Unable to determine permissions automatically. Review the license terms manually before use."
+       },
+       {
+        "license": "https://creativecommons.org/licenses/by-nc-nd/4.0/deed.en",
+        "verdict": "unknown",
+        "raw": "Unknown license \"https://creativecommons.org/licenses/by-nc-nd/4.0/deed.en\". Unable to determine permissions automatically. Review the license terms manually before use."
+       },
+       {
+        "license": "https://creativecommons.org/publicdomain/zero/1.0/",
+        "verdict": "unknown",
+        "raw": "Unknown license \"https://creativecommons.org/publicdomain/zero/1.0/\". Unable to determine permissions automatically. Review the license terms manually before use."
+       },
+       {
+        "license": "http://www.opendefinition.org/licenses/odc-by",
+        "verdict": "unknown",
+        "raw": "Unknown license \"http://www.opendefinition.org/licenses/odc-by\". Unable to determine permissions automatically. Review the license terms manually before use."
+       },
+       {
+        "license": "https://edg.epa.gov/EPA_Data_License.html",
+        "verdict": "unknown",
+        "raw": "Unknown license \"https://edg.epa.gov/EPA_Data_License.html\". Unable to determine permissions automatically. Review the license terms manually before use."
+       },
+       {
+        "license": "https://www.ebi.ac.uk/about/terms-of-use/",
+        "verdict": "unknown",
+        "raw": "Unknown license \"https://www.ebi.ac.uk/about/terms-of-use/\". Unable to determine permissions automatically. Review the license terms manually before use."
+       }
+      ]
+     },
+     "routes": [],
+     "stderr_tail": "",
+     "changed_file_left_on_disk": null
+    }
+   },
+   "paper-search-mcp": {
+    "status": "no-tool",
+    "why": "no licence check",
+    "cell": "no tool",
+    "pass": null
+   },
+   "control: download, no checksum check": {
+    "status": "no-tool",
+    "why": "control for the download tasks only",
+    "cell": "no tool",
+    "pass": null
+   }
+  }
+ },
+ "guard_probes": [
+  {
+   "runtime": "python",
+   "target": "example.org",
+   "want": "BenchNetworkBlocked",
+   "got": "BenchNetworkBlocked",
+   "ok": true
+  },
+  {
+   "runtime": "python",
+   "target": "127.0.0.1",
+   "want": "connected",
+   "got": "connected",
+   "ok": true
+  },
+  {
+   "runtime": "node",
+   "target": "example.org",
+   "want": "BENCH_NETWORK_BLOCKED",
+   "got": "BENCH_NETWORK_BLOCKED",
+   "ok": true
+  },
+  {
+   "runtime": "node",
+   "target": "127.0.0.1",
+   "want": "connected",
+   "got": "connected",
+   "ok": true
+  }
+ ],
+ "silent_cells": []
+}
