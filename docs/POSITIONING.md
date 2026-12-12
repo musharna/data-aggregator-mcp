@@ -14,8 +14,8 @@ omics registries, and the literature; results come back as one `DataResource`
 model, deduplicated by DOI; and `fetch` verifies the bytes against a checksum
 where the source publishes one, and raises instead of returning a path when the
 bytes can't be reached. Many sources publish no checksum (GEO, HuggingFace,
-PRIDE, MetaboLights, DANDI, CELLxGENE, PDB, UniProt, BioStudies, GBIF, data.gov
-and others); those downloads are not verified, and the only content check is an
+PRIDE, CELLxGENE, PDB, UniProt, BioStudies, NeuroVault, GBIF, data.gov and
+others); those downloads are not verified, and the only content check is an
 HTML sniff on files declared as PDF or XML.
 
 ## The shape
@@ -44,9 +44,9 @@ Six tools, one model:
 Plus MCP **prompts** (`find_data`, `data_behind_paper`, `search_resolve_fetch`)
 and MCP **resources** (`dataresource://catalog`, `dataresource://record/{id}`).
 
-Sources (v0.46.0, 17 wired): **Zenodo**, **DataCite** (Dryad / Figshare /
-Dataverse / OSF / OpenNeuro / Mendeley), **NCBI omics** (GEO / SRA / BioProject) +
-**ENA**, **BioStudies** (EBI, incl. ArrayExpress),
+Sources (23 wired, as `list_sources` lists them): **Zenodo**, **DataCite** (Dryad /
+Figshare / Dataverse / OSF / OpenNeuro / Mendeley), **NCBI omics** (GEO / SRA /
+BioProject) + **ENA**, **BioStudies** (EBI, incl. ArrayExpress),
 **literature** (PubMed / OpenAIRE / EuropePMC / Unpaywall),
 **HuggingFace** datasets, **DataONE** (eco/environmental federation,
 checksum-verified fetch via Member Nodes), **GBIF** (biodiversity
@@ -55,8 +55,10 @@ Archive fetch), **data.gov** (US government open-data catalog via its DCAT-US
 catalog API; no key needed), **NASA CMR** (Earthdata earth-science
 collection discovery; keyless), **OmicsDI** (proteomics / metabolomics,
 with direct PRIDE / MetaboLights fetch), **DANDI** (neurophysiology),
-**CZ CELLxGENE** (single-cell), **OpenML**, **RCSB PDB**, **UniProtKB**, and the
-**GWAS Catalog**.
+**CZ CELLxGENE** (single-cell), **OpenML**, **RCSB PDB**, **UniProtKB**, the
+**GWAS Catalog**, **NGDC** (China's BioProject), the **Metabolomics Workbench**,
+**MassIVE**, **Kaggle**, **OSF** (projects, including those with no DOI) and
+**NeuroVault** (brain-map collections).
 
 ## What it combines
 
