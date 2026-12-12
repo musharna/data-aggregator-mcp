@@ -639,3 +639,27 @@ def test_a_skill_set_lists_one_whole_resource_per_skill_md(tmp_path):
             mime_type="text/markdown",
         ),
     ]
+
+
+def test_a_skill_set_reads_a_served_file_whole_and_refuses_an_unknown_uri(tmp_path):
+    """A read is the file's text and type, cacheable publicly for 5 minutes; a URI it
+    does not serve is INVALID_PARAMS, naming the URI."""
+    skill_set = _two_skills(tmp_path)
+    assert skill_set.read("skill://alpha-skill/references/more.md") == types.ReadResourceResult(
+        contents=[
+            types.TextResourceContents(
+                uri="skill://alpha-skill/references/more.md",
+                mime_type="text/markdown",
+                text="See also.\n",
+            )
+        ],
+        ttl_ms=300_000,
+        cache_scope="public",
+    )
+
+    with pytest.raises(MCPError) as refused:
+        skill_set.read("skill://alpha-skill/missing.md")
+    assert (refused.value.code, refused.value.message) == (
+        INVALID_PARAMS,
+        "No resource is served at 'skill://alpha-skill/missing.md'",
+    )
