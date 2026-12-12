@@ -186,6 +186,28 @@ def test_a_wrong_typed_resource_type_is_refused_not_read_as_other():
         zenodo._check_record(rec)
 
 
+def test_a_bool_is_refused_where_zenodo_sends_an_int():
+    """``isinstance(True, int)`` holds, so an int field is checked by exact type: a
+    ``true`` file size or view count would otherwise read as 1."""
+    assert (zenodo._opt(True, int), zenodo._opt(False, int)) == (False, False)
+    # Positive control: an int, an absent value, and a bool where a bool belongs pass.
+    assert (zenodo._opt(7, int), zenodo._opt(None, int), zenodo._opt(True, bool)) == (
+        True,
+        True,
+        True,
+    )
+    zenodo._check_record(_FULL)
+    for path in (("stats", "version_views"), ("files", 0, "size")):
+        rec = copy.deepcopy(_FULL)
+        *parents, last = path
+        node = rec
+        for p in parents:
+            node = node[p]
+        node[last] = True
+        with pytest.raises(_http.UpstreamEnvelopeError, match="^no Zenodo record in "):
+            zenodo._check_record(rec)
+
+
 def test_an_empty_concept_doi_links_no_concept():
     concept = "10.5281/zenodo.1491531"
     versioned = zenodo._normalize({**_FULL, "conceptdoi": concept})
