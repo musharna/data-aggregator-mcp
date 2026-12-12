@@ -115,6 +115,21 @@ def test_a_file_name_is_scrubbed_to_a_path_inside_the_record_dir(
     assert (rel.as_posix() if rel is not None else None) == expected
 
 
+@pytest.mark.parametrize("dest", [None, ""])
+def test_no_dest_means_the_default_cache_dir(dest: str | None, tmp_path: Path) -> None:
+    """Every fetch test passes ``dest`` so as not to write to the home cache, so nothing
+    read where a fetch without one lands (#88: ``_target_dir`` mutant 7 built
+    ``Path(None)``). ``_target_dir`` only computes the path; nothing is written."""
+    record = _record(id_="dataone:doi:10.5063/F1")
+    assert fetch_mod._target_dir(record, dest) == (
+        fetch_mod.DEFAULT_CACHE_DIR / "dataone" / "doi" / "10.5063" / "F1"
+    )
+    # Positive control: a dest given is the base instead.
+    assert fetch_mod._target_dir(record, str(tmp_path)) == (
+        tmp_path / "dataone" / "doi" / "10.5063" / "F1"
+    )
+
+
 async def test_a_resource_id_cannot_climb_out_of_the_cache_dir(tmp_path: Path) -> None:
     cache = tmp_path / "cache"
     body = {"https://h/d.csv": b"d"}
