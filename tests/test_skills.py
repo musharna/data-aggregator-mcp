@@ -545,3 +545,121 @@ def test_loader_rejects_or_reads_the_same_as_yaml(tmp_path, value):
         assert "simple, unique" in str(exc)
         return
     assert loaded.frontmatter == yaml.safe_load(f"name: ok-skill\ndescription: {value}\n")
+
+
+# `load_skills` itself (#88): its two refusals were matched by no test, and no test put
+# anything but skill directories at the root, so what it skips went unchecked.
+def test_load_skills_refuses_a_missing_root_and_loads_a_present_one(tmp_path):
+    _write_skill(tmp_path / "present", "ok-skill", _GOOD)
+    (loaded,) = skills.load_skills(tmp_path / "present")
+    assert loaded.name == "ok-skill"
+
+    missing = tmp_path / "missing"
+    with pytest.raises(skills.SkillError) as refused:
+        skills.load_skills(missing)
+    assert str(refused.value) == (
+        f"skills root {missing} is missing (was it left out of the wheel?)"
+    )
+
+
+def test_load_skills_refuses_a_root_with_no_skills_and_loads_one_with_a_skill(tmp_path):
+    """A root that holds only what the loader skips (a ``__pycache__`` directory and a
+    stray file) holds no skills; add one skill directory and that skill alone loads."""
+    root = tmp_path / "root"
+    (root / "__pycache__").mkdir(parents=True)
+    (root / "__pycache__" / "x.cpython-313.pyc").write_bytes(b"\x00")
+    (root / "README.md").write_text("Not a skill.\n")
+    with pytest.raises(skills.SkillError) as refused:
+        skills.load_skills(root)
+    assert str(refused.value) == f"skills root {root} holds no skills"
+
+    _write_skill(root, "ok-skill", _GOOD)
+    assert skills.load_skills(root) == (
+        skills.Skill(
+            name="ok-skill",
+            frontmatter={"name": "ok-skill", "description": "Does a thing."},
+            files=(skills.SkillFile("skill://ok-skill/SKILL.md", _GOOD.encode(), "text/markdown"),),
+        ),
+    )
+
+
+def test_load_skills_skips_a_pycache_directory_and_a_stray_file_but_not_a_bad_skill(tmp_path):
+    """Only a directory not named ``__pycache__`` is read as a skill: each of the other
+    two, alone beside a good skill, is skipped (neither name passes the naming rule, so
+    reading one as a skill would refuse the whole root). A third, real, bad skill
+    directory is refused, so the skipping is by kind and name, not by failure."""
+    for case in ("pycache", "stray", "bad"):
+        _write_skill(tmp_path / case, "ok-skill", _GOOD)
+    (tmp_path / "pycache" / "__pycache__").mkdir()
+    (tmp_path / "stray" / "Notes_File.md").write_text("Not a skill.\n")
+    _write_skill(tmp_path / "bad", "Bad_Dir", _GOOD.replace("ok-skill", "Bad_Dir"))
+
+    for case in ("pycache", "stray"):
+        assert [s.name for s in skills.load_skills(tmp_path / case)] == ["ok-skill"], case
+    with pytest.raises(skills.SkillError) as refused:
+        skills.load_skills(tmp_path / "bad")
+    assert str(refused.value) == (
+        f"{tmp_path / 'bad' / 'Bad_Dir'}: skill name 'Bad_Dir' breaks the naming rule "
+        "^[a-z0-9]+(-[a-z0-9]+)*$"
+    )
+
+
+# `SkillSet` built in the test (#88): the one `server.py` builds at import is made before
+# mutmut forks a worker, so a test that reads through it never runs a mutant of
+# `__init__`, `resources` or `read`.
+def test_a_skill_set_refuses_two_skills_of_one_name_and_indexes_distinct_ones(tmp_path):
+    alpha, beta = _two_skills(tmp_path).skills
+    skill_set = skills.SkillSet((alpha, beta))
+    assert skill_set.skills == (alpha, beta)
+    # Every file of every skill reads back, by its own URI, as its own bytes.
+    for skill in (alpha, beta):
+        for f in skill.files:
+            (content,) = skill_set.read(f.uri).contents
+            assert content.text.encode() == f.data, f.uri
+
+    with pytest.raises(skills.SkillError) as refused:
+        skills.SkillSet((alpha, beta, alpha))
+    assert str(refused.value) == "two skills share a name"
+
+
+def test_a_skill_set_lists_one_whole_resource_per_skill_md(tmp_path):
+    """One resource per SKILL.md, compared whole: name and description are the
+    frontmatter's, the type is Markdown; a supporting file is not listed."""
+    assert _two_skills(tmp_path).resources() == [
+        types.Resource(
+            uri="skill://alpha-skill/SKILL.md",
+            name="alpha-skill",
+            description="First skill.",
+            mime_type="text/markdown",
+        ),
+        types.Resource(
+            uri="skill://beta-skill/SKILL.md",
+            name="beta-skill",
+            description="Second skill.",
+            mime_type="text/markdown",
+        ),
+    ]
+
+
+def test_a_skill_set_reads_a_served_file_whole_and_refuses_an_unknown_uri(tmp_path):
+    """A read is the file's text and type, cacheable publicly for 5 minutes; a URI it
+    does not serve is INVALID_PARAMS, naming the URI."""
+    skill_set = _two_skills(tmp_path)
+    assert skill_set.read("skill://alpha-skill/references/more.md") == types.ReadResourceResult(
+        contents=[
+            types.TextResourceContents(
+                uri="skill://alpha-skill/references/more.md",
+                mime_type="text/markdown",
+                text="See also.\n",
+            )
+        ],
+        ttl_ms=300_000,
+        cache_scope="public",
+    )
+
+    with pytest.raises(MCPError) as refused:
+        skill_set.read("skill://alpha-skill/missing.md")
+    assert (refused.value.code, refused.value.message) == (
+        INVALID_PARAMS,
+        "No resource is served at 'skill://alpha-skill/missing.md'",
+    )
