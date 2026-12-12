@@ -19,7 +19,7 @@ import pytest
 
 from data_aggregator_mcp import _http, neurovault, router
 from data_aggregator_mcp.errors import NotFoundError, UpstreamUnavailableError
-from data_aggregator_mcp.models import Creator, DataResource, Link
+from data_aggregator_mcp.models import Creator, DataResource, FileEntry, Link
 
 _FIX = Path(__file__).parent / "fixtures"
 LIVE = os.environ.get("DATA_AGGREGATOR_MCP_LIVE") == "1"
@@ -375,11 +375,16 @@ async def test_image_pages_follow_next_and_a_loop_fails_loud() -> None:
         "next": "http://neurovault.org/api/collections/12207/images/?limit=100&offset=100",
     }
     second = {"count": 5, "next": None, "previous": None, "results": first["results"][:1]}
+    listed: list[str] = []
 
     def pages(loop: bool):
         def handler(request: httpx.Request) -> httpx.Response:
             if request.url.path == "/api/collections/12207/":
                 return httpx.Response(200, json=_load("collection_12207"))
+            listed.append(str(request.url))
+            # A guard that never trips would loop here forever: fail instead (mutmut
+            # timeouts, #88).
+            assert len(listed) <= 3, "the looping image listing was not refused"
             if "offset=100" in str(request.url):
                 return httpx.Response(200, json=first if loop else second)
             return httpx.Response(200, json=first)
@@ -388,9 +393,142 @@ async def test_image_pages_follow_next_and_a_loop_fails_loud() -> None:
 
     async with pages(loop=False) as c:
         assert len((await neurovault.resolve(c, "neurovault:12207")).files) == 5
+    listed.clear()
     async with pages(loop=True) as c:
-        with pytest.raises(UpstreamUnavailableError, match=r"listing revisited"):
+        with pytest.raises(UpstreamUnavailableError) as exc:
             await neurovault.resolve(c, "neurovault:12207")
+    # The first page and the page it names; the second page names itself, and is refused
+    # before it is asked for again.
+    assert listed == [
+        "https://neurovault.org/api/collections/12207/images/?limit=100",
+        "https://neurovault.org/api/collections/12207/images/?limit=100&offset=100",
+    ]
+    assert str(exc.value) == (
+        "[UpstreamUnavailableError] NeuroVault images of collection 12207: listing revisited "
+        "https://neurovault.org/api/collections/12207/images/?limit=100&offset=100 or ran past "
+        "200 pages; refusing to return a partial manifest"
+    )
+
+
+_IMAGES = "/api/collections/12207/images/"
+
+
+def _paged_images(pages: int, requests: list[str]) -> httpx.AsyncClient:
+    """Collection 12207 whose image listing is ``pages`` pages of one image each, every
+    page naming the next by its offset (as NeuroVault does, over http://). A listing
+    asked for more than ``pages + 1`` pages fails the test instead of looping forever."""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/api/collections/12207/":
+            return httpx.Response(200, json=_load("collection_12207"))
+        assert request.url.path == _IMAGES
+        requests.append(str(request.url))
+        assert len(requests) <= pages + 1, "the image listing did not stop"
+        page = int(_q(request).get("offset", "0"))
+        nxt = page + 1
+        return httpx.Response(
+            200,
+            json={
+                "count": pages,
+                "next": (
+                    f"http://neurovault.org{_IMAGES}?limit=100&offset={nxt}"
+                    if nxt < pages
+                    else None
+                ),
+                "previous": None,
+                "results": [{"file": f"http://neurovault.org/media/images/12207/p{page}.nii.gz"}],
+            },
+        )
+
+    return httpx.AsyncClient(transport=httpx.MockTransport(handler))
+
+
+async def test_a_listing_of_200_pages_is_read_and_one_more_page_is_refused() -> None:
+    """The page guard sits at ``_MAX_IMAGE_PAGES`` (200): a listing of exactly 200 pages
+    is read whole, one of 201 is refused before the 201st page is asked for (mutmut
+    survivor ``>=`` → ``>``, #88)."""
+    requests: list[str] = []
+    async with _paged_images(200, requests) as c:
+        r = await neurovault.resolve(c, "neurovault:12207")
+    assert len(requests) == 200
+    assert [f.name for f in r.files] == [f"p{i}.nii.gz" for i in range(200)]
+    requests.clear()
+    async with _paged_images(201, requests) as c:
+        with pytest.raises(UpstreamUnavailableError) as exc:
+            await neurovault.resolve(c, "neurovault:12207")
+    assert len(requests) == 200
+    assert str(exc.value) == (
+        "[UpstreamUnavailableError] NeuroVault images of collection 12207: listing revisited "
+        "https://neurovault.org/api/collections/12207/images/?limit=100&offset=200 or ran past "
+        "200 pages; refusing to return a partial manifest"
+    )
+
+
+async def test_a_collections_images_are_whole_file_entries_asked_for_as_json() -> None:
+    """Each image is a whole ``FileEntry``: its name (the URL's last segment), size, URL
+    moved to https and the ``neurovault`` provenance label; the listing is asked for with
+    ``Accept: application/json`` (mutmut survivors, #88)."""
+    seen: list[httpx.Request] = []
+    async with _site(seen) as c:
+        r = await neurovault.resolve(c, "neurovault:12207")
+    media = "https://neurovault.org/media/images/12207/"
+    assert r.files == [
+        FileEntry(
+            name=name,
+            size=size,
+            url=media + name,
+            source="neurovault",
+        )
+        for name, size in [
+            ("baseline_PWS_speech_vs_rest_tstat.nii.gz", 1383383),
+            ("baseline_PWS_vs_PWNS_tstat.nii.gz", 861491),
+            ("baseline_PWNS_speech_vs_rest_tstat.nii.gz", 1354146),
+            ("change_in_PWS-A_vs_change_in_PWS-S_tstat.nii.gz", 840637),
+        ]
+    ]
+    listing = [q for q in seen if q.url.path == _IMAGES]
+    assert [str(q.url) for q in listing] == [
+        "https://neurovault.org/api/collections/12207/images/?limit=100"
+    ]
+    assert listing[0].headers["Accept"] == "application/json"
+
+
+_TEXT_OR_NULL = ("description", "authors", "DOI", "add_date", "modify_date", "owner_name")
+
+
+@pytest.mark.parametrize("key", _TEXT_OR_NULL)
+async def test_each_text_field_of_a_collection_is_text_or_null_or_an_outage(key) -> None:
+    """``_check_collection`` holds each optional text field to ``str | None``: text and
+    null resolve, a number is refused as an outage with the whole body named (mutmut
+    survivors: a renamed key checked nothing, #88)."""
+    base = {"id": 657, "name": "Pinel", "private": False}
+    path = "/api/collections/657/"
+    for ok in ("2015-06-22", None):  # positive controls
+        body = {**base, key: ok}
+        neurovault._check_collection(body)
+        async with _site(**{path: httpx.Response(200, json=body)}) as c:
+            assert (await neurovault.resolve(c, "neurovault:657")).id == "neurovault:657"
+    body = {**base, key: 7}
+    with pytest.raises(_http.UpstreamEnvelopeError) as raw:
+        neurovault._check_collection(body)
+    assert str(raw.value) == (
+        f"no NeuroVault collection in {{'id': 657, 'name': 'Pinel', 'private': False, '{key}': 7}}"
+    )
+    async with _site(**{path: httpx.Response(200, json=body)}) as c:
+        with pytest.raises(UpstreamUnavailableError) as exc:
+            await neurovault.resolve(c, "neurovault:657")
+    assert str(exc.value) == (
+        "[UpstreamUnavailableError] NeuroVault resolve returned an unparseable 200 body after "
+        "3 tries: UpstreamEnvelopeError(\"no NeuroVault collection in {'id': 657, "
+        f"'name': 'Pinel', 'private': False, '{key}': 7}}\")"
+    )
+
+
+def test_a_refused_collection_names_at_most_200_characters_of_its_body() -> None:
+    neurovault._check_collection(_load("collection_657"))  # positive control
+    with pytest.raises(_http.UpstreamEnvelopeError) as exc:
+        neurovault._check_collection({"name": "x" * 300})
+    assert str(exc.value) == "no NeuroVault collection in {'name': '" + "x" * 190
 
 
 _WRONG = ["x", 7, True, 1.5, [1], {"k": 1}, None]
