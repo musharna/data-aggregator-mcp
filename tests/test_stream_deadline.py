@@ -50,7 +50,12 @@ async def test_a_stream_past_the_deadline_is_named_and_the_page_is_served(monkey
 async def test_a_stream_past_the_deadline_reads_as_a_host_that_did_not_answer(monkeypatch):
     """The nightly live suite skips a test whose host was down, by this flag."""
     monkeypatch.setattr(router, "STREAM_DEADLINE_S", 0.05)
+    # Bounded like the test above: without the deadline the never-set event is awaited
+    # forever, and a mutant dropping it (#88: _by_deadline mutant 2) hung this test
+    # until mutmut's limit instead of failing it. The outer bound's TimeoutError is not
+    # the UpstreamUnavailableError expected here.
     with pytest.raises(UpstreamUnavailableError) as raised:
-        await router._by_deadline(asyncio.Event().wait())
+        await asyncio.wait_for(router._by_deadline(asyncio.Event().wait()), 5)
+    assert str(raised.value) == "[UpstreamUnavailableError] no answer within 0.05 s"
     assert raised.value.down
     assert await router._by_deadline(asyncio.sleep(0, result=7)) == 7  # in time: its answer
