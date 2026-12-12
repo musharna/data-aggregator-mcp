@@ -86,6 +86,27 @@ async def test_the_total_note_leaves_out_what_did_not_add_to_it(monkeypatch) -> 
     assert page.total == 4 and page.errors == {}
 
 
+async def test_two_sources_needing_every_word_are_joined_and_take_the_plural(monkeypatch) -> None:
+    """Each note above names one every-word source, so neither the join between two nor
+    the plural verb was read (#88: ``_total_note`` mutants 31, 36, 37, 41)."""
+    adapters = {
+        "zenodo": _adapter("zenodo", 50, every_word=False),
+        "datacite": _adapter("datacite", 4, every_word=True),
+        "omics": _adapter("omics", 9, every_word=True),
+    }
+    page = await _page(monkeypatch, adapters, query="tardigrade tun")
+    assert page.total == 63
+    assert page.errors["total"] == (
+        "`total` adds up the count each source reports, so it is not a count of distinct "
+        "hits: zenodo 50, omics 9, datacite 4. zenodo may count records holding any one of "
+        "the query words, not all; omics, datacite count only records holding every word"
+    )
+    # Control: with one of them, the verb is singular.
+    del adapters["omics"]
+    page = await _page(monkeypatch, adapters, query="tardigrade tun")
+    assert page.errors["total"].endswith("; datacite counts only records holding every word")
+
+
 async def test_no_total_note_when_nothing_was_counted(monkeypatch) -> None:
     page = await _page(monkeypatch, {"gbif": _adapter("gbif", 0, every_word=False)})
     assert page.total == 0 and "total" not in page.errors
