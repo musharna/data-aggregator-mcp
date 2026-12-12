@@ -391,7 +391,19 @@ async def test_a_redirect_to_a_port_out_of_range_is_refused_by_the_guard(guard_o
 
 
 async def test_an_operator_endpoint_with_a_port_out_of_range_is_refused_by_name() -> None:
-    with pytest.raises(ValidationError, match=r"malformed URL .*https://h:99999/v1"):
+    # The whole message: a fragment match passed with the label dropped or rewritten
+    # (#88), and the label is what tells an operator it was their configured endpoint.
+    with pytest.raises(ValidationError) as exc:
         egress.operator_configured("https://h:99999/v1")
-    # Positive control: an endpoint in range is marked with its origin.
-    assert list(egress.operator_configured("https://h:8443/v1").values()) == [("https", "h", 8443)]
+    assert str(exc.value) == (
+        "[ValidationError] operator-configured endpoint: malformed URL "
+        "(Port out of range 0-65535); refusing to fetch https://h:99999/v1"
+    )
+    # Positive control: an endpoint in range is marked with its origin, the default port
+    # filled in when the URL leaves it implicit.
+    assert egress.operator_configured("https://h:8443/v1") == {
+        "data_aggregator_mcp.operator_configured": ("https", "h", 8443)
+    }
+    assert egress.operator_configured("http://h/v1") == {
+        "data_aggregator_mcp.operator_configured": ("http", "h", 80)
+    }
