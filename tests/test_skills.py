@@ -620,3 +620,22 @@ def test_a_skill_set_refuses_two_skills_of_one_name_and_indexes_distinct_ones(tm
     with pytest.raises(skills.SkillError) as refused:
         skills.SkillSet((alpha, beta, alpha))
     assert str(refused.value) == "two skills share a name"
+
+
+def test_a_skill_set_lists_one_whole_resource_per_skill_md(tmp_path):
+    """One resource per SKILL.md, compared whole: name and description are the
+    frontmatter's, the type is Markdown; a supporting file is not listed."""
+    assert _two_skills(tmp_path).resources() == [
+        types.Resource(
+            uri="skill://alpha-skill/SKILL.md",
+            name="alpha-skill",
+            description="First skill.",
+            mime_type="text/markdown",
+        ),
+        types.Resource(
+            uri="skill://beta-skill/SKILL.md",
+            name="beta-skill",
+            description="Second skill.",
+            mime_type="text/markdown",
+        ),
+    ]
