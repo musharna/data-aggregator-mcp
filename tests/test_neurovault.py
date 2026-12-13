@@ -689,3 +689,29 @@ def test_a_refused_image_list_is_named_whole_in_the_error() -> None:
         "no NeuroVault image list in {'next': None, 'results': [{'file': "
         "'https://example.org/a.nii.gz'}]}"
     )
+
+
+_BOX_ROW = [
+    '<a href="/collections/1/">Stutter box</a>',
+    1,
+    '<a href="/collections/1/">x-ray of adults</a>',
+    "",
+    "",
+]
+
+
+async def test_a_word_is_held_within_a_cell_never_across_the_name_and_description() -> None:
+    """The name and description are joined by one space before the words are looked for,
+    so a word made of the name's end and the description's start is not held ("boxx" from
+    "box" + "x-ray"); mutmut survivor: joined by ``"XX XX"``, #88."""
+    assert neurovault._holds_every(_BOX_ROW, ["stutter", "box", "x-ray"])  # control
+    assert neurovault._holds_every(_BOX_ROW, ["box x-ray"])  # the one space between
+    assert not neurovault._holds_every(_BOX_ROW, ["boxx"])
+    assert not neurovault._holds_every(_BOX_ROW, ["boxx-ray"])
+    assert not neurovault._holds_every(_BOX_ROW, ["stutter", "lung"])
+    table = {"draw": 1, "recordsTotal": 1, "recordsFiltered": 1, "result": "ok"}
+    table["data"] = [_BOX_ROW]
+    async with _site(table=httpx.Response(200, json=table)) as c:
+        total, hits = await neurovault.search(c, "stutter x-ray")
+        assert (total, [h.id for h in hits]) == (1, ["neurovault:1"])  # positive control
+        assert await neurovault.search(c, "stutter boxx") == (0, [])
