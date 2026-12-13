@@ -96,6 +96,22 @@ async def test_a_relative_location_is_read_against_the_lookup_url():
 
 
 @pytest.mark.asyncio
+async def test_a_latest_redirect_back_to_the_record_names_no_newer_version():
+    """Zenodo's ``is_last`` can lag the ``/versions/latest`` redirect. A redirect to the
+    record itself means it IS the latest: it is not superseded by itself."""
+    sent: list[httpx.Request] = []
+    self_loc = _moved(f"https://zenodo.org/api/records/{_OLD}")
+    async with _routed(sent, record=_superseded(), latest=self_loc) as c:
+        r = await zenodo.resolve(c, f"zenodo:{_OLD}")
+    assert [s.method for s in sent] == ["GET", "HEAD"]  # the lookup was made
+    assert (r.superseded_by, r.errors) == (None, {})
+    # Positive control: a redirect to another record names it.
+    async with _routed([], record=_superseded(), latest=_moved(f"/api/records/{_NEW}")) as c:
+        r = await zenodo.resolve(c, f"zenodo:{_OLD}")
+    assert (r.superseded_by, r.errors) == (f"zenodo:{_NEW}", {})
+
+
+@pytest.mark.asyncio
 async def test_a_failed_newer_version_lookup_says_what_failed(caplog):
     sent: list[httpx.Request] = []
     caplog.set_level(logging.WARNING, logger="data_aggregator_mcp.zenodo")
@@ -184,6 +200,28 @@ def test_a_wrong_typed_resource_type_is_refused_not_read_as_other():
     rec["metadata"]["resource_type"]["type"] = 7
     with pytest.raises(_http.UpstreamEnvelopeError, match="no Zenodo record in"):
         zenodo._check_record(rec)
+
+
+def test_a_bool_is_refused_where_zenodo_sends_an_int():
+    """``isinstance(True, int)`` holds, so an int field is checked by exact type: a
+    ``true`` file size or view count would otherwise read as 1."""
+    assert (zenodo._opt(True, int), zenodo._opt(False, int)) == (False, False)
+    # Positive control: an int, an absent value, and a bool where a bool belongs pass.
+    assert (zenodo._opt(7, int), zenodo._opt(None, int), zenodo._opt(True, bool)) == (
+        True,
+        True,
+        True,
+    )
+    zenodo._check_record(_FULL)
+    for path in (("stats", "version_views"), ("files", 0, "size")):
+        rec = copy.deepcopy(_FULL)
+        *parents, last = path
+        node = rec
+        for p in parents:
+            node = node[p]
+        node[last] = True
+        with pytest.raises(_http.UpstreamEnvelopeError, match="^no Zenodo record in "):
+            zenodo._check_record(rec)
 
 
 def test_an_empty_concept_doi_links_no_concept():

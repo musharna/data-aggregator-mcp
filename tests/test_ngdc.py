@@ -213,6 +213,40 @@ async def test_a_row_without_its_optional_fields_reads_as_empty():
     assert recs[1].accessions == ["CRA1"]
 
 
+@pytest.mark.asyncio
+async def test_a_blank_string_attribute_names_no_accession_or_data_type():
+    """``attrs`` gives one value as a bare string; a blank one is no value, not an
+    accession "  " for relate to read as evidence."""
+    assert ngdc._strings("  ") == []
+    assert ngdc._strings("CRA1") == ["CRA1"]  # positive control
+    blank = copy.deepcopy(_row()["attrs"])
+    blank["CrasAcc"], blank["DataType"] = " ", "\t"
+    one = copy.deepcopy(_row()["attrs"])
+    one["CrasAcc"], one["DataType"] = "CRA1", "Genome sequencing"
+    (_, recs), _ = await _search(_page(_row(attrs=blank), _row(id="PRJCA1", attrs=one)))
+    assert [(r.accessions, r.subjects) for r in recs] == [
+        ([], []),
+        (["CRA1"], ["Genome sequencing"]),
+    ]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("date", [20250605, ["2025-06-05"], None], ids=["int", "list", "null"])
+async def test_a_release_date_that_is_not_a_string_is_no_date(date):
+    """The row check does not type ``attrs``' values, so ``_normalize`` reads the release
+    date only as the string NGDC sends; anything else is no year and no last_updated,
+    not a failed page."""
+    attrs = copy.deepcopy(_row()["attrs"])
+    attrs["ReleaseDate"] = date
+    good = copy.deepcopy(_row()["attrs"])
+    good["ReleaseDate"] = "2025-06-05"
+    (_, recs), _ = await _search(_page(_row(attrs=attrs), _row(id="PRJCA1", attrs=good)))
+    assert [(r.year, r.last_updated) for r in recs] == [
+        (None, None),
+        (2025, "2025-06-05"),  # positive control: a string date reads as one
+    ]
+
+
 # --- live ------------------------------------------------------------------------------
 
 _live = pytest.mark.skipif(not LIVE, reason="set DATA_AGGREGATOR_MCP_LIVE=1 to run")
