@@ -453,6 +453,46 @@ async def test_resolve_says_why_a_guid_has_no_record() -> None:
     assert seen == ["/v2/nodes/abcde/"]  # the malformed id asked for nothing
 
 
+_EMBEDDED = "?embed=contributors&embed=license&embed=identifiers"
+
+
+async def test_a_record_is_asked_for_with_its_embeds_as_json_on_each_path() -> None:
+    """The contributors, licence and identifiers ``_normalize_node`` reads come embedded
+    only when asked for; a registration is asked for the same way on its own path."""
+    sent: list[tuple[str, str, str | None]] = []
+    node, reg = _load("osf_node_p3ahn"), _load("osf_registration_jyrua")
+    answers = {
+        "/v2/nodes/p3ahn/": httpx.Response(200, json=node),
+        "/v2/registrations/jyrua/": httpx.Response(200, json=reg),
+        "/v2/nodes/abcde/": httpx.Response(401),
+        "/v2/nodes/fghij/": httpx.Response(204),
+    }
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        sent.append((request.method, str(request.url), request.headers.get("accept")))
+        return answers.get(request.url.path, httpx.Response(404, json={"errors": []}))
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as c:
+        assert await osf._record(c, "p3ahn") == node
+        assert sent == [("GET", f"{osf.API}/nodes/p3ahn/{_EMBEDDED}", "application/json")]
+        sent.clear()
+        assert await osf._record(c, "jyrua") == reg
+        assert sent == [
+            ("GET", f"{osf.API}/nodes/jyrua/{_EMBEDDED}", "application/json"),
+            ("GET", f"{osf.API}/registrations/jyrua/{_EMBEDDED}", "application/json"),
+        ]
+        # A withheld record (401) and one answered with no content are withheld, not
+        # absent: neither is looked for as a registration.
+        sent.clear()
+        assert await osf._record(c, "abcde") is osf._WITHHELD
+        assert await osf._record(c, "fghij") is osf._WITHHELD
+        assert [u for _, u, _ in sent] == [
+            f"{osf.API}/nodes/abcde/{_EMBEDDED}",
+            f"{osf.API}/nodes/fghij/{_EMBEDDED}",
+        ]
+        assert await osf._record(c, "zzzzz") is osf._MISSING
+
+
 @pytest.mark.parametrize("status", [401, 403, 410])
 async def test_a_private_or_deleted_node_is_withheld_not_an_outage(status) -> None:
     """401/403: private, to an anonymous caller; 410: deleted. Each is the record
