@@ -149,7 +149,16 @@ def _broken_pages() -> list[dict]:
         body["data"][0].update(changes)
         return body
 
+    def first_card(card: object) -> dict:
+        body = copy.deepcopy(page)
+        body["data"][0] = card
+        return body
+
     return [
+        # A card that is not an object is no card, before any field is read.
+        first_card("https://osf.io/vrsjz"),
+        first_card(None),
+        first_card([page["data"][0]]),
         {},
         {"data": None, "meta": {"total": 0}},
         {"data": [], "meta": {}},  # no count: was a total of 0
