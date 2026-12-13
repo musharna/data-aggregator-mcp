@@ -796,3 +796,35 @@ def test_row_text_reads_a_collection_link_and_nothing_from_any_other_cell() -> N
     assert neurovault._row_text("Stutterers") == ("", "")
     assert neurovault._row_text("") == ("", "")
     assert neurovault._row_text('<a href="/collections/x/">Stutter</a>') == ("", "")
+
+
+def _hit(cid: str, title: str, description: str | None = None) -> DataResource:
+    return DataResource(
+        id=f"neurovault:{cid}",
+        source="neurovault",
+        kind="dataset",
+        title=title,
+        description=description,
+        access="open",
+        links=[Link(rel="landing_page", target_id=f"https://neurovault.org/collections/{cid}/")],
+    )
+
+
+async def test_a_table_row_is_the_whole_record_and_an_empty_description_is_none() -> None:
+    """``_normalize_row`` compared whole: the name unescaped, the description's markup and
+    runs of whitespace collapsed, a ``landing_page`` link, and no description where the
+    cell is empty, as in 37 of the 41 rows for "stutter" (mutmut survivors: an empty
+    description read as "XXXX", the link's rel renamed, #88)."""
+    name = '<a href="/collections/7/">Stutter &amp; fluency</a>'
+    desc = '<a href="/collections/7/">Adults who\r\n\r\nstutter &lt;b&gt;read&lt;/b&gt; aloud. </a>'
+    assert neurovault._normalize_row([name, 2, desc, "", ""]) == _hit(
+        "7", "Stutter & fluency", "Adults who stutter read aloud."
+    )
+    assert neurovault._normalize_row([name, 2, "", "", ""]) == _hit("7", "Stutter & fluency")
+    assert neurovault._normalize_row(['<a href="/collections/7/"> </a>', 0, ""]) == _hit("7", "7")
+    async with _site() as c:
+        total, hits = await neurovault.search(c, "stutter", size=2, offset=17)
+    assert (total, hits) == (
+        41,
+        [_hit("2369", "control to stutter"), _hit("4642", "Brown's stutterers")],
+    )
