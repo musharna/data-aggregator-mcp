@@ -840,3 +840,23 @@ async def test_every_table_request_asks_for_json() -> None:
         assert (await neurovault.search(c, "people who stutter"))[0] == 3
     assert len(seen) == 5
     assert [q.headers.get("Accept") for q in seen] == ["application/json"] * 5
+
+
+@pytest.mark.parametrize("query", ["", "  \t "])
+async def test_an_empty_query_pages_the_whole_table_with_one_request(query) -> None:
+    """A query of no words is the one-word branch with no word: one request whose search
+    text is empty (every collection), at the offset and size asked for (mutmut survivors:
+    ``words[0]`` read with no word, and "XXXX" sent for none, #88)."""
+    table = {"draw": 1, "recordsTotal": 21157, "recordsFiltered": 21157, "result": "ok"}
+    seen: list[httpx.Request] = []
+    async with _site(seen) as c:  # positive control: a one-word query sends its word
+        assert (await neurovault.search(c, "Stutter", size=2, offset=3))[0] == 41
+    async with _site(seen, table=httpx.Response(200, json={**table, "data": [_BOX_ROW]})) as c:
+        assert await neurovault.search(c, query, size=2, offset=3) == (
+            21157,
+            [_hit("1", "Stutter box", "x-ray of adults")],
+        )
+    assert [dict(q.url.params) for q in seen] == [
+        {"draw": "1", "start": "3", "length": "2", "search[value]": text}
+        for text in ("stutter", "")
+    ]
