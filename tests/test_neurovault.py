@@ -764,3 +764,22 @@ async def test_an_image_page_link_naming_the_host_again_is_followed_as_written()
             source="neurovault",
         )
     ]
+
+
+async def test_a_row_of_the_three_cells_read_is_a_row_and_two_are_not() -> None:
+    """A row needs the three cells the search reads (name, count, description); the table's
+    two trailing empty cells are not required. Three cells are a row and two are not
+    (mutmut survivors: ``> 3`` and ``>= 4``, #88)."""
+    name, desc = '<a href="/collections/7/">Stutter</a>', '<a href="/collections/7/">Words</a>'
+    assert neurovault._is_row([name, 2, desc])
+    assert neurovault._is_row([name, 2, desc, "", ""])
+    assert neurovault._is_row([name, 0, ""])
+    assert not neurovault._is_row([name, 2])
+    assert not neurovault._is_row((name, 2, desc))  # a list, not any sequence
+    table = {"draw": 1, "recordsTotal": 1, "recordsFiltered": 1, "result": "ok"}
+    async with _site(table=httpx.Response(200, json={**table, "data": [[name, 2, desc]]})) as c:
+        total, hits = await neurovault.search(c, "stutter")
+    assert (total, [(h.id, h.title, h.description) for h in hits]) == (
+        1,
+        [("neurovault:7", "Stutter", "Words")],
+    )
