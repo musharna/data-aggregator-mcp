@@ -828,3 +828,15 @@ async def test_a_table_row_is_the_whole_record_and_an_empty_description_is_none(
         41,
         [_hit("2369", "control to stutter"), _hit("4642", "Brown's stutterers")],
     )
+
+
+async def test_every_table_request_asks_for_json() -> None:
+    """The collection table is asked for with ``Accept: application/json``, on the one-word
+    page and on every count and scan of a several-word search, as the API's requests are
+    (mutmut survivors: the header dropped, #88)."""
+    seen: list[httpx.Request] = []
+    async with _site(seen) as c:
+        assert (await neurovault.search(c, "stutter", size=2))[0] == 41
+        assert (await neurovault.search(c, "people who stutter"))[0] == 3
+    assert len(seen) == 5
+    assert [q.headers.get("Accept") for q in seen] == ["application/json"] * 5
