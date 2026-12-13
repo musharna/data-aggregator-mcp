@@ -233,6 +233,7 @@ async def test_the_query_syntax_note_names_every_keyword_only_source_only_when_e
 ) -> None:
     monkeypatch.setattr(taxonomy, "resolve_taxon", AsyncMock(return_value=_PLANT))
     monkeypatch.setattr(router.query_understanding_mod, "expand", AsyncMock(return_value=["alt"]))
+    _only(monkeypatch, "zenodo", "dandi", "openml")
     for name in ("zenodo", "dandi", "openml"):
         _serve(monkeypatch, name, total=0)
     kw = {"query": "rna", "sources": ["zenodo", "dandi", "openml"], "multi_query": True}
@@ -250,6 +251,7 @@ async def test_a_multi_query_cursor_without_the_later_keys_continues_unfolded_wi
 ) -> None:
     """A multi-query cursor minted before collapse_mirrors and pd were stored."""
     monkeypatch.delenv("EMBEDDING_API_BASE", raising=False)
+    _only(monkeypatch, "zenodo")
     up = _serve(monkeypatch, "zenodo")
     old = _cursor.encode(
         {
@@ -318,6 +320,7 @@ async def test_a_multi_query_cursor_carries_every_setting_to_the_page_after_next
     monkeypatch.setattr(router.query_understanding_mod, "expand", AsyncMock(return_value=["alt"]))
     # Titles that name nothing of the search, so the match tiers tie and the re-rank
     # below sees the round-robin order it reverses.
+    _only(monkeypatch, "zenodo", "dandi")
     zen = _serve(monkeypatch, "zenodo", make=lambda q, i: _rec(f"zenodo:{q}:{i}", title="t"))
     # keyword-only: sent the variant before expansion
     dandi = _serve(monkeypatch, "dandi", make=lambda q, i: _rec(f"dandi:{q}:{i}", title="t"))
@@ -407,6 +410,43 @@ async def test_a_multi_query_cursor_names_facet_groups_only_when_a_facet_expande
     assert _cursor.decode(faceted.next_cursor)["fg"] == [["Zea mays", ["Zea mays", "maize"]]]
 
 
+async def test_a_single_query_cursor_names_facet_groups_only_when_a_facet_expanded_the_query(
+    monkeypatch,
+) -> None:
+    """The single-query twin of the test above: its cursor test searched with every facet,
+    so ``fg`` was there with or without its condition (#88: ``search_page`` mutant 665
+    wrote ``"fg": []`` into every cursor)."""
+    monkeypatch.setattr(taxonomy, "resolve_taxon", AsyncMock(return_value=_PLANT))
+    _only(monkeypatch, "zenodo")
+    _serve(monkeypatch, "zenodo")
+    async with _client() as client:
+        bare = await router.search_page(client, query="rna", size=2, sources=["zenodo"])
+        faceted = await router.search_page(
+            client, query="rna", size=2, sources=["zenodo"], organism="Zea mays"
+        )
+    assert _settings(_cursor.decode(bare.next_cursor)) == {
+        "q": "rna",
+        "eq": "rna",
+        "sources": ["zenodo"],
+        "organism": None,
+        "disease": None,
+        "tissue": None,
+        "chemical": None,
+        "assay": None,
+        "filters": {"published_after": None, "published_before": None, "kind": None},
+        "size": 2,
+        "rank": "relevance",
+        "collapse_mirrors": False,
+        "pd": True,
+        "pl": True,
+        "tt": True,
+        "dt": True,
+        "ps": True,
+        "aw": True,
+    }
+    assert _cursor.decode(faceted.next_cursor)["fg"] == [["Zea mays", ["Zea mays", "maize"]]]
+
+
 # --- the multi-query first page -------------------------------------------------------
 
 
@@ -426,6 +466,7 @@ async def test_a_multi_query_first_page_folds_mirrors_and_echoes_every_expansion
         seen.append(query)
         return 2, list(mirrors) if offset == 0 else []
 
+    _only(monkeypatch, "zenodo")
     monkeypatch.setattr(router._ADAPTERS["zenodo"], "search", search)
     async with _client() as client:
         page = await router.search_page(
@@ -454,6 +495,7 @@ async def test_a_multi_query_first_page_folds_mirrors_and_echoes_every_expansion
 async def test_a_multi_query_first_page_reports_a_facet_that_matched_nothing(monkeypatch) -> None:
     monkeypatch.setattr(router.query_understanding_mod, "expand", AsyncMock(return_value=["alt"]))
     monkeypatch.setattr(assay, "resolve_edam", AsyncMock(return_value=None))
+    _only(monkeypatch, "zenodo")
     _serve(monkeypatch, "zenodo", total=0)
     async with _client() as client:
         page = await router.search_page(
@@ -475,6 +517,7 @@ async def test_a_failed_lookup_is_recorded_for_every_multi_query_variant_not_rai
     ):
         monkeypatch.setattr(module, name, down)
     monkeypatch.setattr(router.query_understanding_mod, "expand", AsyncMock(return_value=["alt"]))
+    _only(monkeypatch, "zenodo")
     up = _serve(monkeypatch, "zenodo", total=0)
     async with _client() as client:
         page = await router.search_page(
@@ -586,6 +629,7 @@ async def test_the_callers_client_reaches_every_upstream_call(monkeypatch) -> No
         return resources, None
 
     monkeypatch.setattr(embeddings, "rerank", rerank)
+    _only(monkeypatch, "zenodo", "dandi")
     for name in ("zenodo", "dandi"):
         up = _Upstream(name, make=lambda q, i, n=name: _rec(f"{n}:{i}", organism=["Zea mays"]))
 
@@ -748,6 +792,7 @@ async def test_a_record_two_variants_both_return_is_emitted_once_and_advances_bo
 ) -> None:
     monkeypatch.setattr(router.query_understanding_mod, "expand", AsyncMock(return_value=["alt"]))
     monkeypatch.delenv("EMBEDDING_API_BASE", raising=False)  # no re-rank
+    _only(monkeypatch, "zenodo")
     # Titles that name nothing of the search: the match tiers tie, so round-robin order.
     _serve(
         monkeypatch,
@@ -1120,6 +1165,7 @@ async def test_operator_limit_notes_of_two_variants_are_joined_once_each(monkeyp
         "expand",
         AsyncMock(return_value=["scRNA-seq", "droplet AND scRNA-seq"]),
     )
+    _only(monkeypatch, "literature")
     _serve_literature(monkeypatch)
     async with _client() as client:
         page = await router.search_page(
@@ -1192,3 +1238,27 @@ async def test_an_archive_name_searches_every_source_that_holds_it_across_pages(
     assert first.errors["sources"] == rest.errors["sources"] == note
     assert "sources" not in plain.errors  # control: a source name adds no note
     assert {r.id for r in plain.results} == {r.id for r in dataone_hits}
+
+
+def test_two_archive_names_are_each_named_in_the_note_in_the_order_given() -> None:
+    """Every alias test named one archive, so nothing read how two are joined (#88:
+    ``_select`` mutant 27 rewrote the separator). A source name between them selects
+    itself and is not named; the selection keeps the order the names were given in."""
+    errors: dict[str, str] = {}
+    picked = router._select(["geo", "zenodo", "figshare"], errors)
+    assert list(picked) == ["omics", "zenodo", "datacite"]
+    assert errors == {
+        "sources": "archive names searched through the sources that hold them: geo -> omics; "
+        "figshare -> datacite. Results come from the whole source, not only that archive."
+    }
+    # Controls: source names alone select themselves with no note, and an empty list is
+    # refused, naming every source a caller could have picked.
+    errors = {}
+    assert list(router._select(["zenodo", "omics"], errors)) == ["zenodo", "omics"]
+    assert errors == {}
+    with pytest.raises(ValidationError) as refused:
+        router._select([])
+    assert str(refused.value) == (
+        "[ValidationError] sources must name at least one source (or be omitted for all): "
+        + ", ".join(router.available_sources())
+    )

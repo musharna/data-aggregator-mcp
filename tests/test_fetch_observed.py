@@ -24,6 +24,7 @@ from data_aggregator_mcp.errors import (
     ValidationError,
 )
 from data_aggregator_mcp.models import DataResource, FileEntry
+from tests._bounded import within
 
 
 def _record(*files: FileEntry, id_: str = "zenodo:1") -> DataResource:
@@ -58,15 +59,22 @@ def _tar_gz(name: str, data: bytes) -> bytes:
 # --- where files land -----------------------------------------------------------------
 
 
+def _plan(entries: list[FileEntry]) -> list[str]:
+    """``_plan_paths`` as posix strings, failing rather than hanging: its rename loop
+    ends only when a free name is found, and a mutant that never finds one (#88: four
+    timed out in the nightly) hung the first test to reach it."""
+    with within(2, "_plan_paths"):
+        planned = fetch_mod._plan_paths(entries)
+    return [p.as_posix() for p in planned]
+
+
 def test_a_file_where_a_directory_is_planned_is_renamed() -> None:
-    planned = fetch_mod._plan_paths(
-        [_entry("data/x.csv", "https://h/1"), _entry("DATA", "https://h/2")]
-    )
-    assert [p.as_posix() for p in planned] == ["data/x.csv", "DATA~82476a16"]
+    planned = _plan([_entry("data/x.csv", "https://h/1"), _entry("DATA", "https://h/2")])
+    assert planned == ["data/x.csv", "DATA~82476a16"]
 
 
 def test_a_clash_below_the_top_directory_renames_that_directory_by_its_full_path() -> None:
-    planned = fetch_mod._plan_paths(
+    planned = _plan(
         [
             _entry("a/Sub", "https://h/1"),
             _entry("a/sub/x.csv", "https://h/2"),
@@ -74,7 +82,7 @@ def test_a_clash_below_the_top_directory_renames_that_directory_by_its_full_path
         ]
     )
     # The tag hashes "a/sub|1": the directory's whole path, not just its own name.
-    assert [p.as_posix() for p in planned] == ["a/Sub", "a/sub~28ebbfa3/x.csv", "a/other.csv"]
+    assert planned == ["a/Sub", "a/sub~28ebbfa3/x.csv", "a/other.csv"]
 
 
 def test_a_rename_that_is_itself_taken_tries_the_next_tag() -> None:
@@ -86,7 +94,7 @@ def test_a_rename_that_is_itself_taken_tries_the_next_tag() -> None:
         _entry("lung~bd648524.h5ad", "https://h/l3x"),  # occupies l3's n=1 name
         _entry("lung.h5ad", "https://h/l3"),  # clashes twice: n=1 taken, n=2 free
     ]
-    assert [p.as_posix() for p in fetch_mod._plan_paths(entries)] == [
+    assert _plan(entries) == [
         "Lung.h5ad",
         "Lung~7f44cf9e.h5ad",
         "lung~bd648524.h5ad",
@@ -113,6 +121,21 @@ def test_a_file_name_is_scrubbed_to_a_path_inside_the_record_dir(
 ) -> None:
     rel = fetch_mod._relative_path(name)
     assert (rel.as_posix() if rel is not None else None) == expected
+
+
+@pytest.mark.parametrize("dest", [None, ""])
+def test_no_dest_means_the_default_cache_dir(dest: str | None, tmp_path: Path) -> None:
+    """Every fetch test passes ``dest`` so as not to write to the home cache, so nothing
+    read where a fetch without one lands (#88: ``_target_dir`` mutant 7 built
+    ``Path(None)``). ``_target_dir`` only computes the path; nothing is written."""
+    record = _record(id_="dataone:doi:10.5063/F1")
+    assert fetch_mod._target_dir(record, dest) == (
+        fetch_mod.DEFAULT_CACHE_DIR / "dataone" / "doi" / "10.5063" / "F1"
+    )
+    # Positive control: a dest given is the base instead.
+    assert fetch_mod._target_dir(record, str(tmp_path)) == (
+        tmp_path / "dataone" / "doi" / "10.5063" / "F1"
+    )
 
 
 async def test_a_resource_id_cannot_climb_out_of_the_cache_dir(tmp_path: Path) -> None:

@@ -88,6 +88,19 @@ async def test_no_note_for_a_one_word_query(monkeypatch) -> None:
     assert errors["all_words"].startswith("omicsdi matched nothing: it returns ")
 
 
+@pytest.mark.parametrize("query", [None, "", "tun"])
+def test_no_note_without_two_words_even_with_no_query(query: str | None) -> None:
+    """``query`` may be None (its type says so; ``search_page`` always passes a string),
+    and no test passed it, so a mutant reading ``None.split()`` survived (#88:
+    ``_all_words_note`` mutant 3)."""
+    assert router._all_words_note(["omics"], query, []) is None
+    # Positive control: two words, with the same empty source, give the whole note.
+    assert router._all_words_note(["omics"], "tardigrade tun", []) == (
+        "omics matched nothing: it returns only records holding every word of the query, "
+        "so a search with fewer words may find some"
+    )
+
+
 async def test_a_failed_stream_is_an_error_not_an_empty_match(monkeypatch) -> None:
     errors = await _errors(
         monkeypatch,
