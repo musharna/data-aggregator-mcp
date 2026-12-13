@@ -675,3 +675,17 @@ async def test_an_image_entry_that_is_not_an_object_is_an_outage() -> None:
         "3 tries: UpstreamEnvelopeError(\"no NeuroVault image list in {'count': 1, "
         "'next': None, 'previous': None, 'results': ['x']}\")"
     )
+
+
+def test_a_refused_image_list_is_named_whole_in_the_error() -> None:
+    """``_check_images`` names the refused body in its error, as the collection check does;
+    the parametrized refusal test matches only the error's leading words (mutmut survivor:
+    the message replaced by None, #88)."""
+    neurovault._check_images(_load("images_12207"))  # positive control
+    off = {"next": None, "results": [{"file": "https://example.org/a.nii.gz"}]}
+    with pytest.raises(_http.UpstreamEnvelopeError) as exc:
+        neurovault._check_images(off)
+    assert str(exc.value) == (
+        "no NeuroVault image list in {'next': None, 'results': [{'file': "
+        "'https://example.org/a.nii.gz'}]}"
+    )
