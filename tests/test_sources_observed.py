@@ -35,6 +35,7 @@ def test_every_declared_field_reaches_the_row_and_the_list_sources_entry() -> No
         default_license="CC0-1.0",
         default_license_policy="Stub policy — https://example.org/policy",
         boolean_query=False,
+        aliases=["stubarchive", "otherarchive", "stubarchive"],
     )
     assert spec.catalog_entry() == {
         "name": "stub",
@@ -56,6 +57,8 @@ def test_every_declared_field_reaches_the_row_and_the_list_sources_entry() -> No
     assert spec.default_license == "CC0-1.0"
     assert spec.default_license_policy == "Stub policy — https://example.org/policy"
     assert spec.boolean_query is False
+    # Archive names a caller may pass in ``sources=``, as a set (``ALIASES`` reads it).
+    assert spec.aliases == frozenset({"stubarchive", "otherarchive"})
 
 
 def test_an_undeclared_field_takes_the_default_every_real_row_relies_on() -> None:
@@ -86,6 +89,7 @@ def test_an_undeclared_field_takes_the_default_every_real_row_relies_on() -> Non
     assert spec.boolean_query is True
     assert spec.default_license is None
     assert spec.default_license_policy is None
+    assert spec.aliases == frozenset()  # names no archive but its own
 
 
 def _pushdown_stub(pushes: set[str], kind_values: set[str]) -> SimpleNamespace:
