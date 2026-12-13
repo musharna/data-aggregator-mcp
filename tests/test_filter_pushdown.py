@@ -473,6 +473,28 @@ async def test_live_kind_clauses_partition_the_upstream(adapter) -> None:
     assert sum(parts) == whole, (parts, whole)
 
 
+def test_kind_clause_quotes_on_request_and_has_no_clause_for_an_empty_map() -> None:
+    """#88: ``quoted=True`` is used only by zenodo's and datacite's ``DEPOSIT_CLAUSE``,
+    built at import, which mutmut's workers inherit, so a clause that never quoted
+    survived; and no test asked for ``other`` of an empty map, so ``NOT t:()`` (a parse
+    error upstream) survived in place of None. Called directly, each form compared whole."""
+    from data_aggregator_mcp import _pushdown
+
+    kinds = {"Dataset": "dataset", "Collection": "dataset", "Software": "software"}
+    assert _pushdown.kind_clause("t", kinds, "dataset", quoted=True) == (
+        't:("Collection" OR "Dataset")'
+    )
+    assert _pushdown.kind_clause("t", kinds, "dataset") == "t:(Collection OR Dataset)"
+    assert _pushdown.kind_clause("t", kinds, "other", quoted=True) == (
+        'NOT t:("Collection" OR "Dataset" OR "Software")'
+    )
+    assert _pushdown.kind_clause("t", kinds, "other") == "NOT t:(Collection OR Dataset OR Software)"
+    # No upstream type maps to the kind, so no clause: the post-filter decides.
+    assert _pushdown.kind_clause("t", {}, "other") is None
+    assert _pushdown.kind_clause("t", {}, "other", quoted=True) is None
+    assert _pushdown.kind_clause("t", kinds, "study") is None
+
+
 def test_blank_query_sends_the_clauses_alone() -> None:
     """Review finding: a filters-only search (blank query) sent ``() AND ...``, which
     DataCite rejects with HTTP 400 ("Encountered ')'"). A blank query adds no clause of
