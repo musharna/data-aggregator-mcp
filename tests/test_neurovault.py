@@ -645,3 +645,33 @@ async def test_only_neurovaults_permission_answer_reads_as_a_private_collection(
                 r"\(HTTP 403\)",
             ):
                 await neurovault.resolve(c, "neurovault:9572")
+
+
+# --- whole-module mutation sweep (#88) ---------------------------------------------------
+
+
+def test_dig_reads_a_path_through_objects_and_none_past_anything_else() -> None:
+    """``_dig`` follows keys through dicts only: a list, a string or a missing key on the
+    way reads None, never an error (mutmut survivor ``isinstance(...) or True``, #88)."""
+    assert neurovault._dig({"a": {"b": "x"}}, "a", "b") == "x"  # positive control
+    assert neurovault._dig({"file": "f"}, "file") == "f"
+    assert neurovault._dig({"a": "s"}, "a", "b") is None
+    assert neurovault._dig(["file"], "file") is None
+    assert neurovault._dig("file", "file") is None
+    assert neurovault._dig({}, "file") is None
+
+
+async def test_an_image_entry_that_is_not_an_object_is_an_outage() -> None:
+    """An image listing whose entry is a string is refused as an outage naming the body,
+    not let out as a bare ``AttributeError`` from reading ``.get`` on it."""
+    async with _site() as c:  # positive control: the served listing resolves
+        assert len((await neurovault.resolve(c, "neurovault:12207")).files) == 4
+    body = {"count": 1, "next": None, "previous": None, "results": ["x"]}
+    async with _site(**{_IMAGES: httpx.Response(200, json=body)}) as c:
+        with pytest.raises(UpstreamUnavailableError) as exc:
+            await neurovault.resolve(c, "neurovault:12207")
+    assert str(exc.value) == (
+        "[UpstreamUnavailableError] NeuroVault images returned an unparseable 200 body after "
+        "3 tries: UpstreamEnvelopeError(\"no NeuroVault image list in {'count': 1, "
+        "'next': None, 'previous': None, 'results': ['x']}\")"
+    )
