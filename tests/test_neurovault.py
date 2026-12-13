@@ -715,3 +715,52 @@ async def test_a_word_is_held_within_a_cell_never_across_the_name_and_descriptio
         total, hits = await neurovault.search(c, "stutter x-ray")
         assert (total, [h.id for h in hits]) == (1, ["neurovault:1"])  # positive control
         assert await neurovault.search(c, "stutter boxx") == (0, [])
+
+
+def test_https_moves_only_the_leading_host_to_https() -> None:
+    """``_https`` rewrites the URL's own scheme and host, once: the same host written again
+    inside the URL (a query value) is left as written (mutmut survivors: ``count`` dropped
+    or 2, #88)."""
+    host = "http://neurovault.org/"
+    assert neurovault._https(f"{host}media/images/1/a.nii.gz") == (  # positive control
+        "https://neurovault.org/media/images/1/a.nii.gz"
+    )
+    assert neurovault._https("https://neurovault.org/a") == "https://neurovault.org/a"
+    assert neurovault._https(f"{host}a?from={host}b&to={host}c") == (
+        f"https://neurovault.org/a?from={host}b&to={host}c"
+    )
+
+
+async def test_an_image_page_link_naming_the_host_again_is_followed_as_written() -> None:
+    """The ``next`` link is moved to https at its start only: a query value naming the host
+    keeps its own scheme in the URL asked for."""
+    inner = "http://neurovault.org/x"
+    first = {
+        "count": 2,
+        "next": f"http://neurovault.org{_IMAGES}?limit=100&offset=1&from={inner}",
+        "previous": None,
+        "results": [{"file": "http://neurovault.org/media/images/12207/a.nii.gz"}],
+    }
+    last = {"count": 2, "next": None, "previous": None, "results": []}
+    asked: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/api/collections/12207/":
+            return httpx.Response(200, json=_load("collection_12207"))
+        asked.append(str(request.url))
+        assert len(asked) <= 2, "the image listing did not stop"
+        return httpx.Response(200, json=last if "offset=1" in str(request.url) else first)
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as c:
+        r = await neurovault.resolve(c, "neurovault:12207")
+    assert asked == [
+        f"https://neurovault.org{_IMAGES}?limit=100",
+        f"https://neurovault.org{_IMAGES}?limit=100&offset=1&from={inner}",
+    ]
+    assert r.files == [
+        FileEntry(
+            name="a.nii.gz",
+            url="https://neurovault.org/media/images/12207/a.nii.gz",
+            source="neurovault",
+        )
+    ]
