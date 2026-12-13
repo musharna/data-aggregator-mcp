@@ -453,6 +453,29 @@ async def test_resolve_says_why_a_guid_has_no_record() -> None:
     assert seen == ["/v2/nodes/abcde/"]  # the malformed id asked for nothing
 
 
+@pytest.mark.parametrize("status", [401, 403, 410])
+async def test_a_private_or_deleted_node_is_withheld_not_an_outage(status) -> None:
+    """401/403: private, to an anonymous caller; 410: deleted. Each is the record
+    withheld, asked for once, never retried as an outage or looked for as a registration."""
+    seen: list[str] = []
+    records = {
+        "/v2/nodes/abcde/": httpx.Response(status, json={"errors": [{"detail": "x"}]}),
+        "/v2/nodes/7gpyb/": httpx.Response(200, json=_load("osf_node_7gpyb")),
+    }
+    async with _osf_api(records, seen) as c:
+        with pytest.raises(NotFoundError) as err:
+            await osf.resolve(c, "osf:abcde")
+        assert seen == ["/v2/nodes/abcde/"]
+        # Positive control: a served node on the same client resolves.
+        assert (await osf.resolve(c, "osf:7gpyb")).id == "osf:7gpyb"
+    assert str(err.value) == (
+        "[NotFoundError] OSF withholds abcde from anonymous callers: private or deleted"
+    )
+    gone = httpx.Response(status)
+    assert osf._withheld(gone) is True
+    assert [osf._withheld(httpx.Response(s)) for s in (200, 400, 404, 409, 411, 500)] == [False] * 6
+
+
 @pytest.mark.parametrize(
     ("path", "value"),
     [
