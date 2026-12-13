@@ -380,6 +380,45 @@ async def test_a_broken_dataset_answer_is_an_error_not_no_files(body):
         assert len(await dataverse.files(c, "10.7910/DVN/18ERYS")) == 1
 
 
+def test_opt_is_absent_or_the_kind_and_a_bool_is_no_int():
+    assert [dataverse._opt(v, int) for v in (None, 0, 7, True, False, 1.0, "7")] == [
+        True,
+        True,
+        True,
+        False,
+        False,
+        False,
+        False,
+    ]
+    assert [dataverse._opt(v, str) for v in (None, "", "x", 1)] == [True, True, True, False]
+    assert [dataverse._opt(v, dict) for v in (None, {}, [])] == [True, True, False]
+
+
+@pytest.mark.parametrize("field", ["filesize", "originalFileSize"])
+@pytest.mark.parametrize("value", [True, False])
+async def test_a_bool_file_size_is_a_broken_answer_not_a_size(field, value):
+    """JSON ``true`` is a bool, not a size of 1 byte."""
+    bad = copy.deepcopy(_EMBARGOED)
+    del bad["dataFile"]["embargo"]
+    bad["dataFile"][field] = value
+    async with _serving({_DATASETS: (200, _dataset(bad))}, []) as c:
+        with pytest.raises(UpstreamUnavailableError, match=_DATASET_BROKEN):
+            await dataverse.files(c, "10.7910/DVN/18ERYS")
+    # Positive control: an int size of the same file is read as its size.
+    bad["dataFile"][field] = 1
+    async with _serving({_DATASETS: (200, _dataset(bad))}, []) as c:
+        got = await dataverse.files(c, "10.7910/DVN/18ERYS")
+    size = {"filesize": 3854043, "originalFileSize": 1}[field]
+    assert got == [
+        FileEntry(
+            name="Study2_populism.sav",
+            size=size,
+            url=f"{_DL}/14242078?format=original",
+            checksum="md5:9e6a0bbf9bfb83c6ae62f708fcd76953",
+        )
+    ]
+
+
 @pytest.mark.parametrize(
     "body",
     [{}, {"status": "OK", "data": None}, {"status": "OK", "data": {"label": "a.jpg"}}],
