@@ -80,6 +80,27 @@ def test_unparseable_hostname_is_treated_as_non_loopback() -> None:
     assert http_transport._is_loopback("not-an-ip") is False
 
 
+@pytest.mark.parametrize(
+    ("host", "loopback"),
+    [
+        # A bracketed IPv6 literal, as a URL writes it, is the address inside.
+        ("[::1]", True),
+        ("[127.0.0.1]", True),
+        ("127.0.0.1", True),
+        ("::1", True),
+        # Only the brackets are taken off: padding or letters around a loopback
+        # address make a string that is not an address, so it is not loopback (#88).
+        (" 127.0.0.1", False),
+        ("127.0.0.1 ", False),
+        ("X127.0.0.1", False),
+        ("::1X", False),
+        ("[::2]", False),
+    ],
+)
+def test_is_loopback_strips_only_the_brackets(host: str, loopback: bool) -> None:
+    assert http_transport._is_loopback(host) is loopback
+
+
 def test_explicit_origins_are_not_overridden() -> None:
     settings = http_transport.build_security_settings(
         "127.0.0.1", 8000, allow_origins=["https://app.example.com"]
