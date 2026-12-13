@@ -783,3 +783,16 @@ async def test_a_row_of_the_three_cells_read_is_a_row_and_two_are_not() -> None:
         1,
         [("neurovault:7", "Stutter", "Words")],
     )
+
+
+def test_row_text_reads_a_collection_link_and_nothing_from_any_other_cell() -> None:
+    """A link cell gives its collection id and unescaped, trimmed text; a cell that is not
+    a collection link gives an empty id and text, not a made-up one (mutmut survivors:
+    ``("XXXX", "")`` and ``("", "XXXX")``, #88)."""
+    assert neurovault._row_text('<a href="/collections/12207/"> Fluency &amp; Stutter </a>') == (
+        "12207",
+        "Fluency & Stutter",
+    )
+    assert neurovault._row_text("Stutterers") == ("", "")
+    assert neurovault._row_text("") == ("", "")
+    assert neurovault._row_text('<a href="/collections/x/">Stutter</a>') == ("", "")
