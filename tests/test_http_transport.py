@@ -25,6 +25,7 @@ import pytest
 from mcp import ClientSession
 from mcp.client.streamable_http import streamable_http_client
 from mcp.server.streamable_http_manager import StreamableHTTPSessionManager
+from mcp.server.transport_security import TransportSecuritySettings
 from starlette.applications import Starlette
 
 from data_aggregator_mcp import __version__, http_transport
@@ -115,6 +116,40 @@ def test_dns_rebinding_protection_is_never_disabled() -> None:
     for kwargs in ({}, {"allow_hosts": ["h:1"]}, {"allow_origins": ["https://o"]}):
         settings = http_transport.build_security_settings("127.0.0.1", 1, **kwargs)  # type: ignore[arg-type]
         assert settings.enable_dns_rebinding_protection is True
+
+
+def test_protection_is_switched_on_by_us_not_by_the_sdk_default(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The SDK defaults ``enable_dns_rebinding_protection`` to True today, so a settings
+    object built without naming it reads as protected too: dropping the argument survived
+    the nightly (#88). Against a settings class whose default is off, every path must still
+    come back on, with the whole allowlists it derives."""
+
+    class OffByDefault(TransportSecuritySettings):
+        enable_dns_rebinding_protection: bool = False
+
+    assert OffByDefault().enable_dns_rebinding_protection is False  # the probe is real
+    monkeypatch.setattr(http_transport, "TransportSecuritySettings", OffByDefault)
+    assert http_transport.build_security_settings("127.0.0.1", 8000) == OffByDefault(
+        enable_dns_rebinding_protection=True,
+        allowed_hosts=["127.0.0.1:8000", "localhost:8000", "[::1]:8000"],
+        allowed_origins=[
+            "http://127.0.0.1:8000",
+            "http://localhost:8000",
+            "http://[::1]:8000",
+            "https://127.0.0.1:8000",
+            "https://localhost:8000",
+            "https://[::1]:8000",
+        ],
+    )
+    assert http_transport.build_security_settings(
+        "0.0.0.0", 8000, ["mcp.example.com:8000"], ["https://app.example.com"]
+    ) == OffByDefault(
+        enable_dns_rebinding_protection=True,
+        allowed_hosts=["mcp.example.com:8000"],
+        allowed_origins=["https://app.example.com"],
+    )
 
 
 async def test_lifespan_installs_the_shared_http_client() -> None:
