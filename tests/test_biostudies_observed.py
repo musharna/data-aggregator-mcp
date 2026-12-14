@@ -178,6 +178,46 @@ async def test_a_body_whose_shape_the_walk_cannot_read_is_an_outage(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("endpoint", "service", "body"),
+    [
+        ("search", "BioStudies search", {"hits": [{"title": "t"}], "totalHits": 1}),
+        ("search", "BioStudies search", {"hits": [{"accession": ""}], "totalHits": 1}),
+        ("study", "BioStudies resolve", {}),
+        ("study", "BioStudies resolve", {"accno": None, "section": {}}),
+    ],
+    ids=["hit-without-accession", "hit-accession-empty", "study-empty", "study-accno-null"],
+)
+async def test_a_hit_or_study_naming_no_accession_is_an_outage(
+    endpoint: str, service: str, body: dict, no_sleep: None
+) -> None:
+    """A record is named by its accession: without one, the hit or study was read as the
+    record ``biostudies:``, whose landing link is the bare ``/studies/`` page and which
+    neither resolves nor cites. Found by the property fuzz (an id that names no record).
+    Now a malformed body: retried, then named. Positive control: the real search and the
+    real study resolve to records named by their accessions."""
+    async with httpx.AsyncClient(transport=_server([])) as c:
+        _, hits = await biostudies.search(c, "x")
+        study = await biostudies.resolve(c, "biostudies:S-BIAD8")
+    assert [r.id for r in hits] == [f"biostudies:{h['accession']}" for h in SEARCH["hits"]]
+    assert study.id == "biostudies:S-BIAD8"
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json=body)
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as c:
+        with pytest.raises(UpstreamUnavailableError) as err:
+            if endpoint == "search":
+                await biostudies.search(c, "x")
+            else:
+                await biostudies.resolve(c, "biostudies:S-BIAD8")
+    assert str(err.value).startswith(
+        f"[UpstreamUnavailableError] {service} returned an unparseable 200 body after 2 tries: "
+        "UpstreamEnvelopeError("
+    )
+
+
+@pytest.mark.asyncio
 async def test_a_file_list_answering_an_error_envelope_is_an_outage(no_sleep: None) -> None:
     """A list endpoint returning ``{"detail": ...}`` where rows were promised is a
     malformed body, never rows: extending by a dict would add its keys, which the file

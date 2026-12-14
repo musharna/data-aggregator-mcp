@@ -223,12 +223,22 @@ def _readable_files(raw: Any) -> bool:
     )
 
 
+def _names_a_record(value: object) -> bool:
+    """An accession that names a record: without one it was read as ``biostudies:``."""
+    return isinstance(value, str) and bool(value.strip())
+
+
 def _check_study(body: dict[str, Any]) -> None:
-    """A study the walks can read: a section that is an object (or absent), and on it,
-    every subsection and every link, ``attributes`` that is a list and files keyed by
-    text. Items of a list that are not objects are skipped by the walks, by design."""
+    """A study named by its accession, that the walks can read: a section that is an
+    object (or absent), and on it, every subsection and every link, ``attributes`` that is
+    a list and files keyed by text. Items of a list that are not objects are skipped by
+    the walks, by design."""
     section = body.get("section")
-    ok = _readable_node(body) and (section is None or isinstance(section, dict))
+    ok = (
+        _names_a_record(body.get("accno"))
+        and _readable_node(body)
+        and (section is None or isinstance(section, dict))
+    )
     if ok and section:
         ok = all(
             _readable_node(node) and _readable_files(node.get("files"))
@@ -247,9 +257,16 @@ def _check_file_list(rows: list[Any]) -> None:
 
 
 def _check_hits(body: dict[str, Any]) -> None:
-    """Hits that are not objects are skipped, but ``hits`` itself is the list."""
+    """Hits that are not objects are skipped, but ``hits`` itself is the list, and a hit
+    names its record by its accession."""
     hits = body.get("hits")
-    if not (hits is None or isinstance(hits, list)):
+    if not (
+        hits is None
+        or (
+            isinstance(hits, list)
+            and all(not isinstance(h, dict) or _names_a_record(h.get("accession")) for h in hits)
+        )
+    ):
         raise _http.UpstreamEnvelopeError(f"no BioStudies hit list in {body!r:.200}")
 
 

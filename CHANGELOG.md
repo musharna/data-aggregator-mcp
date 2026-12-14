@@ -94,7 +94,8 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   path was a list or an object (inline or in an external file list) escaped as
   `KeyError`, `TypeError` or `AttributeError`. Each is now retried, then reported as
   `UpstreamUnavailableError` naming the BioStudies call. Items of a list that are not
-  objects are still skipped, as before.
+  objects are still skipped, as before. A hit or study with no accession, which was
+  read as the record `biostudies:` (it neither resolves nor cites), is an outage too.
 - **A malformed CELLxGENE collection is an outage, not a bare Python error.** A
   collection whose description, DOI or label was a number, whose consortia, datasets
   or links held `null`, or whose publisher metadata or asset URL was not of the type
