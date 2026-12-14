@@ -115,6 +115,108 @@ async def test_an_outage_is_tried_twice_and_named(
     assert not any(r.url.path.endswith("non-smlm_data.json") for r in seen)
 
 
+def _study(section: object, **top: object) -> dict:
+    return {"accno": "S-BIAD8", "section": section, **top}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("endpoint", "service", "body"),
+    [
+        ("search", "BioStudies search", {"hits": {"x": 1}, "totalHits": 1}),
+        ("search", "BioStudies search", {"hits": 1}),
+        ("study", "BioStudies resolve", _study({}, attributes=1)),
+        ("study", "BioStudies resolve", _study(1)),
+        ("study", "BioStudies resolve", _study({"subsections": [[{"attributes": 1}]]})),
+        ("study", "BioStudies resolve", _study({"links": [[{"url": "E-1", "attributes": 1}]]})),
+        ("study", "BioStudies resolve", _study({"files": [[{"path": ["a.tif"]}]]})),
+        ("list", "BioStudies file list", [[{"path": {"a": 1}}]]),
+    ],
+    ids=[
+        "search-hits-an-object-KeyError",
+        "search-hits-a-number-TypeError",
+        "study-attributes-a-number-TypeError",
+        "study-section-a-number-AttributeError",
+        "subsection-attributes-a-number-TypeError",
+        "link-attributes-a-number-TypeError",
+        "file-path-a-list-TypeError",
+        "listed-file-path-an-object-TypeError",
+    ],
+)
+async def test_a_body_whose_shape_the_walk_cannot_read_is_an_outage(
+    endpoint: str, service: str, body: object, no_sleep: None
+) -> None:
+    """The study walk skips what is not an object inside a list (BioStudies nests lists
+    of lists), but a section that is not an object, ``attributes`` that is not a list, a
+    file whose path is not text, or ``hits`` that is not a list is a malformed body:
+    retried, then named. Found by the property fuzz: each escaped as the bare error its
+    id names. Positive control: the real search and the real file-list study resolve."""
+    async with httpx.AsyncClient(transport=_server([])) as c:
+        assert len((await biostudies.search(c, "x"))[1]) == len(SEARCH["hits"])
+        assert len((await biostudies.resolve(c, "biostudies:S-BIAD8")).files) == 7
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        path = request.url.path
+        if path.endswith("/search"):
+            kind, real = "search", SEARCH
+        elif path.startswith("/biostudies/api/v1/studies/"):
+            kind, real = "study", FL_STUDY
+        else:
+            kind, real = "list", FILE_LISTS[path.rsplit("/", 1)[-1]]
+        return httpx.Response(200, json=body if kind == endpoint else real)
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as c:
+        with pytest.raises(UpstreamUnavailableError) as err:
+            if endpoint == "search":
+                await biostudies.search(c, "x")
+            else:
+                await biostudies.resolve(c, "biostudies:S-BIAD8")
+    assert str(err.value).startswith(
+        f"[UpstreamUnavailableError] {service} returned an unparseable 200 body after 2 tries: "
+        "UpstreamEnvelopeError("
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("endpoint", "service", "body"),
+    [
+        ("search", "BioStudies search", {"hits": [{"title": "t"}], "totalHits": 1}),
+        ("search", "BioStudies search", {"hits": [{"accession": ""}], "totalHits": 1}),
+        ("study", "BioStudies resolve", {}),
+        ("study", "BioStudies resolve", {"accno": None, "section": {}}),
+    ],
+    ids=["hit-without-accession", "hit-accession-empty", "study-empty", "study-accno-null"],
+)
+async def test_a_hit_or_study_naming_no_accession_is_an_outage(
+    endpoint: str, service: str, body: dict, no_sleep: None
+) -> None:
+    """A record is named by its accession: without one, the hit or study was read as the
+    record ``biostudies:``, whose landing link is the bare ``/studies/`` page and which
+    neither resolves nor cites. Found by the property fuzz (an id that names no record).
+    Now a malformed body: retried, then named. Positive control: the real search and the
+    real study resolve to records named by their accessions."""
+    async with httpx.AsyncClient(transport=_server([])) as c:
+        _, hits = await biostudies.search(c, "x")
+        study = await biostudies.resolve(c, "biostudies:S-BIAD8")
+    assert [r.id for r in hits] == [f"biostudies:{h['accession']}" for h in SEARCH["hits"]]
+    assert study.id == "biostudies:S-BIAD8"
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json=body)
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as c:
+        with pytest.raises(UpstreamUnavailableError) as err:
+            if endpoint == "search":
+                await biostudies.search(c, "x")
+            else:
+                await biostudies.resolve(c, "biostudies:S-BIAD8")
+    assert str(err.value).startswith(
+        f"[UpstreamUnavailableError] {service} returned an unparseable 200 body after 2 tries: "
+        "UpstreamEnvelopeError("
+    )
+
+
 @pytest.mark.asyncio
 async def test_a_file_list_answering_an_error_envelope_is_an_outage(no_sleep: None) -> None:
     """A list endpoint returning ``{"detail": ...}`` where rows were promised is a

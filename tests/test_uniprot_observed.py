@@ -165,3 +165,55 @@ async def test_resolve_names_the_entry_it_could_not_find():
         with pytest.raises(NotFoundError) as err:
             await uniprot.resolve(c, "uniprot:q12345")
     assert str(err.value) == "[NotFoundError] UniProtKB entry Q12345 is inactive (DELETED)"
+
+
+@pytest.mark.parametrize(
+    ("call", "body"),
+    [
+        (uniprot.search, {"results": [{}]}),
+        (uniprot.search, {"results": [1]}),
+        (uniprot.search, {"results": [{**_ENTRY, "organism": "Homo sapiens"}]}),
+        (uniprot.search, {"results": [{**_ENTRY, "genes": [{"geneName": {"value": 7}}]}]}),
+        (uniprot.search, {}),
+        (uniprot.resolve, {}),
+        (uniprot.resolve, {**_ENTRY, "proteinDescription": "Insulin"}),
+        (uniprot.resolve, {"entryType": "Inactive", "inactiveReason": "DELETED"}),
+        (
+            uniprot.resolve,
+            {"entryType": "Inactive", "primaryAccession": "P01308", "inactiveReason": "DELETED"},
+        ),
+    ],
+    ids=[
+        "search-no-accession-KeyError",
+        "search-row-not-an-object-TypeError",
+        "search-organism-a-string-AttributeError",
+        "search-gene-name-not-text-pydantic",
+        "search-no-result-list-read-as-no-hits",
+        "resolve-no-accession-KeyError",
+        "resolve-description-a-string-AttributeError",
+        "resolve-inactive-reason-a-string-AttributeError",
+        "resolve-inactive-with-accession-reason-a-string-AttributeError",
+    ],
+)
+async def test_a_body_that_is_not_an_entry_is_retried_then_an_outage(call, body):
+    """A 200 whose entry lacks its accession, or holds a field at a type ``_normalize`` does
+    not read, is a malformed answer: retried, then an outage that names the service. Found
+    by the property fuzz: each escaped as the bare error its id names, so a search reported
+    ``uniprot: KeyError: 'primaryAccession'`` and a resolve over MCP answered only
+    ``'primaryAccession'``; a page with no ``results`` list read as zero hits. Positive
+    control: the same request answered with a well-formed entry succeeds."""
+    service = "UniProt search" if call is uniprot.search else "UniProt resolve"
+    server = _Server(httpx.Response(200, json=body))
+    async with server.client() as c:
+        with pytest.raises(UpstreamUnavailableError) as err:
+            await call(c, "uniprot:P01308")
+    assert str(err.value).startswith(
+        f"[UpstreamUnavailableError] {service} returned an unparseable 200 body after 2 tries: "
+        "UpstreamEnvelopeError("
+    )
+    assert len(server.requests) == uniprot.MAX_RETRIES
+    good = {"results": [_ENTRY]} if call is uniprot.search else _ENTRY
+    async with _Server(httpx.Response(200, json=good)).client() as c:
+        out = await call(c, "uniprot:P01308")
+    rec = out[1][0] if call is uniprot.search else out
+    assert (rec.id, rec.title) == ("uniprot:P01308", "Insulin")
