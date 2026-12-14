@@ -101,7 +101,7 @@ async def test_a_multi_query_page_without_embeddings_keeps_the_tiers(monkeypatch
     monkeypatch.setattr(
         router.query_understanding_mod, "expand", AsyncMock(return_value=["RNA-seq"])
     )
-    monkeypatch.setattr(router.embeddings, "embed", AsyncMock(return_value=None))
+    monkeypatch.setattr(router.embeddings, "embed", AsyncMock(return_value=(None, "down")))
     _serve(monkeypatch, "zenodo", _ZENODO)
     _serve(monkeypatch, "gbif", _GBIF)
     async with _client() as client:
@@ -112,7 +112,7 @@ async def test_a_multi_query_page_without_embeddings_keeps_the_tiers(monkeypatch
             sources=["zenodo", "gbif"],
             multi_query=True,
         )
-    assert "semantic" in page.errors
+    assert page.errors["semantic"] == "semantic re-rank unavailable: down"
     assert [r.id for r in page.results] == ["gbif:1", "gbif:2", "zenodo:1", "zenodo:2"]
 
 

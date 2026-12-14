@@ -130,6 +130,11 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `citation: null` alike for a record with no DOI, a format the DOI's agency does
   not serve, an empty answer and a doi.org outage, and the reason went only to the
   server log. `citation` is still `null`, and `errors.citation` now says which.
+- **A semantic re-rank that did not run says why.** `errors.semantic` read
+  "no embedding endpoint configured or embed failed" whatever the cause, so an
+  endpoint refusing its key, answering a malformed body or set to a non-http URL
+  looked the same as none set; the cause was in the server log alone. It now names
+  the cause and the endpoint's error, with the key redacted if the endpoint echoes it.
 
 ## [0.76.0] - 2026-11-13
 

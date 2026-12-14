@@ -127,7 +127,7 @@ async def test_a_local_embedding_endpoint_is_read_while_records_there_stay_refus
     origin, hits = model
     monkeypatch.setenv("EMBEDDING_API_BASE", f"{origin}/v1/")
     async with server._http_client() as client:
-        assert await embeddings.embed(client, ["q", "a"]) == [[1.0, 0.0], [1.0, 1.0]]
+        assert await embeddings.embed(client, ["q", "a"]) == ([[1.0, 0.0], [1.0, 1.0]], None)
         with pytest.raises(ValidationError, match=_REFUSED):
             await client.get(f"{origin}/api/tags")
     assert hits == ["POST /v1/embeddings"]

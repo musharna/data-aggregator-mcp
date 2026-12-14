@@ -199,7 +199,8 @@ TOOLS: list[types.Tool] = [
                         "what matched). "
                         "'semantic' re-ranks the fetched page by embedding similarity to the "
                         "query (needs EMBEDDING_API_BASE; degrades to relevance order with an "
-                        "errors['semantic'] note if unconfigured). In semantic mode pagination "
+                        "errors['semantic'] note saying why if unconfigured or the endpoint "
+                        "fails). In semantic mode pagination "
                         "is window-based (each page consumes its full fetched window)."
                     ),
                 },

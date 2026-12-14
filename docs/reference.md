@@ -28,7 +28,8 @@ within 20 s"); the page is served without it.
   Hits that name as much stay in the sources' own order, taken in turn, and
   nothing is dropped. `semantic` re-ranks the fetched page by embedding
   similarity to the query; it needs `EMBEDDING_API_BASE` and falls back to
-  `relevance` order otherwise.
+  `relevance` order otherwise, with `errors['semantic']` saying why (no endpoint, a
+  malformed setting, or the endpoint's own error, any key it echoes redacted).
 - `understand` — opt into LLM query understanding (default false). A free-text
   query is **normalized** into a focused keyword query: conversational fluff
   (`"I'm looking for…"`, `"where can I find…"`) is stripped while the scientific
