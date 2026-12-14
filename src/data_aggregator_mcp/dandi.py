@@ -63,6 +63,89 @@ async def _get_json(
     )
 
 
+def _text(v: object) -> bool:
+    return v is None or isinstance(v, str)
+
+
+def _is_version(v: object) -> bool:
+    return v is None or (isinstance(v, dict) and _text(v.get("name")) and _text(v.get("version")))
+
+
+def _is_dandiset(d: object, *, named: bool) -> bool:
+    """Every field ``_normalize_listing`` and ``resolve`` read off a dandiset, at the
+    type they read it as (absent or null is fine). A search row must name its dandiset
+    (``named``); a detail without one is "no such dandiset", which resolve says itself."""
+    if not isinstance(d, dict):
+        return False
+    ident = d.get("identifier")
+    return (
+        (isinstance(ident, str) and bool(ident) if named else _text(ident))
+        and _text(d.get("created"))
+        and _text(d.get("modified"))
+        and _is_version(d.get("most_recent_published_version"))
+        and _is_version(d.get("draft_version"))
+    )
+
+
+def _check_page(body: dict) -> None:
+    # type() rather than isinstance(): bool is an int subclass, and `true` is no count.
+    results = body.get("results")
+    if not (
+        type(body.get("count")) is int
+        and isinstance(results, list)
+        and all(_is_dandiset(d, named=True) for d in results)
+    ):
+        raise _http.UpstreamEnvelopeError(f"no DANDI dandiset list in {body!r:.200}")
+
+
+def _check_detail(body: dict) -> None:
+    if not _is_dandiset(body, named=False):
+        raise _http.UpstreamEnvelopeError(f"no DANDI dandiset in {body!r:.200}")
+
+
+def _is_contributor(c: object) -> bool:
+    return (
+        isinstance(c, dict)
+        and _text(c.get("name"))
+        and (c.get("roleName") is None or isinstance(c.get("roleName"), list))
+    )
+
+
+def _check_info(body: dict) -> None:
+    meta = body.get("metadata")
+    people = meta.get("contributor") if isinstance(meta, dict) else None
+    if not (
+        meta is None
+        or (
+            isinstance(meta, dict)
+            and all(_text(meta.get(k)) for k in ("name", "doi", "url"))
+            and (people is None or (isinstance(people, list) and all(map(_is_contributor, people))))
+        )
+    ):
+        raise _http.UpstreamEnvelopeError(f"no DANDI version metadata in {body!r:.200}")
+
+
+def _is_asset(a: object) -> bool:
+    if not isinstance(a, dict):
+        return False
+    meta = a.get("metadata")
+    digest = meta.get("digest") if isinstance(meta, dict) else None
+    size = a.get("size")
+    return (
+        _text(a.get("asset_id"))
+        and _text(a.get("path"))
+        and (size is None or type(size) is int)
+        and (meta is None or isinstance(meta, dict))
+        and (digest is None or (isinstance(digest, dict) and _text(digest.get("dandi:sha2-256"))))
+    )
+
+
+def _check_assets(body: dict) -> None:
+    results = body.get("results")
+    if not (isinstance(results, list) and all(_is_asset(a) for a in results)):
+        raise _http.UpstreamEnvelopeError(f"no DANDI asset list in {body!r:.200}")
+
+
 def _active_version(d: dict) -> dict:
     """The version to describe: prefer the published one, else the draft."""
     return d.get("most_recent_published_version") or d.get("draft_version") or {}
@@ -99,9 +182,9 @@ async def search(
         # No not_found_returns: a 404 on the LIST endpoint means it moved (an outage);
         # a search that matches nothing is a 200 with count 0.
         expect=dict,
+        check=_check_page,
     )
-    results = body.get("results") or []
-    total = body.get("count", len(results))
+    results, total = body["results"], body["count"]
     sliced = results[offset % capped :] if capped else results
     return total, [compact(_normalize_listing(d)) for d in sliced]
 
@@ -137,9 +220,10 @@ async def _asset_manifest(client: httpx.AsyncClient, ident: str, version: str) -
         # No not_found_returns: this version was just read off the dandiset itself,
         # so a 404 here is a failure, not "the dandiset has no assets".
         expect=dict,
+        check=_check_assets,
     )
     out: list[FileEntry] = []
-    for a in body.get("results") or []:
+    for a in body["results"]:
         aid = a.get("asset_id")
         if not aid:
             continue
@@ -169,6 +253,7 @@ async def resolve(client: httpx.AsyncClient, resource_id: str) -> DataResource:
         # `null` or `[]` must not read as that 404.
         not_found_returns=None,
         expect=dict,
+        check=_check_detail,
     )
     if not detail or not detail.get("identifier"):
         raise NotFoundError(f"DANDI has no dandiset {ident}")
@@ -182,6 +267,7 @@ async def resolve(client: httpx.AsyncClient, resource_id: str) -> DataResource:
         # Anything but an object on a 200 is a broken answer, not missing metadata.
         not_found_returns={},
         expect=dict,
+        check=_check_info,
     )
     meta = info.get("metadata") or {}
     return DataResource(

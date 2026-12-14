@@ -81,6 +81,13 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   reported `uniprot` failed with that text, and a `resolve` answered only
   `'primaryAccession'`. A search page without its `results` list read as zero hits.
   Each is now retried, then reported as `UpstreamUnavailableError` naming UniProt.
+- **A malformed DANDI answer is an outage, not a bare Python error.** A search row,
+  dandiset detail, version-info or asset listing holding a field at a type the
+  adapter does not read (a row that is `null`, a version that is a list, `metadata`
+  that is a list, an asset id that is a number) escaped as `AttributeError` or
+  pydantic's `ValidationError`, and a search whose `count` was `null` returned `null`
+  as its total. Each is now retried, then reported as `UpstreamUnavailableError`
+  naming the DANDI call.
 
 ## [0.76.0] - 2026-11-13
 
