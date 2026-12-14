@@ -165,6 +165,36 @@ async def test_an_article_that_carries_no_doi_is_not_attached(caplog):
         assert await figshare.files(c, doi) == _GRIFFITH_FILES
 
 
+def test_a_doi_key_keeps_the_version_only_when_versioned():
+    """Compared case-folded and trimmed; the ``.vN`` is part of a versioned DOI's key
+    (the version asked for is the version that must answer) and dropped otherwise."""
+    doi = " 10.6084/M9.Figshare.22306426.V2 "
+    assert figshare._doi_key(doi, True) == "10.6084/m9.figshare.22306426.v2"
+    assert figshare._doi_key(doi, False) == "10.6084/m9.figshare.22306426"
+
+
+@pytest.mark.asyncio
+async def test_a_version_answered_with_another_versions_doi_is_not_attached(caplog):
+    """``.v2`` asks ``/versions/2``; an answer carrying ``.v1`` is not shown to be v2, so
+    its files are not attached, though the two DOIs differ only in the version."""
+    doi = "10.57831/22306426.v2"
+    url = f"{_API}/22306426/versions/2"
+    seen: list[str] = []
+    other = dict(_GRIFFITH, doi="10.57831/22306426.v1")
+    async with _serving({url: (200, other)}, seen) as c:
+        with caplog.at_level(logging.WARNING, logger="data_aggregator_mcp.figshare"):
+            assert await figshare.files(c, doi) == []
+    assert caplog.messages == [
+        "figshare article 22306426 carries DOI '10.57831/22306426.v1', not the requested "
+        "'10.57831/22306426.v2'; no files attached"
+    ]
+    # control: the version asked for, in another case, is attached
+    mine = dict(_GRIFFITH, doi="10.57831/22306426.V2")
+    async with _serving({url: (200, mine)}, seen) as c:
+        assert await figshare.files(c, doi) == _GRIFFITH_FILES
+    assert seen == [f"GET {url}", f"GET {url}"]
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
     "body",
