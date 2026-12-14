@@ -14,6 +14,8 @@ jobs:
         with:
           python-version: ${{ matrix.python-version }}
       - run: uv sync --extra dev --extra operate
+      # Test dependencies outside uv.lock (Hypothesis); `uv run` keeps them (inexact sync).
+      - run: uv pip install -r requirements-dev.txt
       - run: uv run ruff check .
       - run: uv run ruff format --check .
       - name: Types (mypy)

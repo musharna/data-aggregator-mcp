@@ -277,3 +277,56 @@ async def test_outage_is_retried_twice_and_names_the_call(call, service):
         == f"[UpstreamUnavailableError] {service} exhausted 2 retries (last HTTP 503)"
     )
     assert len(srv.requests) == cellxgene.MAX_RETRIES
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("call", "service", "fields"),
+    [
+        ("search", "CELLxGENE search", {"consortia": 1}),
+        ("search", "CELLxGENE search", {"consortia": [None]}),
+        ("search", "CELLxGENE search", {"description": 1}),
+        ("search", "CELLxGENE search", {"datasets": [None]}),
+        ("search", "CELLxGENE search", {"datasets": [_ds(tissue=[{"label": 1}])]}),
+        ("search", "CELLxGENE search", {"links": [None]}),
+        ("search", "CELLxGENE search", {"doi": 1}),
+        ("resolve", "CELLxGENE resolve", {"publisher_metadata": [1]}),
+        ("resolve", "CELLxGENE resolve", {"datasets": [_ds(assets=[{"url": 1}])]}),
+    ],
+    ids=[
+        "search-consortia-a-number-TypeError",
+        "search-consortium-null-TypeError",
+        "search-description-a-number-TypeError",
+        "search-dataset-null-AttributeError",
+        "search-label-a-number-TypeError",
+        "search-link-null-AttributeError",
+        "search-doi-a-number-pydantic",
+        "resolve-publisher-metadata-a-list-AttributeError",
+        "resolve-asset-url-a-number-AttributeError",
+    ],
+)
+async def test_a_collection_the_readers_cannot_read_is_an_outage(call, service, fields):
+    """A collection holding a field at a type ``_normalize``, ``_searchable`` or
+    ``_file_manifest`` does not read is a malformed body: retried, then named. Search
+    still drops a row that is not an object or has no id, and the readers still skip a
+    term or author that is not an object. Found by the property fuzz: each escaped as
+    the bare error its id names. Positive control: the same collection without the
+    field searches and resolves."""
+    good = {"collection_id": _A, "name": "Lung atlas"}
+
+    async def run(collection: dict):
+        body = [collection, "junk", {"name": "No id"}] if call == "search" else collection
+        srv = _Server(httpx.Response(200, json=body))
+        async with srv.client() as c:
+            if call == "search":
+                return await cellxgene.search(c, "lung"), srv
+            return await cellxgene.resolve(c, f"cellxgene:{_A}"), srv
+
+    out, _ = await run(good)
+    assert (out[0] if call == "search" else 1) == 1
+    with pytest.raises(UpstreamUnavailableError) as err:
+        await run({**good, **fields})
+    assert str(err.value).startswith(
+        f"[UpstreamUnavailableError] {service} returned an unparseable 200 body after 2 tries: "
+        "UpstreamEnvelopeError("
+    )

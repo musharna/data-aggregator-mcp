@@ -369,12 +369,14 @@ async def request_json_with_headers(
     headers: Mapping[str, str] | None = None,
     timeout: float = 30.0,
     max_retries: int = 3,
+    check: Callable[[Any], None] | None = None,
 ) -> tuple[Any, httpx.Headers]:
     """``request_json`` for an endpoint whose answer is split between the body and a
     header (UniProt's hit count is ``x-total-results``): the body, checked against
-    ``expect`` and retried exactly as ``request_json`` does, and the response headers.
-    Reading ``resp.json()`` off ``request_with_retry`` instead skips both."""
-    parse = _json_parser(expect, None)
+    ``expect`` and ``check`` and retried exactly as ``request_json`` does, and the
+    response headers. Reading ``resp.json()`` off ``request_with_retry`` instead skips
+    both."""
+    parse = _json_parser(expect, check)
     return await _retrying(
         client,
         method,

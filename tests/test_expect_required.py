@@ -99,6 +99,55 @@ def test_every_request_json_call_names_expect_itself() -> None:
     assert hidden == []
 
 
+# JSON calls whose reader reads no field it has not type-checked itself, so a check= would
+# have nothing to refuse. Each says how; a new entry needs the same.
+_READS_DEFENSIVELY = {
+    "metabolights.py:_published_sha256": "keeps only the values that are non-empty strings",
+    "scholix.py:_datacite_registered": "keeps only object rows whose RA is 'DataCite'",
+}
+
+
+def _json_calls_without_check(tree: ast.AST, path: str) -> tuple[int, list[str]]:
+    """``(calls seen, "<file>:<function>" of each without check=)``. A wrapper's own
+    inner call forwards ``**kwargs`` and is checked where the wrapper is called."""
+    calls, unchecked = 0, []
+
+    def visit(node: ast.AST, owner: str) -> None:
+        nonlocal calls
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            owner = node.name
+        if isinstance(node, ast.Call):
+            func = node.func
+            name = func.attr if isinstance(func, ast.Attribute) else getattr(func, "id", None)
+            if name in ("request_json", "request_json_with_headers", "graphql", "_get_json"):
+                calls += 1
+                keywords = {k.arg for k in node.keywords}
+                if "check" not in keywords and None not in keywords:
+                    unchecked.append(f"{path}:{owner}")
+        for child in ast.iter_child_nodes(node):
+            visit(child, owner)
+
+    visit(tree, "<module>")
+    return calls, unchecked
+
+
+def test_every_json_call_checks_what_its_reader_reads() -> None:
+    """``expect`` checks a body's top-level type; the reader then reads fields inside it.
+    Four adapters read a body no ``check=`` had looked at, and a 200 with a field of
+    another type escaped as a bare ``KeyError``, ``TypeError`` or ``AttributeError``
+    (UniProt, DANDI, BioStudies and CELLxGENE search; property fuzz, 2026-12-14). Every
+    JSON call now names a ``check=`` that holds what its reader reads, or is listed in
+    ``_READS_DEFENSIVELY`` with the reason it needs none. Positive control: the scan
+    finds the calls it checks, and each listed exemption is still a real call."""
+    src = pathlib.Path(data_aggregator_mcp.__file__).parent
+    calls, unchecked = 0, []
+    for path in sorted(src.glob("*.py")):
+        n, found = _json_calls_without_check(ast.parse(path.read_text()), path.name)
+        calls, unchecked = calls + n, unchecked + found
+    assert calls >= 60
+    assert sorted(unchecked) == sorted(_READS_DEFENSIVELY)
+
+
 # A body read outside `_http` on purpose. OpenML's 412 is an error status, not an
 # answer: the body only says what it means ("no results" code 372, "unknown dataset" 111).
 _PARSES_JSON_ITSELF = {"openml.py:_error_code"}
