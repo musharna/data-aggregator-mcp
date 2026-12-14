@@ -86,6 +86,29 @@ async def test_an_error_status_is_logged_naming_the_service(monkeypatch, caplog)
 
 
 @pytest.mark.asyncio
+async def test_an_error_body_echoing_the_key_is_logged_without_it(monkeypatch, caplog):
+    """An error status quotes the answer's body, and an endpoint may echo the key into it;
+    ``llm`` redacts it from the log line, and ``embed`` logged it in full."""
+    key = "sk-proj-SECRET123"
+    monkeypatch.setenv("EMBEDDING_API_BASE", "https://emb.test/v1")
+    monkeypatch.setenv("EMBEDDING_API_KEY", key)
+    # Positive control: the key is valid, sent, and the answer read.
+    sent, client = _recording(_vectors_for)
+    async with client:
+        assert await embeddings.embed(client, ["a"]) == [[1.0, 0.0]]
+    assert sent[0].headers["Authorization"] == f"Bearer {key}"
+    echo = f"Incorrect API key provided: {key}"
+    sent, client = _recording(lambda _r: httpx.Response(401, text=echo))
+    async with client:
+        with caplog.at_level(logging.WARNING, logger="data_aggregator_mcp.embeddings"):
+            assert await embeddings.embed(client, ["a"]) is None
+    assert caplog.messages == [
+        "semantic re-rank skipped: [UpstreamUnavailableError] embeddings → HTTP 401: "
+        "Incorrect API key provided: <EMBEDDING_API_KEY>"
+    ]
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize(
     "base",
     [

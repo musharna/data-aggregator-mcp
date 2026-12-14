@@ -144,7 +144,9 @@ async def embed(client: httpx.AsyncClient, texts: list[str]) -> list[list[float]
             check=_checker(len(texts)),
         )
     except DataAggregatorError as exc:
-        logger.warning("semantic re-rank skipped: %s", exc)
+        # An error status quotes the answer's body, which a server may echo the key into.
+        reason = str(exc).replace(key, "<EMBEDDING_API_KEY>") if key else str(exc)
+        logger.warning("semantic re-rank skipped: %s", reason)
         return None
     return [row["embedding"] for row in body["data"]]
 
