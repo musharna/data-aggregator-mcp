@@ -95,6 +95,13 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `KeyError`, `TypeError` or `AttributeError`. Each is now retried, then reported as
   `UpstreamUnavailableError` naming the BioStudies call. Items of a list that are not
   objects are still skipped, as before.
+- **A malformed CELLxGENE collection is an outage, not a bare Python error.** A
+  collection whose description, DOI or label was a number, whose consortia, datasets
+  or links held `null`, or whose publisher metadata or asset URL was not of the type
+  read escaped search and resolve as `TypeError`, `AttributeError` or pydantic's
+  `ValidationError`. Each is now retried, then reported as `UpstreamUnavailableError`
+  naming the CELLxGENE call. Search still drops a row that is not an object or names
+  no collection.
 
 ## [0.76.0] - 2026-11-13
 
