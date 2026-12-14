@@ -324,7 +324,8 @@ TOOLS: list[types.Tool] = [
                     "description": "When true, attach trust signals (retraction status via "
                     "Crossref) to the result under trust{}. One extra Crossref call; only "
                     "meaningful for DOI-bearing records (a DataCite data DOI Crossref does not "
-                    "register leaves retracted=null = unknown, never a false clean claim).",
+                    "register leaves retracted=null = unknown, never a false clean claim; a "
+                    "lookup that fails leaves it null too and says why in errors.trust).",
                 },
                 "fair": {
                     "type": "boolean",

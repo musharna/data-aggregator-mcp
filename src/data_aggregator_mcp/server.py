@@ -59,6 +59,7 @@ from data_aggregator_mcp import ro_crate as ro_crate_mod
 from data_aggregator_mcp import skills as skills_mod
 from data_aggregator_mcp import trust as trust_mod
 from data_aggregator_mcp.errors import FetchNotSupportedError, ValidationError
+from data_aggregator_mcp.models import DataResource
 
 logger = logging.getLogger(__name__)
 
@@ -207,6 +208,16 @@ async def _read_resource(
     )
 
 
+async def _with_trust(client: httpx.AsyncClient, resource: DataResource) -> DataResource:
+    """``resource`` with its trust signals, and ``errors["trust"]`` naming each Crossref
+    lookup that failed: an unknown verdict alone reads as "not a Crossref work"."""
+    signals, why = await trust_mod.annotate(client, resource)
+    if why is None:
+        return resource.model_copy(update={"trust": signals})
+    errors = {**resource.errors, "trust": why}
+    return resource.model_copy(update={"trust": signals, "errors": errors})
+
+
 async def _dispatch(
     name: str, args: dict[str, Any], ctx: ServerRequestContext | None = None
 ) -> Any:
@@ -281,8 +292,7 @@ async def _dispatch(
                         update={"ro_crate": ro_crate_mod.render(resource, created=_utc_now())}
                     )
                 if args.get("trust"):
-                    signals = await trust_mod.annotate(client, resource)
-                    resource = resource.model_copy(update={"trust": signals})
+                    resource = await _with_trust(client, resource)
                 if args.get("fair"):
                     resource = resource.model_copy(update={"fair": fair_mod.assess(resource)})
                 if use := args.get("use"):
@@ -301,9 +311,7 @@ async def _dispatch(
                     if resource.fair is None:
                         resource = resource.model_copy(update={"fair": fair_mod.assess(resource)})
                     if resource.trust is None:
-                        resource = resource.model_copy(
-                            update={"trust": await trust_mod.annotate(client, resource)}
-                        )
+                        resource = await _with_trust(client, resource)
                     resource = resource.model_copy(
                         update={"provenance": dossier_mod.render(resource, now=_utc_now())}
                     )

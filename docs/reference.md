@@ -123,7 +123,9 @@ where available:
   e.g. a BioProject's `links` past 100 SRA runs: `first 100 of 891 SRA runs; …`. Empty
   when every list is complete.
 - **`trust=true`** — attach retraction status (via Crossref) under `trust{}`.
-  One extra Crossref call; meaningful for DOI-bearing records only.
+  One extra Crossref call; meaningful for DOI-bearing records only. A lookup that
+  fails (an outage, an unreadable answer) leaves the verdict unknown and is named in
+  `errors.trust`, so it is not mistaken for a DOI Crossref does not register.
 - **`fair=true`** — attach an RDA-grounded FAIRness score (0–100 + F/A/I/R
   sub-scores + actionable gaps) computed from the record metadata under `fair{}`.
   Pure/local — no extra network call.

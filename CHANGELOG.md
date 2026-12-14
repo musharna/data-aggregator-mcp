@@ -120,6 +120,12 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   5xx locator already did. A package past the 1,000-object manifest cap now says so in
   `truncated["files"]` ("first 1000 of N data objects in the package"); the cut was
   only logged on the server, so the caller read the partial manifest as the whole.
+- **A failed retraction check says so.** `resolve(trust=true)` (and
+  `format=provenance`) answered a Crossref outage or an unreadable Crossref answer
+  with `retracted: null`, the same as for a DOI Crossref does not register, and the
+  reason went only to the server log, so nothing told the caller the check had not
+  run. The verdict is still unknown, and `errors.trust` now names each DOI whose
+  lookup failed and why.
 
 ## [0.76.0] - 2026-11-13
 
