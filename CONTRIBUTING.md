@@ -15,9 +15,12 @@ both to match CI):
 ```bash
 uv venv
 uv pip install -e ".[dev,operate]"
+uv pip install -r requirements-dev.txt
 ```
 
-(or `uv sync --extra dev --extra operate`, which is what CI runs.)
+(or `uv sync --extra dev --extra operate` and then `uv pip install -r
+requirements-dev.txt`, which is what CI runs. `requirements-dev.txt` holds the test
+dependencies kept out of `uv.lock`: Hypothesis, for `tests/test_fuzz_properties.py`.)
 
 ## Running the tests
 
