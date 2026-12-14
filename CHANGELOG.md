@@ -113,6 +113,13 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `ValidationError`. Each is now retried, then reported as `UpstreamUnavailableError`
   naming the CELLxGENE call. Search still drops a row that is not an object or names
   no collection.
+- **A DataONE package no longer resolves short with nothing said.** A data object
+  whose CN locator answered 200 with a body that was not XML (a proxy's error page),
+  or a location list with no URL, was read as "not locatable" and left out of
+  `files`. The resolve now fails as `UpstreamUnavailableError` naming the object, as a
+  5xx locator already did. A package past the 1,000-object manifest cap now says so in
+  `truncated["files"]` ("first 1000 of N data objects in the package"); the cut was
+  only logged on the server, so the caller read the partial manifest as the whole.
 
 ## [0.76.0] - 2026-11-13
 
