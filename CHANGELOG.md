@@ -75,6 +75,12 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   component and storage lists only under `/registrations/`, and the 404 from
   `/nodes/` failed the whole `resolve` as "not found" (osf.io/jyrua, 2026-12-10).
   Those lists are now asked for under `/registrations/` when `/nodes/` has none.
+- **A malformed UniProt answer is an outage, not a bare Python error.** A 200 whose
+  entry had no accession, or a field at a type the adapter does not read, escaped
+  as `KeyError: 'primaryAccession'`, `TypeError` or `AttributeError`: a search
+  reported `uniprot` failed with that text, and a `resolve` answered only
+  `'primaryAccession'`. A search page without its `results` list read as zero hits.
+  Each is now retried, then reported as `UpstreamUnavailableError` naming UniProt.
 
 ## [0.76.0] - 2026-11-13
 
