@@ -645,3 +645,218 @@ async def test_only_neurovaults_permission_answer_reads_as_a_private_collection(
                 r"\(HTTP 403\)",
             ):
                 await neurovault.resolve(c, "neurovault:9572")
+
+
+# --- whole-module mutation sweep (#88) ---------------------------------------------------
+
+
+def test_dig_reads_a_path_through_objects_and_none_past_anything_else() -> None:
+    """``_dig`` follows keys through dicts only: a list, a string or a missing key on the
+    way reads None, never an error (mutmut survivor ``isinstance(...) or True``, #88)."""
+    assert neurovault._dig({"a": {"b": "x"}}, "a", "b") == "x"  # positive control
+    assert neurovault._dig({"file": "f"}, "file") == "f"
+    assert neurovault._dig({"a": "s"}, "a", "b") is None
+    assert neurovault._dig(["file"], "file") is None
+    assert neurovault._dig("file", "file") is None
+    assert neurovault._dig({}, "file") is None
+
+
+async def test_an_image_entry_that_is_not_an_object_is_an_outage() -> None:
+    """An image listing whose entry is a string is refused as an outage naming the body,
+    not let out as a bare ``AttributeError`` from reading ``.get`` on it."""
+    async with _site() as c:  # positive control: the served listing resolves
+        assert len((await neurovault.resolve(c, "neurovault:12207")).files) == 4
+    body = {"count": 1, "next": None, "previous": None, "results": ["x"]}
+    async with _site(**{_IMAGES: httpx.Response(200, json=body)}) as c:
+        with pytest.raises(UpstreamUnavailableError) as exc:
+            await neurovault.resolve(c, "neurovault:12207")
+    assert str(exc.value) == (
+        "[UpstreamUnavailableError] NeuroVault images returned an unparseable 200 body after "
+        "3 tries: UpstreamEnvelopeError(\"no NeuroVault image list in {'count': 1, "
+        "'next': None, 'previous': None, 'results': ['x']}\")"
+    )
+
+
+def test_a_refused_image_list_is_named_whole_in_the_error() -> None:
+    """``_check_images`` names the refused body in its error, as the collection check does;
+    the parametrized refusal test matches only the error's leading words (mutmut survivor:
+    the message replaced by None, #88)."""
+    neurovault._check_images(_load("images_12207"))  # positive control
+    off = {"next": None, "results": [{"file": "https://example.org/a.nii.gz"}]}
+    with pytest.raises(_http.UpstreamEnvelopeError) as exc:
+        neurovault._check_images(off)
+    assert str(exc.value) == (
+        "no NeuroVault image list in {'next': None, 'results': [{'file': "
+        "'https://example.org/a.nii.gz'}]}"
+    )
+
+
+_BOX_ROW = [
+    '<a href="/collections/1/">Stutter box</a>',
+    1,
+    '<a href="/collections/1/">x-ray of adults</a>',
+    "",
+    "",
+]
+
+
+async def test_a_word_is_held_within_a_cell_never_across_the_name_and_description() -> None:
+    """The name and description are joined by one space before the words are looked for,
+    so a word made of the name's end and the description's start is not held ("boxx" from
+    "box" + "x-ray"); mutmut survivor: joined by ``"XX XX"``, #88."""
+    assert neurovault._holds_every(_BOX_ROW, ["stutter", "box", "x-ray"])  # control
+    assert neurovault._holds_every(_BOX_ROW, ["box x-ray"])  # the one space between
+    assert not neurovault._holds_every(_BOX_ROW, ["boxx"])
+    assert not neurovault._holds_every(_BOX_ROW, ["boxx-ray"])
+    assert not neurovault._holds_every(_BOX_ROW, ["stutter", "lung"])
+    table = {"draw": 1, "recordsTotal": 1, "recordsFiltered": 1, "result": "ok"}
+    table["data"] = [_BOX_ROW]
+    async with _site(table=httpx.Response(200, json=table)) as c:
+        total, hits = await neurovault.search(c, "stutter x-ray")
+        assert (total, [h.id for h in hits]) == (1, ["neurovault:1"])  # positive control
+        assert await neurovault.search(c, "stutter boxx") == (0, [])
+
+
+def test_https_moves_only_the_leading_host_to_https() -> None:
+    """``_https`` rewrites the URL's own scheme and host, once: the same host written again
+    inside the URL (a query value) is left as written (mutmut survivors: ``count`` dropped
+    or 2, #88)."""
+    host = "http://neurovault.org/"
+    assert neurovault._https(f"{host}media/images/1/a.nii.gz") == (  # positive control
+        "https://neurovault.org/media/images/1/a.nii.gz"
+    )
+    assert neurovault._https("https://neurovault.org/a") == "https://neurovault.org/a"
+    assert neurovault._https(f"{host}a?from={host}b&to={host}c") == (
+        f"https://neurovault.org/a?from={host}b&to={host}c"
+    )
+
+
+async def test_an_image_page_link_naming_the_host_again_is_followed_as_written() -> None:
+    """The ``next`` link is moved to https at its start only: a query value naming the host
+    keeps its own scheme in the URL asked for."""
+    inner = "http://neurovault.org/x"
+    first = {
+        "count": 2,
+        "next": f"http://neurovault.org{_IMAGES}?limit=100&offset=1&from={inner}",
+        "previous": None,
+        "results": [{"file": "http://neurovault.org/media/images/12207/a.nii.gz"}],
+    }
+    last = {"count": 2, "next": None, "previous": None, "results": []}
+    asked: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/api/collections/12207/":
+            return httpx.Response(200, json=_load("collection_12207"))
+        asked.append(str(request.url))
+        assert len(asked) <= 2, "the image listing did not stop"
+        return httpx.Response(200, json=last if "offset=1" in str(request.url) else first)
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as c:
+        r = await neurovault.resolve(c, "neurovault:12207")
+    assert asked == [
+        f"https://neurovault.org{_IMAGES}?limit=100",
+        f"https://neurovault.org{_IMAGES}?limit=100&offset=1&from={inner}",
+    ]
+    assert r.files == [
+        FileEntry(
+            name="a.nii.gz",
+            url="https://neurovault.org/media/images/12207/a.nii.gz",
+            source="neurovault",
+        )
+    ]
+
+
+async def test_a_row_of_the_three_cells_read_is_a_row_and_two_are_not() -> None:
+    """A row needs the three cells the search reads (name, count, description); the table's
+    two trailing empty cells are not required. Three cells are a row and two are not
+    (mutmut survivors: ``> 3`` and ``>= 4``, #88)."""
+    name, desc = '<a href="/collections/7/">Stutter</a>', '<a href="/collections/7/">Words</a>'
+    assert neurovault._is_row([name, 2, desc])
+    assert neurovault._is_row([name, 2, desc, "", ""])
+    assert neurovault._is_row([name, 0, ""])
+    assert not neurovault._is_row([name, 2])
+    assert not neurovault._is_row((name, 2, desc))  # a list, not any sequence
+    table = {"draw": 1, "recordsTotal": 1, "recordsFiltered": 1, "result": "ok"}
+    async with _site(table=httpx.Response(200, json={**table, "data": [[name, 2, desc]]})) as c:
+        total, hits = await neurovault.search(c, "stutter")
+    assert (total, [(h.id, h.title, h.description) for h in hits]) == (
+        1,
+        [("neurovault:7", "Stutter", "Words")],
+    )
+
+
+def test_row_text_reads_a_collection_link_and_nothing_from_any_other_cell() -> None:
+    """A link cell gives its collection id and unescaped, trimmed text; a cell that is not
+    a collection link gives an empty id and text, not a made-up one (mutmut survivors:
+    ``("XXXX", "")`` and ``("", "XXXX")``, #88)."""
+    assert neurovault._row_text('<a href="/collections/12207/"> Fluency &amp; Stutter </a>') == (
+        "12207",
+        "Fluency & Stutter",
+    )
+    assert neurovault._row_text("Stutterers") == ("", "")
+    assert neurovault._row_text("") == ("", "")
+    assert neurovault._row_text('<a href="/collections/x/">Stutter</a>') == ("", "")
+
+
+def _hit(cid: str, title: str, description: str | None = None) -> DataResource:
+    return DataResource(
+        id=f"neurovault:{cid}",
+        source="neurovault",
+        kind="dataset",
+        title=title,
+        description=description,
+        access="open",
+        links=[Link(rel="landing_page", target_id=f"https://neurovault.org/collections/{cid}/")],
+    )
+
+
+async def test_a_table_row_is_the_whole_record_and_an_empty_description_is_none() -> None:
+    """``_normalize_row`` compared whole: the name unescaped, the description's markup and
+    runs of whitespace collapsed, a ``landing_page`` link, and no description where the
+    cell is empty, as in 37 of the 41 rows for "stutter" (mutmut survivors: an empty
+    description read as "XXXX", the link's rel renamed, #88)."""
+    name = '<a href="/collections/7/">Stutter &amp; fluency</a>'
+    desc = '<a href="/collections/7/">Adults who\r\n\r\nstutter &lt;b&gt;read&lt;/b&gt; aloud. </a>'
+    assert neurovault._normalize_row([name, 2, desc, "", ""]) == _hit(
+        "7", "Stutter & fluency", "Adults who stutter read aloud."
+    )
+    assert neurovault._normalize_row([name, 2, "", "", ""]) == _hit("7", "Stutter & fluency")
+    assert neurovault._normalize_row(['<a href="/collections/7/"> </a>', 0, ""]) == _hit("7", "7")
+    async with _site() as c:
+        total, hits = await neurovault.search(c, "stutter", size=2, offset=17)
+    assert (total, hits) == (
+        41,
+        [_hit("2369", "control to stutter"), _hit("4642", "Brown's stutterers")],
+    )
+
+
+async def test_every_table_request_asks_for_json() -> None:
+    """The collection table is asked for with ``Accept: application/json``, on the one-word
+    page and on every count and scan of a several-word search, as the API's requests are
+    (mutmut survivors: the header dropped, #88)."""
+    seen: list[httpx.Request] = []
+    async with _site(seen) as c:
+        assert (await neurovault.search(c, "stutter", size=2))[0] == 41
+        assert (await neurovault.search(c, "people who stutter"))[0] == 3
+    assert len(seen) == 5
+    assert [q.headers.get("Accept") for q in seen] == ["application/json"] * 5
+
+
+@pytest.mark.parametrize("query", ["", "  \t "])
+async def test_an_empty_query_pages_the_whole_table_with_one_request(query) -> None:
+    """A query of no words is the one-word branch with no word: one request whose search
+    text is empty (every collection), at the offset and size asked for (mutmut survivors:
+    ``words[0]`` read with no word, and "XXXX" sent for none, #88)."""
+    table = {"draw": 1, "recordsTotal": 21157, "recordsFiltered": 21157, "result": "ok"}
+    seen: list[httpx.Request] = []
+    async with _site(seen) as c:  # positive control: a one-word query sends its word
+        assert (await neurovault.search(c, "Stutter", size=2, offset=3))[0] == 41
+    async with _site(seen, table=httpx.Response(200, json={**table, "data": [_BOX_ROW]})) as c:
+        assert await neurovault.search(c, query, size=2, offset=3) == (
+            21157,
+            [_hit("1", "Stutter box", "x-ray of adults")],
+        )
+    assert [dict(q.url.params) for q in seen] == [
+        {"draw": "1", "start": "3", "length": "2", "search[value]": text}
+        for text in ("stutter", "")
+    ]
