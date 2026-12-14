@@ -88,6 +88,13 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   pydantic's `ValidationError`, and a search whose `count` was `null` returned `null`
   as its total. Each is now retried, then reported as `UpstreamUnavailableError`
   naming the DANDI call.
+- **A malformed BioStudies answer is an outage, not a bare Python error.** A search
+  whose `hits` was not a list, or a study whose `section` was not an object, whose
+  `attributes` (on the study, a subsection or a link) was not a list, or whose file
+  path was a list or an object (inline or in an external file list) escaped as
+  `KeyError`, `TypeError` or `AttributeError`. Each is now retried, then reported as
+  `UpstreamUnavailableError` naming the BioStudies call. Items of a list that are not
+  objects are still skipped, as before.
 
 ## [0.76.0] - 2026-11-13
 

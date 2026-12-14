@@ -196,6 +196,63 @@ def _xrefs(section: dict[str, Any]) -> list[tuple[str, str]]:
     return out
 
 
+def _leaves(raw: Any) -> Any:
+    """Every item of ``raw`` that is not a list, through lists of lists, as the file and
+    link walks above reach them (order aside)."""
+    stack: list[Any] = [raw]
+    while stack:
+        cur = stack.pop()
+        if isinstance(cur, list):
+            stack.extend(cur)
+        else:
+            yield cur
+
+
+def _readable_node(node: dict[str, Any]) -> bool:
+    """``_attrs`` iterates ``attributes``; absent or null is no attributes."""
+    return node.get("attributes") is None or isinstance(node.get("attributes"), list)
+
+
+def _readable_files(raw: Any) -> bool:
+    """``_collect_files`` skips what is not an object, and keys a file by its path or
+    name: each must be text (a list or an object is not even hashable)."""
+    return all(
+        not isinstance(f, dict)
+        or all(f.get(k) is None or isinstance(f.get(k), str) for k in ("path", "name"))
+        for f in _leaves(raw)
+    )
+
+
+def _check_study(body: dict[str, Any]) -> None:
+    """A study the walks can read: a section that is an object (or absent), and on it,
+    every subsection and every link, ``attributes`` that is a list and files keyed by
+    text. Items of a list that are not objects are skipped by the walks, by design."""
+    section = body.get("section")
+    ok = _readable_node(body) and (section is None or isinstance(section, dict))
+    if ok and section:
+        ok = all(
+            _readable_node(node) and _readable_files(node.get("files"))
+            for node in _iter_subsections(section)
+        ) and all(
+            not isinstance(link, dict) or _readable_node(link)
+            for link in _leaves(section.get("links"))
+        )
+    if not ok:
+        raise _http.UpstreamEnvelopeError(f"no BioStudies study in {body!r:.200}")
+
+
+def _check_file_list(rows: list[Any]) -> None:
+    if not _readable_files(rows):
+        raise _http.UpstreamEnvelopeError(f"no BioStudies file rows in {rows!r:.200}")
+
+
+def _check_hits(body: dict[str, Any]) -> None:
+    """Hits that are not objects are skipped, but ``hits`` itself is the list."""
+    hits = body.get("hits")
+    if not (hits is None or isinstance(hits, list)):
+        raise _http.UpstreamEnvelopeError(f"no BioStudies hit list in {body!r:.200}")
+
+
 def _kind(acc: str) -> str:
     """An ``S-EPMC`` accession is Europe PMC's import of a paper: its record holds the
     paper's title and abstract (``DataSource: Europe PMC``) and its supplementary files.
@@ -324,6 +381,7 @@ async def search(
             "page": page,
         },
         expect=dict,
+        check=_check_hits,
     )
     hits = (body or {}).get("hits") or []
     # Page-boundary slice (see pagination spec): drop the first `offset % capped` rows
@@ -340,7 +398,11 @@ async def resolve(client: httpx.AsyncClient, resource_id: str) -> DataResource:
         raise NotFoundError(f"malformed BioStudies id {resource_id!r}")
     try:
         body = await _get_json(
-            client, STUDY.format(acc=acc), service="BioStudies resolve", expect=dict
+            client,
+            STUDY.format(acc=acc),
+            service="BioStudies resolve",
+            expect=dict,
+            check=_check_study,
         )
     except NotFoundError:
         raise NotFoundError(f"BioStudies has no study {acc}") from None
@@ -364,6 +426,7 @@ async def _read_file_lists(client: httpx.AsyncClient, acc: str, body: Any) -> li
                     _FILES.format(acc=acc, path=quote(name)),
                     service="BioStudies file list",
                     expect=list,
+                    check=_check_file_list,
                 )
             )
         except NotFoundError:
