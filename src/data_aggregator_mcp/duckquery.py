@@ -143,27 +143,33 @@ def _connect(url: str, file: str, max_bytes: int, opened: Callable[[Any], None])
     import duckdb
 
     con = duckdb.connect(database=":memory:")
-    opened(con)  # before the first statement, so every statement can be interrupted
-    con.execute(_LOAD_HTTPFS)
-    # Eager read FIRST (both filesystems still enabled), then lock them down. See the
-    # module docstring: a CREATE VIEW would be evaluated lazily after the lock and
-    # would block the legit source read too, so we materialize a TABLE here.
-    # DuckDB never sees a remote URL: httpfs follows redirects with no egress check, so a
-    # public record URL that 302s into private space had its body read. sourceio
-    # downloads it through the guarded client and DuckDB reads the local copy, refused
-    # once it runs past max_bytes, since the table below holds all of it in memory.
-    with (
-        sourceio.local_copy(url, max_bytes=max_bytes) as local,
-        sourceio.utf8_copy(local) as readable,
-    ):
-        con.execute(f"CREATE TABLE data AS SELECT * FROM {_reader(readable, file)};")  # nosec B608 - url is ''-escaped in _reader
-    # The source is in memory by this line, so nothing downstream needs any file or
-    # network access: turn ALL of it off. Naming filesystems to disable was a denylist
-    # that httpfs outgrows — it also registers S3 (s3/s3a/s3n/r2/gcs) and HuggingFace
-    # (hf://) filesystems, and with only Local+HTTP disabled a user SELECT read public
-    # buckets and, via a per-URL s3_endpoint, connected to any host.
-    for statement in _LOCKDOWN:
-        con.execute(statement)
+    # The callers close the connection this returns; one this raises from, they never
+    # see, so it is closed here (a refused download, a source DuckDB cannot read).
+    try:
+        opened(con)  # before the first statement, so every statement can be interrupted
+        con.execute(_LOAD_HTTPFS)
+        # Eager read FIRST (both filesystems still enabled), then lock them down. See the
+        # module docstring: a CREATE VIEW would be evaluated lazily after the lock and
+        # would block the legit source read too, so we materialize a TABLE here.
+        # DuckDB never sees a remote URL: httpfs follows redirects with no egress check, so a
+        # public record URL that 302s into private space had its body read. sourceio
+        # downloads it through the guarded client and DuckDB reads the local copy, refused
+        # once it runs past max_bytes, since the table below holds all of it in memory.
+        with (
+            sourceio.local_copy(url, max_bytes=max_bytes) as local,
+            sourceio.utf8_copy(local) as readable,
+        ):
+            con.execute(f"CREATE TABLE data AS SELECT * FROM {_reader(readable, file)};")  # nosec B608 - url is ''-escaped in _reader
+        # The source is in memory by this line, so nothing downstream needs any file or
+        # network access: turn ALL of it off. Naming filesystems to disable was a denylist
+        # that httpfs outgrows — it also registers S3 (s3/s3a/s3n/r2/gcs) and HuggingFace
+        # (hf://) filesystems, and with only Local+HTTP disabled a user SELECT read public
+        # buckets and, via a per-URL s3_endpoint, connected to any host.
+        for statement in _LOCKDOWN:
+            con.execute(statement)
+    except BaseException:
+        con.close()
+        raise
     return con
 
 

@@ -251,6 +251,28 @@ async def test_each_engine_call_holds_the_download_to_its_max_bytes() -> None:
         assert default == sourceio.SOURCE_BYTE_CEILING == operate.SOURCE_BYTE_CEILING
 
 
+def test_a_connection_whose_source_is_refused_is_closed() -> None:
+    """``_run`` and ``_peek`` close the connection ``_connect`` returns, so one that
+    ``_connect`` raised from (a refused or failed download, a source DuckDB cannot read)
+    was never closed by anyone."""
+    body = b"col\nlegit\n"
+    with listener() as host:
+        host.routes["/s.csv"] = serve(body)
+        url = host.url("/s.csv")
+        opened: list = []
+        with pytest.raises(OperateNotSupportedError, match=r"ceiling of 9 bytes"):
+            duckquery._connect(url, "s.csv", len(body) - 1, opened.append)
+        [refused] = opened
+        with pytest.raises(duckdb.ConnectionException, match="Connection already closed"):
+            refused.execute("SELECT 1")
+        # Positive control: a source that is read leaves an open, locked-down connection.
+        con = duckquery._connect(url, "s.csv", len(body), opened.append)
+        try:
+            assert con.execute("SELECT col FROM data").fetchall() == [("legit",)]
+        finally:
+            con.close()
+
+
 async def test_a_local_source_path_with_a_quote_stays_inside_the_sql_string(tmp_path) -> None:
     """A local source is handed to DuckDB as given, inside a ``'...'`` literal that is
     read before the lockdown. A ``'`` in the path must be doubled, not end the string:
