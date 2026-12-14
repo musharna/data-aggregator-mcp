@@ -15,7 +15,9 @@ import pytest
 from data_aggregator_mcp import _http, embeddings
 from data_aggregator_mcp.models import DataResource
 
-_REASON = "semantic re-rank unavailable (no embedding endpoint configured or embed failed)"
+_UNSET = (
+    "semantic re-rank unavailable: no embedding endpoint configured (EMBEDDING_API_BASE is unset)"
+)
 
 
 @pytest.fixture(autouse=True)
@@ -47,7 +49,7 @@ async def test_embed_sends_one_post_to_the_base_without_its_trailing_slash(monke
     monkeypatch.setenv("EMBEDDING_API_KEY", "sk-x")
     sent, client = _recording(_vectors_for)
     async with client:
-        assert await embeddings.embed(client, ["a", "b"]) == [[1.0, 0.0], [1.0, 0.0]]
+        assert await embeddings.embed(client, ["a", "b"]) == ([[1.0, 0.0], [1.0, 0.0]], None)
     [req] = sent
     assert req.method == "POST"
     assert str(req.url) == "https://emb.test/v1/embeddings"
@@ -64,7 +66,7 @@ async def test_embed_without_a_key_sends_no_authorization(monkeypatch):
     monkeypatch.setenv("EMBEDDING_MODEL", "all-minilm")
     sent, client = _recording(_vectors_for)
     async with client:
-        assert await embeddings.embed(client, ["a"]) == [[1.0, 0.0]]
+        assert await embeddings.embed(client, ["a"]) == ([[1.0, 0.0]], None)
     [req] = sent
     assert str(req.url) == "http://127.0.0.1:11434/SANDBOX/embeddings"
     assert "Authorization" not in req.headers
@@ -78,7 +80,10 @@ async def test_an_error_status_is_logged_naming_the_service(monkeypatch, caplog)
     sent, client = _recording(lambda _r: httpx.Response(400, text="invalid input"))
     async with client:
         with caplog.at_level(logging.WARNING, logger="data_aggregator_mcp.embeddings"):
-            assert await embeddings.embed(client, ["a"]) is None
+            assert await embeddings.embed(client, ["a"]) == (
+                None,
+                "[UpstreamUnavailableError] embeddings → HTTP 400: invalid input",
+            )
     assert len(sent) == 1  # a 400 is not retried
     assert caplog.messages == [
         "semantic re-rank skipped: [UpstreamUnavailableError] embeddings → HTTP 400: invalid input"
@@ -107,12 +112,15 @@ async def test_a_base_that_is_not_an_http_url_skips_the_rerank_before_any_reques
     async with client:
         # Positive controls: an http URL with an IPv6 host and an https URL are sent.
         monkeypatch.setenv("EMBEDDING_API_BASE", "http://[::1]:8080/v1")
-        assert await embeddings.embed(client, ["a"]) == [[1.0, 0.0]]
+        assert await embeddings.embed(client, ["a"]) == ([[1.0, 0.0]], None)
         monkeypatch.setenv("EMBEDDING_API_BASE", "https://emb.test/v1")
-        assert await embeddings.embed(client, ["a"]) == [[1.0, 0.0]]
+        assert await embeddings.embed(client, ["a"]) == ([[1.0, 0.0]], None)
         monkeypatch.setenv("EMBEDDING_API_BASE", base)
         with caplog.at_level(logging.WARNING, logger="data_aggregator_mcp.embeddings"):
-            assert await embeddings.rerank(client, "fruit", rs) == (rs, _REASON)
+            assert await embeddings.rerank(client, "fruit", rs) == (
+                rs,
+                "semantic re-rank unavailable: EMBEDDING_API_BASE is not an http(s) URL",
+            )
     assert [str(r.url) for r in sent] == [
         "http://[::1]:8080/v1/embeddings",
         "https://emb.test/v1/embeddings",
@@ -141,10 +149,57 @@ async def test_rerank_embeds_the_query_then_each_title_and_description(monkeypat
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("env", "status", "why"),
+    [
+        ({}, None, "no embedding endpoint configured (EMBEDDING_API_BASE is unset)"),
+        (
+            {"EMBEDDING_API_BASE": "ftp://emb.test/v1"},
+            None,
+            "EMBEDDING_API_BASE is not an http(s) URL",
+        ),
+        (
+            {"EMBEDDING_API_BASE": "https://emb.test/v1", "EMBEDDING_API_KEY": "sk x"},
+            None,
+            "EMBEDDING_API_KEY is not a bearer token",
+        ),
+        (
+            {"EMBEDDING_API_BASE": "https://emb.test/v1", "EMBEDDING_API_KEY": "sk-secret"},
+            401,
+            # The endpoint echoed the key; the caller sees it redacted.
+            "[UpstreamUnavailableError] embeddings → HTTP 401: bad key <EMBEDDING_API_KEY>",
+        ),
+    ],
+)
+async def test_rerank_says_which_cause_kept_it_from_running(env, status, why, monkeypatch):
+    """Every one of these read "no embedding endpoint configured or embed failed" in
+    ``errors.semantic``, so an operator whose endpoint refused its key saw the same as
+    one who had set nothing; the cause was in the server log alone."""
+    for name in ("EMBEDDING_API_BASE", "EMBEDDING_API_KEY"):
+        monkeypatch.delenv(name, raising=False)
+    for name, value in env.items():
+        monkeypatch.setenv(name, value)
+    rs = [DataResource(id="a", source="zenodo", kind="dataset", title="apple")]
+    sent, client = _recording(
+        lambda r: httpx.Response(status, text="bad key sk-secret") if status else _vectors_for(r)
+    )
+    async with client:
+        assert await embeddings.rerank(client, "q", rs) == (
+            rs,
+            f"semantic re-rank unavailable: {why}",
+        )
+        # Positive control: an endpoint that answers re-ranks, with no reason.
+        monkeypatch.setenv("EMBEDDING_API_BASE", "https://emb.test/v1")
+        monkeypatch.delenv("EMBEDDING_API_KEY", raising=False)
+        status = None
+        assert await embeddings.rerank(client, "q", rs) == (rs, None)
+
+
+@pytest.mark.asyncio
 async def test_rerank_without_an_endpoint_names_the_reason():
     rs = [DataResource(id="a", source="zenodo", kind="dataset", title="apple")]
     async with httpx.AsyncClient() as client:
-        assert await embeddings.rerank(client, "q", rs) == (rs, _REASON)
+        assert await embeddings.rerank(client, "q", rs) == (rs, _UNSET)
         assert await embeddings.rerank(client, "q", []) == ([], None)
 
 

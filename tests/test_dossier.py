@@ -309,7 +309,8 @@ async def test_live_dossier_for_real_record() -> None:
     async with httpx.AsyncClient(timeout=60, follow_redirects=True) as c:
         resource = await router.resolve(c, "10.5281/zenodo.3242074")
         resource = resource.model_copy(update={"fair": fair_mod.assess(resource)})
-        resource = resource.model_copy(update={"trust": await trust_mod.annotate(c, resource)})
+        signals, _ = await trust_mod.annotate(c, resource)
+        resource = resource.model_copy(update={"trust": signals})
     crate = dossier.render(resource, now=NOW)
     g = _graph(crate)
 
