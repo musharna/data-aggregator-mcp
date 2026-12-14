@@ -108,8 +108,9 @@ where available:
   full-text `FileEntry` (EuropePMC XML, or an Unpaywall PDF fallback) for papers.
 - **`citation`** — pass `cite=<format>`: `bibtex`, `ris`, `csl-json`, or any CSL
   style name (`apa`, `mla`, `vancouver`, …). DOI records use content
-  negotiation; others render CSL-JSON from metadata. Off by default; failures
-  degrade quietly.
+  negotiation; others render CSL-JSON from metadata. Off by default. A citation
+  that cannot be rendered stays `null` and `errors.citation` says why (no DOI for
+  the format, the agency does not serve the format, an outage).
 - **trust signals** — `metrics` (citations / views / downloads / likes),
   `is_latest` / `superseded_by` (derived from version links), and `last_updated`
   freshness, where the source provides them.

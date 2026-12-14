@@ -403,6 +403,30 @@ async def test_dispatch_resolve_renders_citation_when_cite_given(httpx_mock, mon
     )
     out = await server._dispatch("resolve", {"id": "datacite:10.1038/x", "cite": "bibtex"})
     assert out["citation"] == "@article{x}"
+    assert out["errors"] == {}  # rendered: nothing to report
+
+
+async def test_dispatch_resolve_names_a_citation_it_could_not_render(monkeypatch) -> None:
+    """``citation: null`` read the same for a doi.org outage as for a format the DOI's
+    agency does not serve; the reason now reaches the caller in ``errors["citation"]``,
+    beside any the resolve itself recorded."""
+
+    async def fake_resolve(client, fid):
+        return DataResource(
+            id="zenodo:1",
+            source="zenodo",
+            kind="dataset",
+            title="t",
+            errors={"superseded_by": "earlier"},
+        )
+
+    monkeypatch.setattr("data_aggregator_mcp.router.resolve", fake_resolve)
+    out = await server._dispatch("resolve", {"id": "zenodo:1", "cite": "bibtex"})
+    assert out["citation"] is None
+    assert out["errors"] == {
+        "superseded_by": "earlier",
+        "citation": "format 'bibtex' needs a DOI; zenodo:1 has none",
+    }
 
 
 async def test_dispatch_resolve_no_cite_leaves_citation_none(monkeypatch) -> None:

@@ -305,7 +305,8 @@ TOOLS: list[types.Tool] = [
                     "'bibtex', 'ris', 'csl-json', or any CSL style name ('apa', 'mla', "
                     "'vancouver', ...). DOI-bearing records render via DOI content "
                     "negotiation; non-DOI records support 'csl-json' only. Omitted = no "
-                    "citation. Failures degrade quietly (citation stays null).",
+                    "citation. A citation that cannot be rendered stays null and "
+                    "errors.citation says why.",
                 },
                 "format": {
                     "type": "string",

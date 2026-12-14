@@ -280,8 +280,11 @@ async def _dispatch(
                 resource = await router.resolve(client, args["id"])
                 cite = args.get("cite")
                 if cite:
-                    rendered = await citation.render(client, resource, cite)
-                    resource = resource.model_copy(update={"citation": rendered})
+                    rendered, why = await citation.render(client, resource, cite)
+                    update: dict[str, Any] = {"citation": rendered}
+                    if why is not None:
+                        update["errors"] = {**resource.errors, "citation": why}
+                    resource = resource.model_copy(update=update)
                 fmt = args.get("format")
                 if fmt == "croissant":
                     resource = resource.model_copy(

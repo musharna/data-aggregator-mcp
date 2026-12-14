@@ -126,6 +126,10 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   reason went only to the server log, so nothing told the caller the check had not
   run. The verdict is still unknown, and `errors.trust` now names each DOI whose
   lookup failed and why.
+- **A citation that is not rendered says why.** `resolve(cite=...)` answered
+  `citation: null` alike for a record with no DOI, a format the DOI's agency does
+  not serve, an empty answer and a doi.org outage, and the reason went only to the
+  server log. `citation` is still `null`, and `errors.citation` now says which.
 
 ## [0.76.0] - 2026-11-13
 
