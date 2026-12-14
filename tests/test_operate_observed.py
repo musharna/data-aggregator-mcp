@@ -8,6 +8,7 @@ import json
 import os
 import pathlib
 import re
+from http.server import BaseHTTPRequestHandler
 
 import httpx
 import pytest
@@ -19,6 +20,7 @@ pytest.importorskip("fsspec")
 from data_aggregator_mcp import duckquery, egress, operate, router, tool_specs
 from data_aggregator_mcp.errors import OperateNotSupportedError, ValidationError
 from data_aggregator_mcp.models import DataResource, FileEntry
+from tests._listeners import listener, serve
 
 FX = pathlib.Path(__file__).parent / "fixtures"
 PARQUET = FileEntry(name="sample.parquet", url=(FX / "sample.parquet").as_uri())
@@ -206,6 +208,46 @@ async def test_source_ceiling_gates_head_sql_peek_at_its_edge(record, monkeypatc
             assert (await operate.run(c, "zenodo:1", op, **kw))["op"] == op
 
 
+async def test_a_source_larger_than_it_declares_is_cut_off_at_the_ceiling(record, monkeypatch):
+    """The ceiling was checked against the size the server declares, and the download
+    after it had no bound: a source that declares no size, or whose HEAD understates it,
+    was written to disk and loaded into memory whole, however large."""
+    body = b"i\n" + b"1\n" * 500
+
+    def understated(h: BaseHTTPRequestHandler) -> None:
+        if h.command == "HEAD":
+            h.send_response(200)
+            h.send_header("Content-Length", "10")
+            h.end_headers()
+            return
+        serve(body)(h)
+
+    with listener() as host:
+        host.routes["/undeclared.csv"] = serve(body, length=False)
+        host.routes["/understated.csv"] = understated
+        async with httpx.AsyncClient() as c:
+            monkeypatch.setattr(operate, "SOURCE_BYTE_CEILING", len(body) - 1)
+            for name in ("undeclared.csv", "understated.csv"):
+                url = host.url(f"/{name}")
+                record(FileEntry(name=name, url=url))
+                for op, kw in (("head", {}), ("sql", {"query": "SELECT 1"}), ("peek", {})):
+                    with pytest.raises(
+                        OperateNotSupportedError,
+                        match=rf"^\[OperateNotSupportedError\] operate source: {re.escape(url)} "
+                        rf"holds more than the operate ceiling of {len(body) - 1} bytes; "
+                        r"head/sql/peek load the whole file into memory — use fetch instead$",
+                    ):
+                        await operate.run(c, "zenodo:1", op, **kw)
+            # Positive control: at the ceiling, the same sources are read whole.
+            monkeypatch.setattr(operate, "SOURCE_BYTE_CEILING", len(body))
+            for name in ("undeclared.csv", "understated.csv"):
+                record(FileEntry(name=name, url=host.url(f"/{name}")))
+                out = await operate.run(
+                    c, "zenodo:1", "sql", query="SELECT count(*) AS n FROM data"
+                )
+                assert out["rows"] == [{"n": 500}]
+
+
 async def test_head_projects_the_requested_columns(record):
     record(PARQUET)
     async with httpx.AsyncClient() as c:
@@ -266,7 +308,7 @@ async def test_wall_clock_limit_cancels_the_engine_call(record, monkeypatch):
     record(PARQUET)
     seen: list[str] = []
 
-    async def slow_sql(url, file, query, *, row_cap):
+    async def slow_sql(url, file, query, *, row_cap, max_bytes):
         try:
             await asyncio.sleep(1)
         except asyncio.CancelledError:

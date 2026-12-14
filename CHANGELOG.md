@@ -114,6 +114,14 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   naming the CELLxGENE call. Search still drops a row that is not an object or names
   no collection.
 
+### Security
+
+- **`operate`'s `head`, `sql` and `peek` stop downloading a source at the 100 MB
+  ceiling.** The ceiling was checked against the size the server declares, and the
+  download that followed had no limit, so a source that declared no size, or whose
+  HEAD answer understated it, was written to a temporary file and loaded into memory
+  whole, however large. The download is now refused as soon as it passes the ceiling.
+
 ## [0.76.0] - 2026-11-13
 
 ### Fixed

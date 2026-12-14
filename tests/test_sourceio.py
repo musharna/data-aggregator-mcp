@@ -109,7 +109,7 @@ def test_http_and_transport_failures_are_named_errors():
                 match=rf"^\[UpstreamUnavailableError\] operate source → HTTP 500 "
                 rf"\({re.escape(boom)}\)$",
             ),
-            sourceio.local_copy(boom),
+            sourceio.local_copy(boom, max_bytes=len(BODY)),
         ):
             pass
         with (
@@ -123,7 +123,7 @@ def test_http_and_transport_failures_are_named_errors():
             f.read(1)
         # Positive control: the same calls succeed against a served file.
         assert sourceio.size(host.url("/ok")) == len(BODY)
-        with sourceio.local_copy(host.url("/ok")) as local:
+        with sourceio.local_copy(host.url("/ok"), max_bytes=len(BODY)) as local:
             assert Path(local).read_bytes() == BODY
         assert not Path(local).exists()  # the download is removed on exit
 
@@ -134,7 +134,7 @@ def test_local_sources_are_read_in_place(tmp_path):
     assert sourceio.size(f.as_uri()) == len(BODY)
     with sourceio.open_source(f.as_uri()) as fh:
         assert fh.read() == BODY
-    with sourceio.local_copy(f.as_uri()) as local:
+    with sourceio.local_copy(f.as_uri(), max_bytes=len(BODY)) as local:
         assert local == f.as_uri()
 
 

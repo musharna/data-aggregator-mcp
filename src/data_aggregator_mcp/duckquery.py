@@ -139,7 +139,7 @@ def _validate_select(query: str) -> str:
     return query
 
 
-def _connect(url: str, file: str, opened: Callable[[Any], None]):
+def _connect(url: str, file: str, max_bytes: int, opened: Callable[[Any], None]):
     import duckdb
 
     con = duckdb.connect(database=":memory:")
@@ -150,8 +150,12 @@ def _connect(url: str, file: str, opened: Callable[[Any], None]):
     # would block the legit source read too, so we materialize a TABLE here.
     # DuckDB never sees a remote URL: httpfs follows redirects with no egress check, so a
     # public record URL that 302s into private space had its body read. sourceio
-    # downloads it through the guarded client and DuckDB reads the local copy.
-    with sourceio.local_copy(url) as local, sourceio.utf8_copy(local) as readable:
+    # downloads it through the guarded client and DuckDB reads the local copy, refused
+    # once it runs past max_bytes, since the table below holds all of it in memory.
+    with (
+        sourceio.local_copy(url, max_bytes=max_bytes) as local,
+        sourceio.utf8_copy(local) as readable,
+    ):
         con.execute(f"CREATE TABLE data AS SELECT * FROM {_reader(readable, file)};")  # nosec B608 - url is ''-escaped in _reader
     # The source is in memory by this line, so nothing downstream needs any file or
     # network access: turn ALL of it off. Naming filesystems to disable was a denylist
@@ -163,8 +167,10 @@ def _connect(url: str, file: str, opened: Callable[[Any], None]):
     return con
 
 
-def _run(url: str, file: str, sql: str, row_cap: int, opened: Callable[[Any], None]) -> dict:
-    con = _connect(url, file, opened)
+def _run(
+    url: str, file: str, sql: str, row_cap: int, max_bytes: int, opened: Callable[[Any], None]
+) -> dict:
+    con = _connect(url, file, max_bytes, opened)
     try:
         # The cap is put on the parsed query, not appended to its text: a trailing
         # ``--`` in the user's SQL commented out an appended ``) LIMIT n``, so a query
@@ -190,14 +196,28 @@ def _records(names: list[str], rows: list[tuple]) -> list[dict]:
     return [dict(zip(names, r, strict=True)) for r in rows]  # pragma: no mutate
 
 
-async def run_sql(url: str, file: str, query: str, *, row_cap: int = DEFAULT_ROW_CAP) -> dict:
+async def run_sql(
+    url: str,
+    file: str,
+    query: str,
+    *,
+    row_cap: int = DEFAULT_ROW_CAP,
+    max_bytes: int = sourceio.SOURCE_BYTE_CEILING,
+) -> dict:
     sql = _validate_select(query)
-    return await _interruptible(_run, url, file, sql, row_cap)
+    return await _interruptible(_run, url, file, sql, row_cap, max_bytes)
 
 
-async def run_head(url: str, file: str, *, n: int, columns: list[str] | None) -> dict:
+async def run_head(
+    url: str,
+    file: str,
+    *,
+    n: int,
+    columns: list[str] | None,
+    max_bytes: int = sourceio.SOURCE_BYTE_CEILING,
+) -> dict:
     proj = ", ".join('"' + c.replace('"', '""') + '"' for c in columns) if columns else "*"
-    return await _interruptible(_run, url, file, f"SELECT {proj} FROM data", n)  # nosec B608 - proj is '"'-quoted
+    return await _interruptible(_run, url, file, f"SELECT {proj} FROM data", n, max_bytes)  # nosec B608 - proj is '"'-quoted
 
 
 def _normalize_summary_row(d: dict) -> dict:
@@ -238,8 +258,9 @@ def _normalize_summary_row(d: dict) -> dict:
     }
 
 
-def _peek(url: str, file: str, opened: Callable[[Any], None]) -> dict:
-    con = _connect(url, file, opened)  # REUSE the hardened lockdown engine (no FS re-enable)
+def _peek(url: str, file: str, max_bytes: int, opened: Callable[[Any], None]) -> dict:
+    # REUSE the hardened lockdown engine (no FS re-enable)
+    con = _connect(url, file, max_bytes, opened)
     try:
         rel = con.execute(_SUMMARIZE)
         raw = _records([d[0] for d in rel.description], rel.fetchall())
@@ -250,5 +271,5 @@ def _peek(url: str, file: str, opened: Callable[[Any], None]) -> dict:
     return {"row_count": int(row_count), "columns": profile}
 
 
-async def run_peek(url: str, file: str) -> dict:
-    return await _interruptible(_peek, url, file)
+async def run_peek(url: str, file: str, *, max_bytes: int = sourceio.SOURCE_BYTE_CEILING) -> dict:
+    return await _interruptible(_peek, url, file, max_bytes)
