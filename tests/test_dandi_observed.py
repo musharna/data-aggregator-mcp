@@ -219,6 +219,68 @@ async def test_a_body_that_is_not_an_object_is_an_outage(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("fail", "service", "body"),
+    [
+        ("search", "DANDI search", {"count": 1, "results": [1]}),
+        ("search", "DANDI search", {"count": 1, "results": [None]}),
+        ("search", "DANDI search", {"count": 1, "results": [{"identifier": 4}]}),
+        ("search", "DANDI search", {"count": None, "results": []}),
+        (
+            "search",
+            "DANDI search",
+            {
+                "count": 1,
+                "results": [
+                    {**_DETAIL, "most_recent_published_version": None, "draft_version": "v"}
+                ],
+            },
+        ),
+        ("detail", "DANDI resolve", {**_DETAIL, "most_recent_published_version": ["v"]}),
+        ("info", "DANDI version info", {"metadata": [None]}),
+        ("info", "DANDI version info", {"metadata": {"contributor": [None]}}),
+        ("assets", "DANDI assets", {"count": 1, "results": [None]}),
+        ("assets", "DANDI assets", {"count": 1, "results": [{"asset_id": 7}]}),
+    ],
+    ids=[
+        "search-row-an-int-AttributeError",
+        "search-row-null-AttributeError",
+        "search-identifier-an-int-pydantic",
+        "search-count-null-returned-as-the-total",
+        "search-version-a-string-AttributeError",
+        "detail-version-a-list-AttributeError",
+        "info-metadata-a-list-AttributeError",
+        "info-contributor-null-AttributeError",
+        "assets-row-null-AttributeError",
+        "assets-id-an-int-pydantic",
+    ],
+)
+async def test_a_body_holding_no_dandiset_is_an_outage(
+    fail: str, service: str, body: dict, no_sleep: None
+) -> None:
+    """Each call site's 200 is checked for the fields its reader reads, at the types it
+    reads them as; anything else is a malformed body (retried, then named), as a body
+    that is not an object already was. Found by the property fuzz: each escaped as the
+    bare error its id names, or (a null count) came back as the search total. Positive
+    control: the same client with every endpoint well-formed searches and resolves."""
+    async with httpx.AsyncClient(transport=_server([])) as c:
+        assert (await dandi.search(c, "mouse"))[0] == _SEARCH["count"]
+        assert (await dandi.resolve(c, "dandi:000004")).files == _FILES
+    async with httpx.AsyncClient(
+        transport=_server([], **{fail: httpx.Response(200, json=body)})
+    ) as c:
+        with pytest.raises(UpstreamUnavailableError) as err:
+            if fail == "search":
+                await dandi.search(c, "mouse")
+            else:
+                await dandi.resolve(c, "dandi:000004")
+    assert str(err.value).startswith(
+        f"[UpstreamUnavailableError] {service} returned an unparseable 200 body after 2 tries: "
+        "UpstreamEnvelopeError("
+    )
+
+
+@pytest.mark.asyncio
 async def test_resolve_errors_name_the_id() -> None:
     """Malformed, missing, and a detail with no identifier each say which id. Positive
     control: the same client resolves a present dandiset."""

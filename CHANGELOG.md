@@ -85,6 +85,34 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   cancel. Two live tests pinned to old answers were updated: the resource listing
   now includes the `find-datasets` skill, and PRIDE's PXD002179 is checked against
   PRIDE's own file count (307 since 2026-11-17, pinned at 306).
+- **A malformed UniProt answer is an outage, not a bare Python error.** A 200 whose
+  entry had no accession, or a field at a type the adapter does not read, escaped
+  as `KeyError: 'primaryAccession'`, `TypeError` or `AttributeError`: a search
+  reported `uniprot` failed with that text, and a `resolve` answered only
+  `'primaryAccession'`. A search page without its `results` list read as zero hits.
+  Each is now retried, then reported as `UpstreamUnavailableError` naming UniProt.
+- **A malformed DANDI answer is an outage, not a bare Python error.** A search row,
+  dandiset detail, version-info or asset listing holding a field at a type the
+  adapter does not read (a row that is `null`, a version that is a list, `metadata`
+  that is a list, an asset id that is a number) escaped as `AttributeError` or
+  pydantic's `ValidationError`, and a search whose `count` was `null` returned `null`
+  as its total. Each is now retried, then reported as `UpstreamUnavailableError`
+  naming the DANDI call.
+- **A malformed BioStudies answer is an outage, not a bare Python error.** A search
+  whose `hits` was not a list, or a study whose `section` was not an object, whose
+  `attributes` (on the study, a subsection or a link) was not a list, or whose file
+  path was a list or an object (inline or in an external file list) escaped as
+  `KeyError`, `TypeError` or `AttributeError`. Each is now retried, then reported as
+  `UpstreamUnavailableError` naming the BioStudies call. Items of a list that are not
+  objects are still skipped, as before. A hit or study with no accession, which was
+  read as the record `biostudies:` (it neither resolves nor cites), is an outage too.
+- **A malformed CELLxGENE collection is an outage, not a bare Python error.** A
+  collection whose description, DOI or label was a number, whose consortia, datasets
+  or links held `null`, or whose publisher metadata or asset URL was not of the type
+  read escaped search and resolve as `TypeError`, `AttributeError` or pydantic's
+  `ValidationError`. Each is now retried, then reported as `UpstreamUnavailableError`
+  naming the CELLxGENE call. Search still drops a row that is not an object or names
+  no collection.
 
 ## [0.76.0] - 2026-11-13
 

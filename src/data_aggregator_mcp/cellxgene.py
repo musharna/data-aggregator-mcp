@@ -180,7 +180,13 @@ async def _get_json(
 async def _collections(client: httpx.AsyncClient) -> list[dict]:
     # The API promises a bare JSON array. A 404 (endpoint moved) or a 200 error
     # envelope is an outage and must raise — coercing it to [] read as "no data".
-    body = await _get_json(client, f"{API}/collections", service="CELLxGENE search", expect=list)
+    body = await _get_json(
+        client,
+        f"{API}/collections",
+        service="CELLxGENE search",
+        expect=list,
+        check=_check_collections,
+    )
     # A collection with no id could be neither cited nor resolved; none exist live
     # (0/396, 2026-09-30), so one is dropped rather than shown as "cellxgene:".
     return [c for c in body if isinstance(c, dict) and c.get("collection_id")]
@@ -223,6 +229,80 @@ def _file_manifest(collection: dict) -> list[FileEntry]:
     return out
 
 
+def _text(v: object) -> bool:
+    return v is None or isinstance(v, str)
+
+
+def _texts(v: object) -> bool:
+    return v is None or (isinstance(v, list) and all(isinstance(x, str) for x in v))
+
+
+def _is_terms(v: object) -> bool:
+    """An ontology-term list; a term that is not an object is skipped by ``_labels``."""
+    return v is None or (
+        isinstance(v, list) and all(not isinstance(t, dict) or _text(t.get("label")) for t in v)
+    )
+
+
+def _is_asset(a: object) -> bool:
+    size = a.get("filesize") if isinstance(a, dict) else None
+    return (
+        isinstance(a, dict)
+        and _text(a.get("url"))
+        and _text(a.get("filetype"))
+        and (size is None or type(size) is int)
+    )
+
+
+def _is_dataset(d: object) -> bool:
+    if not isinstance(d, dict):
+        return False
+    assets = d.get("assets")
+    return (
+        _text(d.get("title"))
+        and _text(d.get("dataset_id"))
+        and all(_is_terms(d.get(f)) for f in ("organism", *_LABEL_FIELDS))
+        and (assets is None or (isinstance(assets, list) and all(map(_is_asset, assets))))
+    )
+
+
+def _is_author(a: object) -> bool:
+    """An author that is not an object is skipped by ``_creators``."""
+    return not isinstance(a, dict) or all(_text(a.get(k)) for k in ("name", "family", "given"))
+
+
+def _is_collection(c: object) -> bool:
+    """A text collection id, and every field ``_normalize``, ``_searchable`` and
+    ``_file_manifest`` read at the type they read it as (absent or null is fine)."""
+    if not (isinstance(c, dict) and isinstance(c.get("collection_id"), str)):
+        return False
+    pm, datasets, links = c.get("publisher_metadata"), c.get("datasets"), c.get("links")
+    authors = pm.get("authors") if isinstance(pm, dict) else None
+    texts = ("name", "description", "doi", "collection_url", "revised_at", "published_at")
+    return (
+        all(_text(c.get(f)) for f in texts)
+        and _texts(c.get("consortia"))
+        and (datasets is None or (isinstance(datasets, list) and all(map(_is_dataset, datasets))))
+        and (pm is None or isinstance(pm, dict))
+        and (authors is None or (isinstance(authors, list) and all(map(_is_author, authors))))
+        and (
+            links is None
+            or (
+                isinstance(links, list)
+                and all(isinstance(lk, dict) and _text(lk.get("link_url")) for lk in links)
+            )
+        )
+    )
+
+
+def _check_collections(body: list) -> None:
+    """Search drops a row that is not an object or names no collection (none live,
+    2026-09-30); every other row is read whole, so it must be readable."""
+    for c in body:
+        if isinstance(c, dict) and c.get("collection_id") and not _is_collection(c):
+            raise _http.UpstreamEnvelopeError(f"no CELLxGENE collection in {c!r:.200}")
+
+
 def _check_collection(body: dict) -> None:
     """A missing collection is a 404. A 200 that names no collection (an error envelope
     such as ``{"detail": ...}``) is malformed: retried, then an outage, not "no such"."""
@@ -230,6 +310,8 @@ def _check_collection(body: dict) -> None:
         raise _http.UpstreamEnvelopeError(
             f"CELLxGENE collection 200 without collection_id: keys {sorted(body)}"
         )
+    if not _is_collection(body):
+        raise _http.UpstreamEnvelopeError(f"no CELLxGENE collection in {body!r:.200}")
 
 
 async def resolve(client: httpx.AsyncClient, resource_id: str) -> DataResource:

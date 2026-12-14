@@ -55,6 +55,83 @@ def _protein_name(entry: dict) -> str:
     return entry.get("uniProtkbId") or entry.get("primaryAccession") or ""
 
 
+def _text(v: object) -> bool:
+    return v is None or isinstance(v, str)
+
+
+def _obj(v: object) -> bool:
+    return v is None or isinstance(v, dict)
+
+
+def _named(v: object) -> bool:
+    """A ``{"value": <text>}`` wrapper (fullName, geneName), or absent."""
+    return v is None or (isinstance(v, dict) and _text(v.get("value")))
+
+
+def _is_entry(e: object) -> bool:
+    """A non-empty accession, and every field ``_normalize`` reads at the type it reads
+    it as (absent or null is fine)."""
+    if not (isinstance(e, dict) and isinstance(e.get("primaryAccession"), str)):
+        return False
+    org, audit, desc, genes = (
+        e.get(k) for k in ("organism", "entryAudit", "proteinDescription", "genes")
+    )
+    if not (
+        e["primaryAccession"]
+        and _obj(org)
+        and _obj(audit)
+        and _obj(desc)
+        and (genes is None or isinstance(genes, list))
+    ):
+        return False
+    org, audit, desc = org or {}, audit or {}, desc or {}
+    gene = genes[0] if genes else None
+    rec, subs = desc.get("recommendedName"), desc.get("submissionNames")
+    sub = subs[0] if isinstance(subs, list) and subs else None
+    taxid = org.get("taxonId")
+    return (
+        _text(e.get("entryType"))
+        and _text(e.get("uniProtkbId"))
+        and _text(org.get("scientificName"))
+        and (taxid is None or type(taxid) is int)
+        and _text(audit.get("lastAnnotationUpdateDate"))
+        and (gene is None or (isinstance(gene, dict) and _named(gene.get("geneName"))))
+        and (rec is None or (isinstance(rec, dict) and _named(rec.get("fullName"))))
+        and (subs is None or isinstance(subs, list))
+        and (sub is None or (isinstance(sub, dict) and _named(sub.get("fullName"))))
+    )
+
+
+def _is_inactive_stub(body: dict) -> bool:
+    """The reason ``_inactive_message`` reads, at its types (absent is fine)."""
+    reason = body.get("inactiveReason")
+    if reason is None:
+        return True
+    targets = reason.get("mergeDemergeTo") if isinstance(reason, dict) else None
+    return (
+        isinstance(reason, dict)
+        and _text(reason.get("inactiveReasonType"))
+        and _text(reason.get("deletedReason"))
+        and (targets is None or (isinstance(targets, list) and all(_text(t) for t in targets)))
+    )
+
+
+def _check_entry(body: dict) -> None:
+    # resolve reads an inactive stub's reason and nothing else (the stub may carry no
+    # accession), and an active entry's fields and nothing else.
+    inactive = body.get("entryType") == "Inactive"
+    if not (_is_inactive_stub(body) if inactive else _is_entry(body)):
+        raise _http.UpstreamEnvelopeError(f"no UniProtKB entry in {body!r:.200}")
+
+
+def _check_results(body: dict) -> None:
+    """No hits is ``results: []`` (live, 2026-10-01), so a page without the list is
+    malformed, never zero hits."""
+    results = body.get("results")
+    if not (isinstance(results, list) and all(_is_entry(r) for r in results)):
+        raise _http.UpstreamEnvelopeError(f"no UniProtKB result list in {body!r:.200}")
+
+
 def _curation(entry_type: str | None) -> str | None:
     if not entry_type:
         return None
@@ -126,9 +203,9 @@ async def search(
         # No not_found_returns: no hits is a 200 with `results: []` (live, 2026-10-01),
         # so a 404 is not an empty search.
         expect=dict,
+        check=_check_results,
     )
-    results = body.get("results") or []
-    recs = [compact(_normalize(r)) for r in results]
+    recs = [compact(_normalize(r)) for r in body["results"]]
     # Fall back to the page length if the hit count is absent.
     total_hdr = resp_headers.get(_TOTAL_RESULTS)
     total = int(total_hdr) if total_hdr and total_hdr.isdigit() else len(recs)
@@ -149,6 +226,7 @@ async def resolve(client: httpx.AsyncClient, resource_id: str) -> DataResource:
             headers=_ACCEPT_JSON,
             max_retries=MAX_RETRIES,
             expect=dict,
+            check=_check_entry,
         )
     except NotFoundError:
         raise NotFoundError(f"UniProtKB has no entry {acc}") from None

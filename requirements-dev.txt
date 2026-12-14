@@ -1,0 +1,6 @@
+# Test dependencies kept out of uv.lock. Every job that runs the suite installs this
+# file after `uv sync` (guardrails, nightly-guardrails, ci.yml, nightly-live.yml), and
+# the guardrails security job audits it.
+#
+# hypothesis: tests/test_fuzz_properties.py (property-based fuzz of the entry points).
+hypothesis==6.173.3

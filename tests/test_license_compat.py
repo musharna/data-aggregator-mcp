@@ -1025,6 +1025,42 @@ def test_dossier_reports_the_real_id_for_an_unassessed_licence() -> None:
     assert "unrecognized" not in str(prop)
 
 
+_OGL_URL = "https://www.nationalarchives.gov.uk/doc/open-government-licence/"
+
+
+@pytest.mark.parametrize(
+    ("licence", "expected"),
+    [
+        (_OGL_URL + "version/1/", "OGL-UK-1.0"),
+        (_OGL_URL + "version/2", "OGL-UK-2.0"),
+        (_OGL_URL + "version/3/", "OGL-UK-3.0"),
+        # The National Archives' licence page with no version, and a version the UK never
+        # published: the OGL versions are told apart only by the path, so neither is guessed.
+        (_OGL_URL, None),
+        (_OGL_URL + "version/4/", None),
+        (_OGL_URL + "version/31/", None),
+    ],
+)
+def test_an_ogl_url_names_a_version_only_when_its_path_states_one(
+    licence: str, expected: str | None
+) -> None:
+    """The OGL URL branch returns a versioned id only when ``/version/<1|2|3>`` is in the
+    path; any other OGL URL on the National Archives' host is unrecognized, and ``check``
+    quotes it back (cut at 60 characters) rather than assessing it."""
+    assert lc.normalize_spdx(licence) == expected
+    v = lc.check(licence, "commercial")
+    if expected is None:
+        assert (v.verdict, v.spdx_id, v.reason) == (
+            "REVIEW",
+            None,
+            "licence stated as 'https://www.nationalarchives.gov.uk/doc/open-government-lic…' "
+            "but not recognized; defaults to all-rights-reserved — manual review required "
+            "before this use",
+        )
+    else:
+        assert (v.verdict, v.spdx_id) == ("ALLOW", expected)
+
+
 def test_normalize_spdx_strips_the_spdx_scheme_prefix():
     """DANDI publishes the id scheme-qualified as 'spdx:CC-BY-4.0'. Nothing matched that,
     so an unambiguous SPDX id was reported as an unknown licence — silently degrading
