@@ -62,6 +62,18 @@ def test_the_catalog_uri_with_userinfo_or_a_port_is_not_the_catalog(authority: s
     assert resources.is_catalog(f"dataresource://{authority}") is False
 
 
+def test_a_uri_is_parsed_only_when_it_arrives_as_a_string() -> None:
+    """mcp 2.x hands a handler a ``str`` and 1.x an ``AnyUrl``; ``_as_url`` parses the first
+    and hands the second back as it came. Every caller reads only fields, which a re-parse
+    leaves the same (pydantic wraps the same core URL), so this is the helper's own contract,
+    pinned where it is visible: the object returned."""
+    parsed = AnyUrl("dataresource://record/zenodo%3A1")
+    assert resources._as_url(parsed) is parsed
+    from_str = resources._as_url("dataresource://record/zenodo%3A1")
+    assert type(from_str) is AnyUrl
+    assert str(from_str) == "dataresource://record/zenodo%3A1"
+
+
 _LIVE = os.environ.get("DATA_AGGREGATOR_MCP_LIVE") == "1"
 _live_only = pytest.mark.skipif(not _LIVE, reason="set DATA_AGGREGATOR_MCP_LIVE=1 to run")
 
