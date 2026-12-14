@@ -40,8 +40,8 @@ within 20 s"); the page is served without it.
   upstreams over-constrains and hurts recall. Only the cleaned `keyword_core` and
   explicit `year` scopes are applied; the ontology resolvers still run on the
   facets **you** pass (the LLM proposes, you dispose). Needs an LLM endpoint
-  (`LLM_API_BASE`); with none configured the search runs unchanged and notes it in
-  `errors['understand']`. **Effectiveness is query- and model-dependent — opt-in /
+  (`LLM_API_BASE`); with none configured, or when the call fails or answers nothing
+  usable, the search runs unchanged and `errors['understand']` says which. **Effectiveness is query- and model-dependent — opt-in /
   default-off; validate the recall lift on your own corpus and LLM (see the eval
   harness below).** `understand=` was measured once (v0.38.0, 2026-06-11) on a
   5-query verified gold set: mean recall@20 lift −0.10 against the plain query,
@@ -56,8 +56,9 @@ within 20 s"); the page is served without it.
   top `size` of the re-ranked union are returned, so a result the plain query would
   have returned can be displaced by one from a variant. Composes with
   `understand=` (which structures variant 0). The variants used are echoed in
-  `query_expansion`. Needs an LLM endpoint (`LLM_API_BASE`); with none configured
-  the search runs as a normal single query and notes it in `errors['multi_query']`.
+  `query_expansion`. Needs an LLM endpoint (`LLM_API_BASE`); with none configured,
+  or when the call fails or answers no usable variant, the search runs as a normal
+  single query and `errors['multi_query']` says which.
 - `cursor` — opaque token from a prior result's `next_cursor`; pages forward
   across every source. In `cursor` mode the other params are read from the
   token, so `query` is optional.
@@ -322,8 +323,10 @@ All optional, set via environment variables:
 - `LLM_API_BASE` / `LLM_API_KEY` / `LLM_MODEL` — an OpenAI-compatible
   `/chat/completions` endpoint enabling `search(understand=true)` (NL→structured
   query rewriting) **and** `search(multi_query=true)` (diverse multi-query recall
-  expansion). Absent ⇒ both run the raw query unchanged and note it in
-  `errors['understand']` / `errors['multi_query']`. Key is optional (keyless local
+  expansion). Absent, malformed, or failing ⇒ both run the raw query unchanged and
+  `errors['understand']` / `errors['multi_query']` name the cause (unset, the setting
+  refused, the upstream error with the key redacted, or the answer that held nothing
+  usable). Key is optional (keyless local
   servers supported); model defaults to `gpt-4o-mini` (a passthrough string — set
   it to whatever your endpoint serves). `multi_query` fans out at most
   `MAX_QUERY_VARIANTS` (4, incl. the original) variants, bounding the N× cost.

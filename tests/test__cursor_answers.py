@@ -31,7 +31,9 @@ _WRONG: list[Any] = [None, True, 0, -1, 1.5, "x", "", [], ["x"], [1], {}, {"k": 
 async def _genuine(monkeypatch, *, multi_query: bool) -> tuple[dict, list]:
     """Page 2's own cursor (it carries ``ahead`` and every setting), from fake upstreams."""
     monkeypatch.delenv("EMBEDDING_API_BASE", raising=False)
-    monkeypatch.setattr(router.query_understanding_mod, "expand", AsyncMock(return_value=["alt"]))
+    monkeypatch.setattr(
+        router.query_understanding_mod, "expand", AsyncMock(return_value=(["alt"], None))
+    )
     ups = [_serve(monkeypatch, name) for name in ("zenodo", "datacite")]
     async with _client() as client:
         p1 = await router.search_page(

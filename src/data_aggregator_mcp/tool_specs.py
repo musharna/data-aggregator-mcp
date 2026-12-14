@@ -232,8 +232,8 @@ TOOLS: list[types.Tool] = [
                         "the same ontology resolvers (a hallucinated entity that doesn't resolve "
                         "is simply dropped), explicit params you pass always win, and the "
                         "interpretation is echoed in query_understanding. Requires an LLM endpoint "
-                        "(LLM_API_BASE); with none configured the search runs unchanged and notes "
-                        "it in errors['understand']."
+                        "(LLM_API_BASE); with none configured, or when the call fails, the search "
+                        "runs unchanged and errors['understand'] says why."
                     ),
                 },
                 "multi_query": {
@@ -245,9 +245,9 @@ TOOLS: list[types.Tool] = [
                         "across all sources, and the deduped union is re-ranked against your "
                         "original query — surfacing relevant records a single keyword query would "
                         "miss. Costs N× the upstream calls (bounded). Requires an LLM endpoint "
-                        "(LLM_API_BASE); with none configured the search runs as a normal single "
-                        "query and notes it in errors['multi_query']. The variants used are echoed "
-                        "in query_expansion. Composes with understand=. "
+                        "(LLM_API_BASE); with none configured, or when the call fails, the search "
+                        "runs as a normal single query and errors['multi_query'] says why. The "
+                        "variants used are echoed in query_expansion. Composes with understand=. "
                         "NOTE: multi_query=true ALWAYS applies semantic re-ranking of the window "
                         "internally regardless of rank=; the rank= param has no effect in this mode."
                     ),

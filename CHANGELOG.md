@@ -135,6 +135,12 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   endpoint refusing its key, answering a malformed body or set to a non-http URL
   looked the same as none set; the cause was in the server log alone. It now names
   the cause and the endpoint's error, with the key redacted if the endpoint echoes it.
+- **Query understanding and multi-query expansion that did not run say why.**
+  `errors.understand` and `errors.multi_query` read "no LLM endpoint configured or
+  rewrite failed" whatever the cause, so a key the endpoint refused, an answer that
+  was not a JSON object or held no usable variant, and a non-http `LLM_API_BASE`
+  looked the same as none set. They now name the cause and the endpoint's error, with
+  the key redacted if the endpoint echoes it.
 
 ## [0.76.0] - 2026-11-13
 

@@ -99,7 +99,7 @@ async def test_paging_past_reordered_hits_loses_and_repeats_nothing(monkeypatch)
 async def test_a_multi_query_page_without_embeddings_keeps_the_tiers(monkeypatch) -> None:
     monkeypatch.setattr(taxonomy, "resolve_taxon", AsyncMock(return_value=_TAXON))
     monkeypatch.setattr(
-        router.query_understanding_mod, "expand", AsyncMock(return_value=["RNA-seq"])
+        router.query_understanding_mod, "expand", AsyncMock(return_value=(["RNA-seq"], None))
     )
     monkeypatch.setattr(router.embeddings, "embed", AsyncMock(return_value=(None, "down")))
     _serve(monkeypatch, "zenodo", _ZENODO)
