@@ -266,6 +266,50 @@ async def test_peek_profile_is_mapped_field_by_field() -> None:
     assert abs(float(temp["avg"]) - 31.2333) < 1e-3
 
 
+def test_a_summary_row_of_nulls_maps_to_nones_and_a_valued_one_to_its_values() -> None:
+    """SUMMARIZE declares every statistic nullable, but DuckDB 1.5.3 answers 0, not NULL,
+    for the approximate distinct count of an empty, an all-null and a nested column, so
+    no file peek can read reaches the ``None`` arm of ``approx_unique``: ``int(None)`` in
+    its place survived (#88). Called directly: a row of NULLs maps to Nones (the honest
+    "no value"), and a valued row (the Decimal and int DuckDB hands back) to its values."""
+    from decimal import Decimal
+
+    nulls = dict.fromkeys(
+        ("null_percentage", "approx_unique", "min", "max", "avg", "std", "q25", "q50", "q75")
+    )
+    assert duckquery._normalize_summary_row(
+        {"column_name": "x", "column_type": "INTEGER", "count": 0, **nulls}
+    ) == {"column_name": "x", "column_type": "INTEGER", **nulls}
+    assert duckquery._normalize_summary_row(
+        {
+            "column_name": "x",
+            "column_type": "INTEGER",
+            "count": 4,
+            "null_percentage": Decimal("25.00"),
+            "approx_unique": 3,
+            "min": 1,
+            "max": 9,
+            "avg": 4.5,
+            "std": 2.0,
+            "q25": 1,
+            "q50": 4,
+            "q75": 9,
+        }
+    ) == {
+        "column_name": "x",
+        "column_type": "INTEGER",
+        "null_percentage": 25.0,
+        "approx_unique": 3,
+        "min": "1",
+        "max": "9",
+        "avg": "4.5",
+        "std": "2.0",
+        "q25": "1",
+        "q50": "4",
+        "q75": "9",
+    }
+
+
 @_live_only
 async def test_live_sql_over_a_real_remote_parquet_keeps_its_cap(monkeypatch) -> None:
     """Real execution: operate downloads a real Parquet over HTTPS, answers a FROM-first
