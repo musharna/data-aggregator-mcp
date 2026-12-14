@@ -7,6 +7,10 @@ import os
 import pytest
 
 from data_aggregator_mcp import _ratelimit, egress, europepmc, massive, router, taxonomy, zenodo
+from tests._live_deadline import (  # noqa: F401 - registered by name: stop before the job limit
+    pytest_runtest_protocol,
+    pytest_sessionstart,
+)
 from tests._upstream_down import (  # noqa: F401 - registered by name: a live outage is a skip
     _record_down_upstreams,
     pytest_runtest_makereport,

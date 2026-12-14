@@ -138,7 +138,18 @@ async def test_live_pride_files_https_serves():
 @_live_only
 @pytest.mark.asyncio
 async def test_live_pride_manifest_is_complete():
-    """PXD002179 has 306 files (4 pages at PRIDE's 100-per-page ceiling)."""
+    """PXD002179 spans 4 pages at PRIDE's 100-per-page ceiling; every file PRIDE counts
+    is listed, once.
+
+    The count is asked of PRIDE here, apart from the adapter: it was pinned at 306 until
+    PRIDE began counting and listing 307 (2026-11-17 on, 307 distinct URLs every night).
+    The floor keeps the project one that needs a fourth page."""
     async with httpx.AsyncClient(timeout=60, follow_redirects=True) as c:
+        counted = await c.get(
+            pride.V3_COUNT.format(acc="PXD002179"), headers={"Accept": "application/json"}
+        )
+        counted.raise_for_status()
         files = await pride.files(c, "PXD002179")
-    assert len(files) == len({f.url for f in files}) == 306
+    total = counted.json()
+    assert type(total) is int and total > 3 * pride._PAGE_SIZE
+    assert len(files) == len({f.url for f in files}) == total

@@ -22,6 +22,17 @@ _CATALOG = {
     "list_sources tool), as JSON.",
     "mime_type": "application/json",
 }
+# Served next to the catalog since the find-datasets Agent Skill shipped (2026-12-04); the
+# live listing below kept pinning the catalog alone and failed every night from then on.
+_SKILL = {
+    "uri": "skill://find-datasets/SKILL.md",
+    "name": "find-datasets",
+    "description": "Use before the first data-aggregator search whenever a task asks you to "
+    "find, list or count public datasets, deposits or accessions (on a topic, organism or "
+    "method, or behind a paper), or to show that none exist. Covers query wording, paging, "
+    "the paper-to-deposit route, and reading a null result.",
+    "mime_type": "text/markdown",
+}
 _TEMPLATE = {
     "uri_template": "dataresource://record/{id}",
     "name": "record",
@@ -117,5 +128,5 @@ async def test_live_the_listing_a_client_sees_is_the_listing_pinned_here() -> No
         await session.initialize()
         listed = await session.list_resources()
         templates = await session.list_resource_templates()
-    assert [r.model_dump(exclude_none=True) for r in listed.resources] == [_CATALOG]
+    assert [r.model_dump(exclude_none=True) for r in listed.resources] == [_CATALOG, _SKILL]
     assert [t.model_dump(exclude_none=True) for t in templates.resource_templates] == [_TEMPLATE]

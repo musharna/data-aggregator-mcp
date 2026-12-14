@@ -75,6 +75,16 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   component and storage lists only under `/registrations/`, and the 404 from
   `/nodes/` failed the whole `resolve` as "not found" (osf.io/jyrua, 2026-12-10).
   Those lists are now asked for under `/registrations/` when `/nodes/` has none.
+- **The nightly live suite reports its failures when it runs long.** The suite
+  outgrew the job's 45-minute limit, and on 2026-12-14 the timeout killed pytest
+  before its summary, so the tracking issue got a comment naming no failed test. The
+  suite now stops itself between tests at a deadline 20 minutes under the job's
+  (now 90-minute) limit, prints its failures, writes its down-host file, and exits 2.
+  A cancelled run says it named nothing. The next run reads its outage streaks from
+  the newest run that kept them, instead of restarting every count at 0 after a
+  cancel. Two live tests pinned to old answers were updated: the resource listing
+  now includes the `find-datasets` skill, and PRIDE's PXD002179 is checked against
+  PRIDE's own file count (307 since 2026-11-17, pinned at 306).
 
 ## [0.76.0] - 2026-11-13
 
