@@ -248,3 +248,15 @@ async def test_request_json_with_headers_returns_the_checked_body_and_the_header
     async with _Server(httpx.Response(200, json=[1])).client() as c:
         with pytest.raises(UpstreamUnavailableError, match="expected dict JSON, got list"):
             await _http.request_json_with_headers(c, "GET", _URL, service="t", expect=dict)
+
+
+def test_an_excerpt_redacts_each_secret_before_it_cuts_to_200_characters():
+    secret = "s" * 50
+    text = "a" * 180 + secret + "z"
+    # Redacted first, then cut: the label is whole and no character of the secret is left.
+    assert _http.excerpt(text, {secret: "<KEY>"}) == "a" * 180 + "<KEY>z"
+    assert _http.excerpt(text, {secret: "<K>", "z": "<Z>"}) == "a" * 180 + "<K><Z>"
+    # Positive controls: without a secret the excerpt is the first 200 characters exactly,
+    # and an empty secret (an unset key) is no secret at all.
+    assert _http.excerpt(text) == text[:200] == _http.excerpt(text, {"": "<KEY>"})
+    assert _http.excerpt("short") == "short"

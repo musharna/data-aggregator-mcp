@@ -18,10 +18,12 @@ that ignore it still work as long as the model answers with bare JSON.
 
 from __future__ import annotations
 
+import functools
 import json
 import logging
 import os
 import re
+from collections.abc import Mapping
 from typing import Any
 
 import httpx
@@ -70,9 +72,10 @@ def _is_http_url(url: str) -> bool:
         return False
 
 
-def _check_answer(body: dict) -> None:
+def _check_answer(body: dict, redact: Mapping[str, str] | None = None) -> None:
     """A ``request_json`` check: a non-empty ``choices`` list whose first entry is an
-    object with a ``message`` object. The content inside it is the model's, read after."""
+    object with a ``message`` object. The content inside it is the model's, read after.
+    The refusal quotes the body with ``redact`` applied before the cut (``_http.excerpt``)."""
     choices = body.get("choices")
     if not (
         isinstance(choices, list)
@@ -80,7 +83,7 @@ def _check_answer(body: dict) -> None:
         and isinstance(choices[0], dict)
         and isinstance(choices[0].get("message"), dict)
     ):
-        raise _http.UpstreamEnvelopeError(f"no chat message in {body!r:.200}")
+        raise _http.UpstreamEnvelopeError(f"no chat message in {_http.excerpt(repr(body), redact)}")
 
 
 def _parse_object(content: object) -> dict[str, Any] | None:
@@ -129,6 +132,9 @@ async def complete_json(
     headers = dict(_JSON_CONTENT)
     if key:
         headers[_AUTHORIZATION] = f"Bearer {key}"
+    # An error quotes the answer, which an endpoint may echo the key into: _http and the
+    # check redact it before cutting the quote to length.
+    redact = {key: "<LLM_API_KEY>"} if key else None
     payload = json.dumps(
         {
             "model": model,
@@ -152,11 +158,10 @@ async def complete_json(
             # that record URLs on this client are held to (egress.operator_configured).
             extensions=egress.operator_configured(url),
             expect=dict,
-            check=_check_answer,
+            check=functools.partial(_check_answer, redact=redact),
+            redact=redact,
         )
     except DataAggregatorError as exc:
-        # An error status quotes the answer's body, which a server may echo the key into.
-        reason = str(exc).replace(key, "<LLM_API_KEY>") if key else str(exc)
-        logger.warning(_SKIPPED, reason)
+        logger.warning(_SKIPPED, exc)
         return None
     return _parse_object(body["choices"][0]["message"].get("content"))

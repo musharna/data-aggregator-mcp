@@ -109,6 +109,45 @@ async def test_an_error_body_echoing_the_key_is_logged_without_it(monkeypatch, c
 
 
 @pytest.mark.asyncio
+async def test_a_key_echoed_across_the_excerpt_cut_is_logged_without_any_of_it(monkeypatch, caplog):
+    """An error quotes the first 200 characters of the answer, and the key was looked for
+    after that cut: a key straddling it left its prefix in the log. Each excerpt is cut
+    in a different place (an error status, a 200 of the wrong JSON type, a 200 without
+    the vectors); the long key fitting inside the excerpt is the positive control."""
+    key = "sk-" + "A1b2C3d4" * 20  # 163 characters, as long provider keys run
+    monkeypatch.setenv("EMBEDDING_API_BASE", "https://emb.test/v1")
+    monkeypatch.setenv("EMBEDDING_API_KEY", key)
+    sent, client = _recording(_vectors_for)  # positive control: the key is valid and sent
+    async with client:
+        assert await embeddings.embed(client, ["a"]) == [[1.0, 0.0]]
+    assert sent[0].headers["Authorization"] == f"Bearer {key}"
+    filler, label = "x" * 100, "<EMBEDDING_API_KEY>"
+    skipped = "semantic re-rank skipped: [UpstreamUnavailableError] embeddings"
+    retried = f"{skipped} returned an unparseable 200 body after 3 tries: "
+    shape = _http.UnexpectedShapeError(f'expected dict JSON, got list: ["{filler}{label}"]')
+    envelope = _http.UpstreamEnvelopeError(
+        f"no embedding for each of 1 inputs in {{'error': '{filler}{label}'}}"
+    )
+    cases = [
+        (  # fits inside the excerpt
+            httpx.Response(401, text=f"Incorrect API key provided: {key}"),
+            f"{skipped} → HTTP 401: Incorrect API key provided: {label}",
+        ),
+        (httpx.Response(401, text=filler + key), f"{skipped} → HTTP 401: {filler}{label}"),
+        (httpx.Response(200, json=[filler + key]), f"{retried}{shape!r}"),
+        (httpx.Response(200, json={"error": filler + key}), f"{retried}{envelope!r}"),
+    ]
+    for answer, expected in cases:
+        caplog.clear()
+        _, client = _recording(lambda _r, a=answer: a)
+        async with client:
+            with caplog.at_level(logging.WARNING, logger="data_aggregator_mcp.embeddings"):
+                assert await embeddings.embed(client, ["a"]) is None
+        assert caplog.messages == [expected]
+        assert "A1b2C3d4" not in caplog.text
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize(
     "base",
     [

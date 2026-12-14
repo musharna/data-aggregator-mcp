@@ -388,6 +388,41 @@ async def test_an_error_body_echoing_the_key_is_logged_without_it(monkeypatch, c
     ]
 
 
+async def test_a_key_echoed_across_the_excerpt_cut_is_logged_without_any_of_it(monkeypatch, caplog):
+    """An error quotes the first 200 characters of the answer, and the key was looked for
+    after that cut: a key straddling it left its prefix in the log. Each excerpt is cut
+    in a different place (an error status, a 200 of the wrong JSON type, a 200 without
+    a message); the long key fitting inside the excerpt is the positive control."""
+    key = "sk-" + "A1b2C3d4" * 20  # 163 characters, as long provider keys run
+    monkeypatch.setenv("LLM_API_KEY", key)
+    await _reads_the_real_answer()  # positive control: the key is valid and sent
+    filler, label = "x" * 100, "<LLM_API_KEY>"
+    retried = (
+        f"{_SKIPPED}[UpstreamUnavailableError] llm returned an unparseable 200 body after 3 tries: "
+    )
+    shape = _http.UnexpectedShapeError(f'expected dict JSON, got list: ["{filler}{label}"]')
+    envelope = _http.UpstreamEnvelopeError(f"no chat message in {{'error': '{filler}{label}'}}")
+    cases = [
+        (  # fits inside the excerpt
+            _answering(401, f"Incorrect API key provided: {key}"),
+            f"{_SKIPPED}[UpstreamUnavailableError] llm → HTTP 401: Incorrect API key provided: {label}",
+        ),
+        (
+            _answering(401, filler + key),
+            f"{_SKIPPED}[UpstreamUnavailableError] llm → HTTP 401: {filler}{label}",
+        ),
+        (_ok([filler + key]), f"{retried}{shape!r}"),
+        (_ok({"error": filler + key}), f"{retried}{envelope!r}"),
+    ]
+    for handler, expected in cases:
+        caplog.clear()
+        with caplog.at_level(logging.WARNING, logger="data_aggregator_mcp.llm"):
+            out, _ = await _ask(handler)
+        assert out is None
+        assert caplog.messages == [expected]
+        assert "A1b2C3d4" not in caplog.text
+
+
 @pytest.mark.parametrize(
     "base",
     [
