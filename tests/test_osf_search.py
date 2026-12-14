@@ -149,7 +149,16 @@ def _broken_pages() -> list[dict]:
         body["data"][0].update(changes)
         return body
 
+    def first_card(card: object) -> dict:
+        body = copy.deepcopy(page)
+        body["data"][0] = card
+        return body
+
     return [
+        # A card that is not an object is no card, before any field is read.
+        first_card("https://osf.io/vrsjz"),
+        first_card(None),
+        first_card([page["data"][0]]),
         {},
         {"data": None, "meta": {"total": 0}},
         {"data": [], "meta": {}},  # no count: was a total of 0
@@ -442,6 +451,69 @@ async def test_resolve_says_why_a_guid_has_no_record() -> None:
         with pytest.raises(NotFoundError, match=r"^\[NotFoundError\] malformed OSF id"):
             await osf.resolve(c, "osf:../x")
     assert seen == ["/v2/nodes/abcde/"]  # the malformed id asked for nothing
+
+
+_EMBEDDED = "?embed=contributors&embed=license&embed=identifiers"
+
+
+async def test_a_record_is_asked_for_with_its_embeds_as_json_on_each_path() -> None:
+    """The contributors, licence and identifiers ``_normalize_node`` reads come embedded
+    only when asked for; a registration is asked for the same way on its own path."""
+    sent: list[tuple[str, str, str | None]] = []
+    node, reg = _load("osf_node_p3ahn"), _load("osf_registration_jyrua")
+    answers = {
+        "/v2/nodes/p3ahn/": httpx.Response(200, json=node),
+        "/v2/registrations/jyrua/": httpx.Response(200, json=reg),
+        "/v2/nodes/abcde/": httpx.Response(401),
+        "/v2/nodes/fghij/": httpx.Response(204),
+    }
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        sent.append((request.method, str(request.url), request.headers.get("accept")))
+        return answers.get(request.url.path, httpx.Response(404, json={"errors": []}))
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as c:
+        assert await osf._record(c, "p3ahn") == node
+        assert sent == [("GET", f"{osf.API}/nodes/p3ahn/{_EMBEDDED}", "application/json")]
+        sent.clear()
+        assert await osf._record(c, "jyrua") == reg
+        assert sent == [
+            ("GET", f"{osf.API}/nodes/jyrua/{_EMBEDDED}", "application/json"),
+            ("GET", f"{osf.API}/registrations/jyrua/{_EMBEDDED}", "application/json"),
+        ]
+        # A withheld record (401) and one answered with no content are withheld, not
+        # absent: neither is looked for as a registration.
+        sent.clear()
+        assert await osf._record(c, "abcde") is osf._WITHHELD
+        assert await osf._record(c, "fghij") is osf._WITHHELD
+        assert [u for _, u, _ in sent] == [
+            f"{osf.API}/nodes/abcde/{_EMBEDDED}",
+            f"{osf.API}/nodes/fghij/{_EMBEDDED}",
+        ]
+        assert await osf._record(c, "zzzzz") is osf._MISSING
+
+
+@pytest.mark.parametrize("status", [401, 403, 410])
+async def test_a_private_or_deleted_node_is_withheld_not_an_outage(status) -> None:
+    """401/403: private, to an anonymous caller; 410: deleted. Each is the record
+    withheld, asked for once, never retried as an outage or looked for as a registration."""
+    seen: list[str] = []
+    records = {
+        "/v2/nodes/abcde/": httpx.Response(status, json={"errors": [{"detail": "x"}]}),
+        "/v2/nodes/7gpyb/": httpx.Response(200, json=_load("osf_node_7gpyb")),
+    }
+    async with _osf_api(records, seen) as c:
+        with pytest.raises(NotFoundError) as err:
+            await osf.resolve(c, "osf:abcde")
+        assert seen == ["/v2/nodes/abcde/"]
+        # Positive control: a served node on the same client resolves.
+        assert (await osf.resolve(c, "osf:7gpyb")).id == "osf:7gpyb"
+    assert str(err.value) == (
+        "[NotFoundError] OSF withholds abcde from anonymous callers: private or deleted"
+    )
+    gone = httpx.Response(status)
+    assert osf._withheld(gone) is True
+    assert [osf._withheld(httpx.Response(s)) for s in (200, 400, 404, 409, 411, 500)] == [False] * 6
 
 
 @pytest.mark.parametrize(

@@ -397,6 +397,28 @@ async def test_unlisted_names_what_each_answered_list_holds(children, storage, n
 
 
 @pytest.mark.parametrize(
+    "doi", ["10.17605/osf.io/sv3qh?page=2", "10.17605/osf.io/..", "10.17605/osf.io/", ""]
+)
+async def test_unlisted_of_a_doi_not_ending_in_a_guid_is_none_and_sends_nothing(doi) -> None:
+    sent: list[str] = []
+    node = _node((200, _CHILDREN), (200, _STORAGE))
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        sent.append(request.url.path)
+        return node.handle_request(request)
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as c:
+        assert await osf.unlisted(c, doi) is None
+        assert sent == []
+        # Positive control: the same client names what a real guid leaves out.
+        assert await osf.unlisted(c, "10.17605/OSF.IO/EZCUJ") == (
+            "not listed: the files of its 49 components (osf.io/ezum7, …); its files on github. "
+            "Only the node's own OSF storage is listed"
+        )
+    assert sorted(sent) == ["/v2/nodes/ezcuj/children/", "/v2/nodes/ezcuj/files/"]
+
+
+@pytest.mark.parametrize(
     ("children", "storage", "said"),
     [
         (

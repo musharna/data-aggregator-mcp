@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import contextlib
 import json
+import logging
 import socket
 import subprocess
 import sys
@@ -25,6 +26,7 @@ import pytest
 from mcp import ClientSession
 from mcp.client.streamable_http import streamable_http_client
 from mcp.server.streamable_http_manager import StreamableHTTPSessionManager
+from mcp.server.transport_security import TransportSecuritySettings
 from starlette.applications import Starlette
 
 from data_aggregator_mcp import __version__, http_transport
@@ -80,6 +82,27 @@ def test_unparseable_hostname_is_treated_as_non_loopback() -> None:
     assert http_transport._is_loopback("not-an-ip") is False
 
 
+@pytest.mark.parametrize(
+    ("host", "loopback"),
+    [
+        # A bracketed IPv6 literal, as a URL writes it, is the address inside.
+        ("[::1]", True),
+        ("[127.0.0.1]", True),
+        ("127.0.0.1", True),
+        ("::1", True),
+        # Only the brackets are taken off: padding or letters around a loopback
+        # address make a string that is not an address, so it is not loopback (#88).
+        (" 127.0.0.1", False),
+        ("127.0.0.1 ", False),
+        ("X127.0.0.1", False),
+        ("::1X", False),
+        ("[::2]", False),
+    ],
+)
+def test_is_loopback_strips_only_the_brackets(host: str, loopback: bool) -> None:
+    assert http_transport._is_loopback(host) is loopback
+
+
 def test_explicit_origins_are_not_overridden() -> None:
     settings = http_transport.build_security_settings(
         "127.0.0.1", 8000, allow_origins=["https://app.example.com"]
@@ -94,6 +117,40 @@ def test_dns_rebinding_protection_is_never_disabled() -> None:
     for kwargs in ({}, {"allow_hosts": ["h:1"]}, {"allow_origins": ["https://o"]}):
         settings = http_transport.build_security_settings("127.0.0.1", 1, **kwargs)  # type: ignore[arg-type]
         assert settings.enable_dns_rebinding_protection is True
+
+
+def test_protection_is_switched_on_by_us_not_by_the_sdk_default(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The SDK defaults ``enable_dns_rebinding_protection`` to True today, so a settings
+    object built without naming it reads as protected too: dropping the argument survived
+    the nightly (#88). Against a settings class whose default is off, every path must still
+    come back on, with the whole allowlists it derives."""
+
+    class OffByDefault(TransportSecuritySettings):
+        enable_dns_rebinding_protection: bool = False
+
+    assert OffByDefault().enable_dns_rebinding_protection is False  # the probe is real
+    monkeypatch.setattr(http_transport, "TransportSecuritySettings", OffByDefault)
+    assert http_transport.build_security_settings("127.0.0.1", 8000) == OffByDefault(
+        enable_dns_rebinding_protection=True,
+        allowed_hosts=["127.0.0.1:8000", "localhost:8000", "[::1]:8000"],
+        allowed_origins=[
+            "http://127.0.0.1:8000",
+            "http://localhost:8000",
+            "http://[::1]:8000",
+            "https://127.0.0.1:8000",
+            "https://localhost:8000",
+            "https://[::1]:8000",
+        ],
+    )
+    assert http_transport.build_security_settings(
+        "0.0.0.0", 8000, ["mcp.example.com:8000"], ["https://app.example.com"]
+    ) == OffByDefault(
+        enable_dns_rebinding_protection=True,
+        allowed_hosts=["mcp.example.com:8000"],
+        allowed_origins=["https://app.example.com"],
+    )
 
 
 async def test_lifespan_installs_the_shared_http_client() -> None:
@@ -280,6 +337,100 @@ def test_the_sdk_is_handed_our_idle_timeout_when_stateful_and_none_when_stateles
     )
     (manager,) = managers
     assert manager.session_idle_timeout == (None if stateless else 1234.5)
+
+
+async def test_serve_http_runs_the_app_it_built_from_the_arguments_it_was_given(
+    managers: list[StreamableHTTPSessionManager],
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """``serve_http`` is what ``--transport http`` calls, and the live tests reach it only
+    through a subprocess, which runs the installed package and not mutmut's copy: all 45
+    of its mutants had no test (#88). Here uvicorn is stubbed, so the call returns, and
+    each argument is followed to where it lands: uvicorn's own arguments, the session
+    manager, the allowlist the app enforces and the line logged. Called once with every
+    default and once with none, so a default and a forwarded argument are each read."""
+    runs: list[tuple[tuple[Any, ...], dict[str, Any]]] = []
+    monkeypatch.setattr(http_transport.uvicorn, "run", lambda *a, **kw: runs.append((a, kw)))
+    with caplog.at_level(logging.INFO, logger=http_transport.__name__):
+        http_transport.serve_http()
+        http_transport.serve_http(
+            "0.0.0.0",
+            9001,
+            allow_hosts=["mcp.example.com:9001"],
+            allow_origins=["https://app.example.com"],
+            stateless=True,
+            json_response=True,
+            log_level="warning",
+        )
+        # A non-loopback bind with no allowlist is refused before anything is built or run.
+        with pytest.raises(ValidationError) as refused:
+            http_transport.serve_http("0.0.0.0", 9002)
+    assert str(refused.value) == (
+        "[ValidationError] refusing to serve on non-loopback host '0.0.0.0' without an "
+        "explicit host allowlist: pass --allow-host <host:port> (repeatable) naming every "
+        "Host header clients will send. Binding a wildcard/LAN interface with an "
+        "auto-guessed allowlist is the DNS-rebinding hole this transport exists to avoid. "
+        "To serve only this machine, drop --host (defaults to 127.0.0.1)."
+    )
+    default_run, explicit_run = runs
+    default_mgr, explicit_mgr = managers
+    assert default_run[1] == {"host": "127.0.0.1", "port": 8000, "log_level": "info"}
+    assert explicit_run[1] == {"host": "0.0.0.0", "port": 9001, "log_level": "warning"}
+    from data_aggregator_mcp.server import server
+
+    assert (default_mgr.app, default_mgr.stateless, default_mgr.json_response) == (
+        server,
+        False,
+        False,
+    )
+    assert default_mgr.security_settings == http_transport.build_security_settings(
+        "127.0.0.1", 8000
+    )
+    assert (explicit_mgr.app, explicit_mgr.stateless, explicit_mgr.json_response) == (
+        server,
+        True,
+        True,
+    )
+    assert explicit_mgr.security_settings == TransportSecuritySettings(
+        enable_dns_rebinding_protection=True,
+        allowed_hosts=["mcp.example.com:9001"],
+        allowed_origins=["https://app.example.com"],
+    )
+    assert [(r.levelno, r.getMessage()) for r in caplog.records] == [
+        (
+            logging.INFO,
+            "data-aggregator-mcp streamable HTTP on http://127.0.0.1:8000/mcp "
+            "(dns_rebinding_protection=on, allowed_hosts=['127.0.0.1:8000', 'localhost:8000', "
+            "'[::1]:8000'], stateless=False)",
+        ),
+        (
+            logging.INFO,
+            "data-aggregator-mcp streamable HTTP on http://0.0.0.0:9001/mcp "
+            "(dns_rebinding_protection=on, allowed_hosts=['mcp.example.com:9001'], "
+            "stateless=True)",
+        ),
+    ]
+    # The app handed to uvicorn is the one built: each answers as its manager was set up.
+    (default_app,), (explicit_app,) = default_run[0], explicit_run[0]
+    url = f"{http_transport.MCP_PATH}/"
+    async with _in_process(default_app, "http://127.0.0.1:8000") as client:
+        default_resp = await client.post(url, json=_INITIALIZE, headers=_POST)
+    async with _in_process(explicit_app, "http://mcp.example.com:9001") as client:
+        explicit_resp = await client.post(
+            url, json=_INITIALIZE, headers={**_POST, "Origin": "https://app.example.com"}
+        )
+    assert (default_resp.status_code, default_resp.headers["content-type"]) == (
+        200,
+        "text/event-stream",
+    )
+    assert "mcp-session-id" in default_resp.headers
+    assert (explicit_resp.status_code, explicit_resp.headers["content-type"]) == (
+        200,
+        "application/json",
+    )
+    assert "mcp-session-id" not in explicit_resp.headers
+    assert _reply(default_resp)["id"] == _reply(explicit_resp)["id"] == 1
 
 
 # --------------------------------------------------------------------------

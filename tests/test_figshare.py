@@ -286,3 +286,34 @@ async def test_the_load_balancers_403_names_the_openssl_cause_only_on_openssl_3_
             await figshare.files(client, "10.6084/m9.figshare.1234")
         listed = await figshare.files(client, "10.6084/m9.figshare.31375579.v2")
     assert [f.name for f in listed] == ["small.csv"]
+
+
+async def test_a_403_with_no_server_header_is_figshares_answer_not_a_refusal(
+    monkeypatch,
+) -> None:
+    """A 403 naming no server is not shown to come from the load balancer, so it is
+    reported as Figshare's answer, with no cause, even on OpenSSL 3.0. The load
+    balancer's 403 still names its likely cause (positive control)."""
+    from data_aggregator_mcp.errors import UpstreamUnavailableError
+
+    monkeypatch.setattr("ssl.OPENSSL_VERSION_INFO", (3, 0, 0, 13, 0))
+    monkeypatch.setattr("ssl.OPENSSL_VERSION", "OpenSSL 3.0.13 30 Jan 2024")
+    bare = httpx.Response(403, content=b"Forbidden")
+    assert "server" not in bare.headers
+    assert figshare._refused(bare) is False
+    elb = httpx.Response(403, headers={"server": "awselb/2.0"}, text=_ELB_403)
+    assert figshare._refused(elb) == figshare._OPENSSL_3_0_REFUSED.format(
+        version="OpenSSL 3.0.13 30 Jan 2024"
+    )
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/1234"):
+            return httpx.Response(403, content=b"Forbidden")
+        return httpx.Response(200, json=_ARTICLE)
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        with pytest.raises(UpstreamUnavailableError) as err:
+            await figshare.files(client, "10.6084/m9.figshare.1234")
+        listed = await figshare.files(client, "10.6084/m9.figshare.31375579.v2")
+    assert str(err.value) == "[UpstreamUnavailableError] Figshare article → HTTP 403: Forbidden"
+    assert [f.name for f in listed] == ["small.csv"]

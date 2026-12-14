@@ -208,6 +208,46 @@ async def test_file_list_guard_message(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.mark.asyncio
+async def test_a_body_that_is_not_a_study_names_no_file_list() -> None:
+    """``_read_file_lists`` takes the study body as it came: anything but an object
+    names no list and asks for none, rather than failing on ``.get``."""
+    seen: list[httpx.Request] = []
+    async with httpx.AsyncClient(transport=_server(seen)) as c:
+        for body in (["File List"], "S-BIAD8", None):
+            assert await biostudies._read_file_lists(c, "S-BIAD8", body) == []
+        assert seen == []
+        # Positive control: the study object names its two lists, and their rows are read.
+        rows = await biostudies._read_file_lists(c, "S-BIAD8", FL_STUDY)
+    assert [r.url.path.rsplit("/", 1)[-1] for r in seen] == [
+        "smlm_data.json",
+        "non-smlm_data.json",
+    ]
+    assert rows == FILE_LISTS["smlm_data.json"] + FILE_LISTS["non-smlm_data.json"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("total", [None, "1549", 1549.0], ids=["absent", "string", "float"])
+async def test_a_total_that_is_not_an_int_counts_the_page(total: object) -> None:
+    """``totalHits`` is passed through only as the int BioStudies sends; anything else
+    is no total, and the page's own length stands in for it."""
+    body = {k: v for k, v in SEARCH.items() if k != "totalHits"}
+    if total is not None:
+        body["totalHits"] = total
+
+    def answer(with_body: dict) -> httpx.MockTransport:
+        return httpx.MockTransport(lambda _r: httpx.Response(200, json=with_body))
+
+    async with httpx.AsyncClient(transport=answer(body)) as c:
+        n, recs = await biostudies.search(c, "drought", size=10)
+    assert len(recs) == len(SEARCH["hits"]) == 2
+    assert n == 2
+    # Positive control: the int total BioStudies sends is passed through as given.
+    async with httpx.AsyncClient(transport=answer(SEARCH)) as c:
+        n, _ = await biostudies.search(c, "drought", size=10)
+    assert n == SEARCH["totalHits"] == 1549
+
+
+@pytest.mark.asyncio
 async def test_a_zero_page_size_still_asks_for_page_one() -> None:
     seen: list[httpx.Request] = []
     async with httpx.AsyncClient(transport=_server(seen)) as c:

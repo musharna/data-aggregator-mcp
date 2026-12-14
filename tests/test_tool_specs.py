@@ -298,6 +298,26 @@ def test_the_prefix_note_opens_the_sentence_holding_the_first_name():
     assert _noted(". Resolve ids first.") == ". " + _NOTE + " Resolve ids first."
 
 
+def test_a_tool_naming_only_itself_gets_no_note_in_any_case():
+    """#88: the probe tool above is named "probe", which no tool-name match can equal, so
+    nothing tested a description naming its own tool, and a comparison that never matched
+    it (``.upper()`` against the lower-case name) survived. A tool's own name, in any case,
+    is not another tool's; the first other name, in any case, is."""
+    from mcp import types
+
+    schema = {"type": "object", "properties": {"id": {"type": "string", "description": "an id"}}}
+    own = "Resolve an id. resolve returns its files."
+    tool = types.Tool(name="resolve", description=own, input_schema=schema)
+    assert tool_specs._names_another(tool, own) is None
+    assert tool_specs._with_prefix_note(tool) == own
+    # Positive control: a second name, capitalised, is found where it stands.
+    other = "Resolve an id. Fetch its files."
+    first = tool_specs._names_another(tool, other)
+    assert first is not None and (first.group(1), first.start()) == ("Fetch", 15)
+    tool.description = other
+    assert tool_specs._with_prefix_note(tool) == "Resolve an id. " + _NOTE + " Fetch its files."
+
+
 def test_a_note_closing_the_description_follows_it_after_one_space():
     """#88: the note that closes a description (a name only in a parameter) was probed for
     being somewhere in the text, and no probe had an empty description, so four mutants
