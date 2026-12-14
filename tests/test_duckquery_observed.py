@@ -5,6 +5,8 @@ fetches, and the exact shape of what it returns."""
 import asyncio
 import contextlib
 import gc
+import inspect
+import re
 import threading
 
 import pytest
@@ -15,9 +17,10 @@ pytest.importorskip("pyarrow")
 import duckdb
 import httpx
 
-from data_aggregator_mcp import duckquery, operate
+from data_aggregator_mcp import duckquery, operate, sourceio
 from data_aggregator_mcp.errors import OperateNotSupportedError, ValidationError
 from data_aggregator_mcp.models import FileEntry
+from tests._listeners import listener, serve
 from tests.test_duckquery import PARQUET_URL
 from tests.test_operate import _LIVE_PARQUET, _live_only, _res, patch_resolve  # noqa: F401
 
@@ -54,7 +57,9 @@ def fetched(monkeypatch) -> list[int]:
     """The row count of every fetch the engine makes, in order."""
     counts: list[int] = []
     real = duckquery._connect
-    monkeypatch.setattr(duckquery, "_connect", lambda u, f, o: _Counted(real(u, f, o), counts))
+    monkeypatch.setattr(
+        duckquery, "_connect", lambda u, f, m, o: _Counted(real(u, f, m, o), counts)
+    )
     return counts
 
 
@@ -215,6 +220,57 @@ async def test_a_source_url_with_a_quote_is_read_as_one_string() -> None:
         out = await duckquery.run_sql(url, "source.csv", "SELECT * FROM data")
     assert out["rows"] == [{"col": "legit"}]
     assert set(hits) == {"/o'brien/source.csv"}
+
+
+async def test_each_engine_call_holds_the_download_to_its_max_bytes() -> None:
+    """``max_bytes`` reaches the download from every entry point, and defaults to the
+    ceiling operate uses: a source one byte over is refused, one at it is read."""
+    body = b"col\nlegit\n"
+    calls = {
+        "sql": lambda url, **kw: duckquery.run_sql(url, "s.csv", "SELECT * FROM data", **kw),
+        "head": lambda url, **kw: duckquery.run_head(url, "s.csv", n=5, columns=None, **kw),
+        "peek": lambda url, **kw: duckquery.run_peek(url, "s.csv", **kw),
+    }
+    with listener() as host:
+        host.routes["/s.csv"] = serve(body, length=False)
+        url = host.url("/s.csv")
+        for name, call in calls.items():
+            with pytest.raises(
+                OperateNotSupportedError,
+                match=rf"^\[OperateNotSupportedError\] operate source: {re.escape(url)} holds "
+                rf"more than the operate ceiling of {len(body) - 1} bytes; ",
+            ):
+                await call(url, max_bytes=len(body) - 1)
+            out = await call(url, max_bytes=len(body))
+            if name == "peek":
+                assert out["row_count"] == 1
+            else:
+                assert out["rows"] == [{"col": "legit"}]
+    for fn in (duckquery.run_sql, duckquery.run_head, duckquery.run_peek):
+        default = inspect.signature(fn).parameters["max_bytes"].default
+        assert default == sourceio.SOURCE_BYTE_CEILING == operate.SOURCE_BYTE_CEILING
+
+
+def test_a_connection_whose_source_is_refused_is_closed() -> None:
+    """``_run`` and ``_peek`` close the connection ``_connect`` returns, so one that
+    ``_connect`` raised from (a refused or failed download, a source DuckDB cannot read)
+    was never closed by anyone."""
+    body = b"col\nlegit\n"
+    with listener() as host:
+        host.routes["/s.csv"] = serve(body)
+        url = host.url("/s.csv")
+        opened: list = []
+        with pytest.raises(OperateNotSupportedError, match=r"ceiling of 9 bytes"):
+            duckquery._connect(url, "s.csv", len(body) - 1, opened.append)
+        [refused] = opened
+        with pytest.raises(duckdb.ConnectionException, match="Connection already closed"):
+            refused.execute("SELECT 1")
+        # Positive control: a source that is read leaves an open, locked-down connection.
+        con = duckquery._connect(url, "s.csv", len(body), opened.append)
+        try:
+            assert con.execute("SELECT col FROM data").fetchall() == [("legit",)]
+        finally:
+            con.close()
 
 
 async def test_a_local_source_path_with_a_quote_stays_inside_the_sql_string(tmp_path) -> None:

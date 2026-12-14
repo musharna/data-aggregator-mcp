@@ -64,7 +64,7 @@ def test_every_request_asks_for_the_stored_bytes():
         assert sourceio.size(url) == len(BODY)
         with sourceio.open_source(url) as f:
             assert f.read(3) == b"012"
-        with sourceio.local_copy(url):
+        with sourceio.local_copy(url, max_bytes=len(BODY)):
             pass
     assert seen == [("HEAD", "identity"), ("GET", "identity"), ("GET", "identity")]
 

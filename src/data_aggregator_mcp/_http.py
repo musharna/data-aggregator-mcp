@@ -48,6 +48,18 @@ _TRANSPORT_ERRORS = (httpx.TimeoutException, httpx.TransportError)
 # Malformed 2xx body: json.JSONDecodeError ⊂ ValueError; ET.ParseError ⊄ ValueError.
 _PARSE_ERRORS = (ValueError, ET.ParseError)
 _DELAY_SECONDS_RE = re.compile(r"[0-9]+")
+_EXCERPT_CHARS = 200
+
+
+def excerpt(text: str, redact: Mapping[str, str] | None = None) -> str:
+    """The first 200 characters of ``text`` for an error message, each secret in
+    ``redact`` replaced by its label (``{secret: label}``) BEFORE the cut. Redacting the
+    cut excerpt instead finds nothing when a secret straddles the cut, and its prefix
+    stays in the message: an endpoint that echoes a long key after some text did that."""
+    for secret, label in (redact or {}).items():
+        if secret:
+            text = text.replace(secret, label)
+    return text[:_EXCERPT_CHARS]
 
 
 def _retry_after(value: str | None, now: datetime) -> float | None:
@@ -89,6 +101,7 @@ async def _retrying(
     empty_answer: Callable[[httpx.Response], bool] | None = None,
     refused: Callable[[httpx.Response], bool | str] | None = None,
     extensions: Mapping[str, Any] | None = None,
+    redact: Mapping[str, str] | None = None,
 ) -> Any:
     """Issue ``method url`` with retry + classification. Transport errors and
     (when ``parse`` is given) a malformed 2xx body are retried like a 5xx, then
@@ -111,6 +124,9 @@ async def _retrying(
     the request (Kaggle: a bare 403 to GitHub's runners on some nights, while it answers
     elsewhere): it raises ``UpstreamUnavailableError`` with ``down`` set, at once. A
     string answer is the known cause, appended to the message.
+
+    ``redact`` (``{secret: label}``) is applied to every excerpt of an error answer
+    before it is cut (``excerpt``).
     """
     if max_retries < 1:
         raise ValueError(f"max_retries must be at least 1, got {max_retries}")
@@ -174,7 +190,7 @@ async def _retrying(
         if resp.status_code == 404:
             if not_found_returns is not _RAISE:
                 return not_found_returns
-            raise NotFoundError(f"{service} → HTTP 404: {resp.text[:200]}")
+            raise NotFoundError(f"{service} → HTTP 404: {excerpt(resp.text, redact)}")
         if resp.status_code in _RETRYABLE_STATUSES:
             if retry:
                 asked = _retry_after(resp.headers.get(_RETRY_AFTER), datetime.now(UTC))
@@ -187,7 +203,9 @@ async def _retrying(
                 f"{service} exhausted {max_retries} retries (last HTTP {resp.status_code})",
                 down=True,
             )
-        raise UpstreamUnavailableError(f"{service} → HTTP {resp.status_code}: {resp.text[:200]}")
+        raise UpstreamUnavailableError(
+            f"{service} → HTTP {resp.status_code}: {excerpt(resp.text, redact)}"
+        )
 
 
 async def request_with_retry(
@@ -282,7 +300,9 @@ def _json_body(resp: httpx.Response) -> Any:
 
 
 def _json_parser(
-    expect: type | tuple[type, ...], check: Callable[[Any], None] | None
+    expect: type | tuple[type, ...],
+    check: Callable[[Any], None] | None,
+    redact: Mapping[str, str] | None = None,
 ) -> Callable[[httpx.Response], Any]:
     names = expect.__name__ if isinstance(expect, type) else " or ".join(t.__name__ for t in expect)
 
@@ -290,7 +310,7 @@ def _json_parser(
         body = _json_body(resp)
         if not isinstance(body, expect):
             raise UnexpectedShapeError(
-                f"expected {names} JSON, got {type(body).__name__}: {resp.text[:200]}"
+                f"expected {names} JSON, got {type(body).__name__}: {excerpt(resp.text, redact)}"
             )
         if check is not None:
             check(body)
@@ -318,6 +338,7 @@ async def request_json(
     refused: Callable[[httpx.Response], bool | str] | None = None,
     check: Callable[[Any], None] | None = None,
     extensions: Mapping[str, Any] | None = None,
+    redact: Mapping[str, str] | None = None,
 ) -> Any:
     """Return the parsed JSON body. A malformed 200 body (NCBI throttle envelope)
     is retried, then raises ``UpstreamUnavailableError``.
@@ -336,8 +357,12 @@ async def request_json(
 
     ``extensions`` go on the request as httpx request extensions; the model endpoints pass
     ``egress.operator_configured`` this way.
+
+    ``redact`` (``{secret: label}``) names what an error must not quote: the model
+    endpoints pass their API key, which an endpoint may echo into its answer. ``_http``
+    redacts its own excerpts with it; a ``check`` that quotes the body takes it too.
     """
-    parse = _json_parser(expect, check)
+    parse = _json_parser(expect, check, redact)
     return await _retrying(
         client,
         method,
@@ -355,6 +380,7 @@ async def request_json(
         empty_answer=empty_answer,
         refused=refused,
         extensions=extensions,
+        redact=redact,
     )
 
 

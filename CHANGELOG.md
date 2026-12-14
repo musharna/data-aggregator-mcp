@@ -142,6 +142,21 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   looked the same as none set. They now name the cause and the endpoint's error, with
   the key redacted if the endpoint echoes it.
 
+### Security
+
+- **`operate`'s `head`, `sql` and `peek` stop downloading a source at the 100 MB
+  ceiling.** The ceiling was checked against the size the server declares, and the
+  download that followed had no limit, so a source that declared no size, or whose
+  HEAD answer understated it, was written to a temporary file and loaded into memory
+  whole, however large. The download is now refused as soon as it passes the ceiling.
+- **A failed semantic re-rank or query understanding no longer logs its API key.**
+  The warning logged when the embedding or LLM endpoint answers an error quotes the
+  first 200 characters of the answer, and an endpoint that echoes the key into it put
+  the key in the server's log: `EMBEDDING_API_KEY` whole, and the start of a long
+  `LLM_API_KEY` (or either key) that crossed the 200-character cut, since the LLM
+  warning removed the key only after cutting. Each key is now replaced with
+  `<EMBEDDING_API_KEY>` or `<LLM_API_KEY>` before the answer is cut.
+
 ## [0.76.0] - 2026-11-13
 
 ### Fixed

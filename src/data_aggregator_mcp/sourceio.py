@@ -38,8 +38,17 @@ from typing import IO
 import httpx
 
 from data_aggregator_mcp import egress
-from data_aggregator_mcp.errors import NotFoundError, UpstreamUnavailableError, ValidationError
+from data_aggregator_mcp.errors import (
+    NotFoundError,
+    OperateNotSupportedError,
+    UpstreamUnavailableError,
+    ValidationError,
+)
 
+#: The most bytes of a source operate's head/sql/peek load: they read the whole file into
+#: memory. ``operate`` refuses a larger declared size before any download, and
+#: ``local_copy`` refuses a download that runs past it.
+SOURCE_BYTE_CEILING = 100_000_000
 _TIMEOUT_S = 30.0
 # The bytes as stored: under gzip transfer coding the declared length and every Range
 # offset would count compressed bytes, not the file's.
@@ -242,18 +251,31 @@ def utf8_copy(path: str) -> Iterator[str]:
 
 
 @contextlib.contextmanager
-def local_copy(url: str) -> Iterator[str]:
+def local_copy(url: str, *, max_bytes: int) -> Iterator[str]:
     """A local path holding the source, for a reader that must not see the URL. A local
     source is yielded as given; a remote one is downloaded through the guard into a
-    temporary directory removed on exit."""
+    temporary directory removed on exit.
+
+    A remote download past ``max_bytes`` is refused as it streams. operate checks the
+    size the server declares before it gets here, but a server may declare none, or
+    answer HEAD with a size its GET does not keep to; unbounded, either one wrote the
+    whole body to disk and DuckDB then loaded it into memory."""
     if not _is_remote(url):
         yield url
         return
     with tempfile.TemporaryDirectory(prefix="dam-operate-", ignore_cleanup_errors=True) as tmp:
         dest = Path(tmp) / "source"
+        written = 0
         with _client() as client, _transport_errors(url), client.stream(_GET, url) as resp:
             _raise_for_status(resp, url)
             with dest.open("wb") as fh:
                 for chunk in resp.iter_bytes():
+                    written += len(chunk)
+                    if written > max_bytes:
+                        raise OperateNotSupportedError(
+                            f"operate source: {url} holds more than the operate ceiling of "
+                            f"{max_bytes} bytes; head/sql/peek load the whole file into "
+                            f"memory — use fetch instead"
+                        )
                     fh.write(chunk)
         yield str(dest)

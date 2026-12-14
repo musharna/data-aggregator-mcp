@@ -24,7 +24,7 @@ import logging
 import math
 import os
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from typing import Any
 
 import httpx
@@ -89,10 +89,11 @@ def _is_vector(v: object) -> bool:
     )
 
 
-def _checker(count: int) -> Callable[[Any], None]:
+def _checker(count: int, redact: Mapping[str, str] | None = None) -> Callable[[Any], None]:
     """A ``request_json`` check for an answer to ``count`` inputs: a ``data`` list of
     ``count`` objects, each with a vector (``_is_vector``) and, if it states one, its
-    own position as ``index``, all vectors of one dimension."""
+    own position as ``index``, all vectors of one dimension. The refusal quotes the body
+    with ``redact`` applied before the cut (``_http.excerpt``)."""
 
     def check(body: dict) -> None:
         rows = body.get("data")
@@ -108,7 +109,7 @@ def _checker(count: int) -> Callable[[Any], None]:
             and len({len(row["embedding"]) for row in rows}) == 1
         ):
             raise _http.UpstreamEnvelopeError(
-                f"no embedding for each of {count} inputs in {body!r:.200}"
+                f"no embedding for each of {count} inputs in {_http.excerpt(repr(body), redact)}"
             )
 
     return check
@@ -137,6 +138,9 @@ async def embed(
     headers = dict(_JSON_CONTENT)
     if key:
         headers[_AUTHORIZATION] = f"Bearer {key}"
+    # An error quotes the answer, which an endpoint may echo the key into: _http and the
+    # check redact it before cutting the quote to length.
+    redact = {key: "<EMBEDDING_API_KEY>"} if key else None
     payload = json.dumps({"model": model, "input": texts})
     try:
         body = await _http.request_json(
@@ -150,11 +154,12 @@ async def embed(
             # that record URLs on this client are held to (egress.operator_configured).
             extensions=egress.operator_configured(url),
             expect=dict,
-            check=_checker(len(texts)),
+            check=_checker(len(texts), redact),
+            redact=redact,
         )
     except DataAggregatorError as exc:
-        # An error status quotes the answer's body, which a server may echo the key into.
-        return _skipped(str(exc).replace(key, "<EMBEDDING_API_KEY>") if key else str(exc))
+        # _http and the check redacted the key from every excerpt before cutting it.
+        return _skipped(str(exc))
     return [row["embedding"] for row in body["data"]], None
 
 

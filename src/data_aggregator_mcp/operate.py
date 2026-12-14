@@ -7,7 +7,7 @@ import asyncio
 
 import httpx
 
-from data_aggregator_mcp import egress, fetch_gate, router
+from data_aggregator_mcp import egress, fetch_gate, router, sourceio
 from data_aggregator_mcp.errors import (
     FetchNotSupportedError,
     OperateNotSupportedError,
@@ -19,9 +19,9 @@ ROW_CAP = 1000
 RESULT_BYTE_CAP = 5_000_000
 WALL_TIMEOUT_S = 30.0
 DEFAULT_ROWS = 20  # head/preview rows when the caller names none; the tool spec advertises it
-SOURCE_BYTE_CEILING = (
-    100_000_000  # head/sql eager-load the whole file into RAM; refuse larger sources
-)
+# head/sql/peek eager-load the whole file into RAM; refuse larger sources. Checked here
+# against the declared size, and passed to the download, which refuses to run past it.
+SOURCE_BYTE_CEILING = sourceio.SOURCE_BYTE_CEILING
 
 MISSING_EXTRA_MSG = (
     "operate-on-data needs the optional extra: install `data-aggregator-mcp[operate]` "
@@ -71,8 +71,6 @@ def _source_size(url: str) -> int | None:
     """Best-effort source byte size (HEAD for http, through the egress-guarded client;
     stat for file://). Returns None when the server exposes no content-length. A real
     I/O error propagates (fail loud)."""
-    from data_aggregator_mcp import sourceio
-
     return sourceio.size(url)
 
 
@@ -166,14 +164,19 @@ async def run(
             return await tabular.schema(url, target.name)
         if op == "preview":
             return await tabular.preview(url, target.name, n=n)
+        # The declared size was checked above; the download itself is held to the same
+        # ceiling, since a server may declare none or understate it.
+        ceiling = SOURCE_BYTE_CEILING
         if op == "head":
-            return await duckquery.run_head(url, target.name, n=n, columns=columns)
+            return await duckquery.run_head(
+                url, target.name, n=n, columns=columns, max_bytes=ceiling
+            )
         if op == "peek":
             # peek takes no user SQL and ignores query/n/columns.
-            return await duckquery.run_peek(url, target.name)
+            return await duckquery.run_peek(url, target.name, max_bytes=ceiling)
         # reached only when op == "sql", which the line-113 guard requires a query for.
         assert query is not None
-        return await duckquery.run_sql(url, target.name, query, row_cap=ROW_CAP)
+        return await duckquery.run_sql(url, target.name, query, row_cap=ROW_CAP, max_bytes=ceiling)
 
     try:
         result = await asyncio.wait_for(_go(), timeout=WALL_TIMEOUT_S)
