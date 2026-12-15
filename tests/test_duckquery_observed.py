@@ -6,6 +6,7 @@ import asyncio
 import contextlib
 import gc
 import inspect
+import json
 import re
 import threading
 
@@ -240,6 +241,86 @@ async def test_a_repeated_column_name_keeps_every_value() -> None:
     # Positive control: a result whose names are all distinct is answered as named.
     out = await duckquery.run_sql(PARQUET_URL, "sample.parquet", "SELECT * FROM data", row_cap=3)
     assert out == {"columns": _SAMPLE_COLUMNS, "rows": _SAMPLE_ROWS, "truncated": False}
+
+
+_WIRE_SQL = """
+SELECT DATE '2024-01-02' AS d, 1.50::DECIMAL(5,2) AS dec, 'x'::BLOB AS b,
+       '5b8f2d0e-1c3a-4b6f-9d2e-7a1b3c4d5e6f'::UUID AS u, INTERVAL 1 DAY AS i,
+       TIME '01:02:03' AS t, TIMESTAMP '2024-01-02 03:04:05' AS ts,
+       TIMESTAMPTZ '2024-01-02 03:04:05+00' AS tz, [DATE '2024-01-02', NULL] AS ld,
+       {'d': DATE '2024-01-02', 'n': 1} AS s, MAP {DATE '2024-01-02': 1.5::DECIMAL(2,1)} AS m,
+       NULL::DATE AS nd, 7 AS n, 2.5::DOUBLE AS f, 'é' AS v, [1, 2] AS l, {'k': 'v'} AS o, true AS ok
+"""
+
+
+async def test_every_value_reaches_the_caller_as_json() -> None:
+    """DuckDB hands Python a date, a Decimal, bytes, a UUID, a timedelta and a tz-aware
+    datetime, which ``json.dumps`` refuses, and the tz-aware one only through ``pytz``,
+    which is not a dependency: ``operate`` failed with "Object of type date is not JSON
+    serializable" on any source with such a column. DuckDB now writes each such value as
+    its own text, inside lists, structs and maps too; ``columns`` keeps the DuckDB type.
+    Positive control: an int, a double, text, a bool, a list and a struct of them come
+    back as the JSON values they were."""
+    from datetime import UTC, datetime
+
+    out = await duckquery.run_sql(PARQUET_URL, "sample.parquet", _WIRE_SQL)
+    [row] = out["rows"]
+    tz = row.pop("tz")
+    assert datetime.fromisoformat(tz) == datetime(2024, 1, 2, 3, 4, 5, tzinfo=UTC)
+    assert row == {
+        "d": "2024-01-02",
+        "dec": "1.50",
+        "b": "x",
+        "u": "5b8f2d0e-1c3a-4b6f-9d2e-7a1b3c4d5e6f",
+        "i": "1 day",
+        "t": "01:02:03",
+        "ts": "2024-01-02 03:04:05",
+        "ld": ["2024-01-02", None],
+        "s": {"d": "2024-01-02", "n": 1},
+        "m": {"2024-01-02": "1.5"},
+        "nd": None,
+        "n": 7,
+        "f": 2.5,
+        "v": "é",
+        "l": [1, 2],
+        "o": {"k": "v"},
+        "ok": True,
+    }
+    assert [c["type"] for c in out["columns"]][:4] == ["DATE", "DECIMAL(5,2)", "BLOB", "UUID"]
+    json.loads(json.dumps(out, allow_nan=False))
+
+
+async def test_a_dated_csv_crosses_the_wire(tmp_path, monkeypatch) -> None:
+    """End to end through the server's tool call: DuckDB reads an ISO date column of a
+    CSV as DATE, and the head of such a file was an error result, not rows."""
+    from mcp import types
+
+    from data_aggregator_mcp import server
+
+    p = tmp_path / "dated.csv"
+    p.write_text("id,day,amount\n1,2024-01-02,1.50\n2,2024-03-04,2.25\n")
+
+    async def dispatch(name, args, ctx=None):
+        return await duckquery.run_head(p.as_uri(), "dated.csv", n=args["n"], columns=None)
+
+    monkeypatch.setattr(server, "_dispatch", dispatch)
+    params = {"id": "zenodo:1", "op": "head", "n": 5}
+    out = await server._call_tool(
+        None, types.CallToolRequestParams(name="operate", arguments=params)
+    )  # type: ignore[arg-type]
+    assert out.is_error is False, out.content[0].text
+    assert json.loads(out.content[0].text) == {
+        "columns": [
+            {"name": "id", "type": "BIGINT"},
+            {"name": "day", "type": "DATE"},
+            {"name": "amount", "type": "DOUBLE"},
+        ],
+        "rows": [
+            {"id": 1, "day": "2024-01-02", "amount": 1.5},
+            {"id": 2, "day": "2024-03-04", "amount": 2.25},
+        ],
+        "truncated": False,
+    }
 
 
 async def test_head_quotes_a_column_name_that_holds_a_double_quote(tmp_path) -> None:

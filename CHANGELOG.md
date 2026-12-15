@@ -56,6 +56,13 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   a self-join (`SELECT * FROM data a JOIN data b ...`) answered rows holding only the
   right table's values. A repeated name now takes the first `_n` suffix no column
   holds (`x`, `x_1`), in `columns` and in every row; distinct names are unchanged.
+- **`operate` head and sql answer sources with date, decimal and other typed
+  columns.** Any DATE, TIME, TIMESTAMP, DECIMAL, BLOB, UUID or INTERVAL value failed
+  the whole call with "Object of type date is not JSON serializable" (a CSV with an
+  ISO date column was enough), and a TIMESTAMPTZ failed for want of `pytz`. Each such
+  value now arrives as DuckDB's own text for it (`"2024-01-02"`, `"1.50"`), inside
+  lists, structs and maps too; `columns` still names the DuckDB type. Numbers, text,
+  booleans, lists and structs of them are unchanged.
 - **The README and docs match what the server serves.** The README's opening line
   said 21 sources where `list_sources` lists 23 (a test now pins every count in the
   README to the catalog). `docs/reference.md` named the Claude Code prompt commands

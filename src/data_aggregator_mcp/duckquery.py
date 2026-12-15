@@ -57,6 +57,30 @@ _LOAD_HTTPFS = "INSTALL httpfs; LOAD httpfs;"  # test_user_sql_cannot_reach_the_
 _LOCKDOWN = ("SET enable_external_access=false;", "SET lock_configuration=true;")
 _SUMMARIZE = "SUMMARIZE data"  # test_peek_parquet_profile_shape_and_null_rate
 _ROW_COUNT = "SELECT COUNT(*) FROM data"  # test_peek_profiles_a_file_with_a_header_and_no_rows
+# The DuckDB types (``DuckDBPyType.id``) whose values reach Python as ones json.dumps
+# writes: bool, int, float, str (BIT, ENUM, JSON and BIGNUM come as str). See _wire_type.
+_JSON_NATIVE = frozenset(
+    {
+        "boolean",
+        "tinyint",
+        "smallint",
+        "integer",
+        "bigint",
+        "hugeint",
+        "utinyint",
+        "usmallint",
+        "uinteger",
+        "ubigint",
+        "uhugeint",
+        "float",
+        "double",
+        "varchar",
+        "bit",
+        "enum",
+        "bignum",
+    }
+)
+_VARCHAR = "VARCHAR"
 # How often a timed-out query's connection is interrupted until its thread ends.
 _INTERRUPT_EVERY_S = 0.05
 # The tasks still stopping a timed-out query; held here so none is garbage-collected
@@ -184,7 +208,7 @@ def _run(
         rel = con.sql(sql).limit(row_cap + 1)
         names = _unique_names([d[0] for d in rel.description])
         cols = [{"name": n, "type": str(d[1])} for n, d in zip(names, rel.description, strict=True)]
-        rows = rel.fetchall()
+        rows = _as_json(rel).fetchall()
     finally:
         con.close()
     truncated = len(rows) > row_cap
@@ -194,6 +218,58 @@ def _run(
         "rows": _records([c["name"] for c in cols], rows),
         "truncated": truncated,
     }
+
+
+def _wire_type(t: Any) -> Any:
+    """The type a result column is cast to before Python reads it: ``t`` itself when
+    DuckDB hands Python its values as ones ``json.dumps`` writes, else the same shape
+    with every other leaf type as VARCHAR.
+
+    A DATE, TIMESTAMP, DECIMAL, BLOB, UUID or INTERVAL reached Python as an object
+    ``json.dumps`` refuses, and a TIMESTAMPTZ failed to reach it at all without ``pytz``,
+    which is not a dependency: ``operate`` answered "Object of type date is not JSON
+    serializable" for any source with such a column. DuckDB's own text for each is exact
+    (a DECIMAL keeps its scale), as ``peek``'s statistics already are. Unknown types are
+    cast too, so a type DuckDB adds later cannot reach the wire unconverted.
+    """
+    import duckdb
+
+    kind = t.id
+    if kind in _JSON_NATIVE:
+        return t
+    if kind == "list":
+        [(_, child)] = t.children
+        return duckdb.list_type(_wire_type(child))
+    if kind == "array":
+        (_, child), (_, size) = t.children
+        return duckdb.array_type(_wire_type(child), size)
+    if kind == "map":
+        (_, key), (_, value) = t.children
+        return duckdb.map_type(_wire_type(key), _wire_type(value))
+    if kind in ("struct", "union"):
+        # A union's first child is its tag. An unnamed struct, ``(1, 2)``, has no names
+        # to rebuild it with, so it falls through to its text.
+        members = t.children[1:] if kind == "union" else t.children
+        if all(name for name, _ in members):
+            fields = {name: _wire_type(child) for name, child in members}
+            return duckdb.union_type(fields) if kind == "union" else duckdb.struct_type(fields)
+    return duckdb.sqltype(_VARCHAR)
+
+
+def _as_json(rel: Any) -> Any:
+    """``rel`` with each column cast to its ``_wire_type``. Columns are named by position
+    (``#n``), since a result's names may repeat; a column already JSON-native is left as
+    it is."""
+    types = rel.types
+    wire = [_wire_type(t) for t in types]
+    if wire == types:
+        return rel
+    return rel.project(
+        ", ".join(
+            f"#{i}" if w == t else f"CAST(#{i} AS {w})"
+            for i, (t, w) in enumerate(zip(types, wire, strict=True), 1)
+        )
+    )
 
 
 def _unique_names(names: list[str]) -> list[str]:
