@@ -729,3 +729,34 @@ def test_a_file_that_is_not_utf8_is_a_skill_error_naming_it(tmp_path, rel):
         f"{root / 'ok-skill' / rel}: not UTF-8 text "
         "('utf-8' codec can't decode byte 0xe9 in position 3: invalid continuation byte)"
     )
+
+
+def test_frontmatter_is_parsed_from_the_bytes_that_are_served(tmp_path, monkeypatch):
+    """SKILL.md was read twice: once for the frontmatter, again for the served bytes and
+    their digest. A file rewritten between the two reads gave a manifest whose
+    frontmatter disagreed with its own digest. One read now feeds both."""
+    _write_skill(tmp_path, "ok-skill", _GOOD)
+    skill_md = tmp_path / "ok-skill" / "SKILL.md"
+    later = _GOOD.replace("Does a thing.", "Does another thing.").encode()
+    real_read = Path.read_bytes
+    reads: list[Path] = []
+
+    def read_then_rewrite(self: Path) -> bytes:
+        data = real_read(self)
+        reads.append(self)
+        if self == skill_md:
+            self.write_bytes(later)  # an editor saves between the loader's reads
+        return data
+
+    monkeypatch.setattr(Path, "read_bytes", read_then_rewrite)
+    (loaded,) = skills.load_skills(tmp_path)
+    (served,) = loaded.files
+    assert loaded.frontmatter == _frontmatter(served.data.decode())
+    assert loaded.frontmatter == {"name": "ok-skill", "description": "Does a thing."}
+    assert served.data == _GOOD.encode()
+    assert reads == [skill_md]
+    # Control: the rewrite happened, and a fresh load sees the new text whole.
+    monkeypatch.undo()
+    (reloaded,) = skills.load_skills(tmp_path)
+    assert reloaded.files[0].data == later
+    assert reloaded.frontmatter["description"] == "Does another thing."

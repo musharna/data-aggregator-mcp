@@ -162,7 +162,10 @@ def _load_one(skill_dir: Path) -> Skill:
     skill_md = skill_dir / "SKILL.md"
     if not skill_md.is_file():
         raise SkillError(f"{skill_dir}: no SKILL.md")
-    frontmatter = _parse_frontmatter(skill_md, skill_md.read_bytes())
+    # Read once: the frontmatter is parsed from the bytes that are served and hashed,
+    # so a file rewritten while the server starts cannot make the two disagree.
+    skill_md_data = skill_md.read_bytes()
+    frontmatter = _parse_frontmatter(skill_md, skill_md_data)
     if frontmatter["name"] != name:
         # The spec requires the URI's last path segment to equal frontmatter.name.
         raise SkillError(
@@ -176,7 +179,7 @@ def _load_one(skill_dir: Path) -> Skill:
         mime = _MIME.get(path.suffix)
         if mime is None:
             raise SkillError(f"{path}: unsupported file type {path.suffix!r}; text files only")
-        data = path.read_bytes()
+        data = skill_md_data if path == skill_md else path.read_bytes()
         _utf8(path, data)
         if len(data) > MAX_FILE_BYTES:
             raise SkillError(f"{path}: {len(data)} bytes > {MAX_FILE_BYTES} per-file limit")
