@@ -436,7 +436,7 @@ async def test_trust_is_computed_with_the_session_client_on_the_resolved_record(
 
     async def fake_annotate(client, resource):
         annotated.append((client, resource.id))
-        return TrustSignals()
+        return TrustSignals(), None
 
     monkeypatch.setattr("data_aggregator_mcp.router.resolve", fake_resolve)
     monkeypatch.setattr(server.trust_mod, "annotate", fake_annotate)

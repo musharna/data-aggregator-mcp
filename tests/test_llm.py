@@ -26,7 +26,10 @@ def test_config_defaults_model_and_strips_base(monkeypatch) -> None:
 async def test_complete_json_returns_none_when_unconfigured(monkeypatch) -> None:
     monkeypatch.delenv("LLM_API_BASE", raising=False)
     async with httpx.AsyncClient() as client:
-        assert await llm.complete_json(client, system="s", user="u") is None
+        assert await llm.complete_json(client, system="s", user="u") == (
+            None,
+            "no LLM endpoint configured (LLM_API_BASE is unset)",
+        )
 
 
 def _chat_response(content: dict) -> dict:
@@ -43,7 +46,7 @@ async def test_complete_json_posts_and_parses(httpx_mock: HTTPXMock, monkeypatch
     )
     async with httpx.AsyncClient() as client:
         out = await llm.complete_json(client, system="sys", user="rna in maize")
-    assert out == {"keyword_core": "rna", "organism": "Zea mays"}
+    assert out == ({"keyword_core": "rna", "organism": "Zea mays"}, None)
     req = httpx_mock.get_requests()[0]
     assert req.headers["authorization"] == "Bearer sk-x"
     body = json.loads(req.content)
@@ -67,7 +70,7 @@ async def test_complete_json_no_auth_header_when_keyless(
     )
     async with httpx.AsyncClient() as client:
         out = await llm.complete_json(client, system="s", user="u")
-    assert out == {"keyword_core": "x"}
+    assert out == ({"keyword_core": "x"}, None)
     req = httpx_mock.get_requests()[0]
     assert "authorization" not in req.headers
 
@@ -81,7 +84,10 @@ async def test_complete_json_none_on_unparseable_content(
         json={"choices": [{"message": {"content": "not json {{"}}]},
     )
     async with httpx.AsyncClient() as client:
-        assert await llm.complete_json(client, system="s", user="u") is None
+        assert await llm.complete_json(client, system="s", user="u") == (
+            None,
+            "the message content is not a JSON object: 'not json {{'",
+        )
 
 
 async def test_complete_json_none_when_content_is_not_object(
@@ -93,7 +99,10 @@ async def test_complete_json_none_when_content_is_not_object(
         json={"choices": [{"message": {"content": "[1, 2, 3]"}}]},
     )
     async with httpx.AsyncClient() as client:
-        assert await llm.complete_json(client, system="s", user="u") is None
+        assert await llm.complete_json(client, system="s", user="u") == (
+            None,
+            "the message content is not a JSON object: '[1, 2, 3]'",
+        )
 
 
 async def test_complete_json_none_on_missing_choices(httpx_mock: HTTPXMock, monkeypatch) -> None:
@@ -108,7 +117,11 @@ async def test_complete_json_none_on_missing_choices(httpx_mock: HTTPXMock, monk
         url="https://llm.test/v1/chat/completions", json={"unexpected": True}, is_reusable=True
     )
     async with httpx.AsyncClient() as client:
-        assert await llm.complete_json(client, system="s", user="u") is None
+        assert await llm.complete_json(client, system="s", user="u") == (
+            None,
+            "[UpstreamUnavailableError] llm returned an unparseable 200 body after 3 tries: "
+            "UpstreamEnvelopeError(\"no chat message in {'unexpected': True}\")",
+        )
     assert len(httpx_mock.get_requests()) == 3
 
 
@@ -118,4 +131,7 @@ async def test_complete_json_none_on_transport_error(httpx_mock: HTTPXMock, monk
     httpx_mock.add_exception(httpx.ConnectError("boom"), is_reusable=True)
     async with httpx.AsyncClient() as client:
         # must NEVER raise into the search path
-        assert await llm.complete_json(client, system="s", user="u") is None
+        assert await llm.complete_json(client, system="s", user="u") == (
+            None,
+            "[UpstreamUnavailableError] llm unreachable after 3 tries: ConnectError('boom')",
+        )

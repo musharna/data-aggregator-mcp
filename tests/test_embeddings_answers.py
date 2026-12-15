@@ -43,7 +43,6 @@ _ANSWER = {
     "model": "all-minilm",
     "usage": {"prompt_tokens": 9, "total_tokens": 9},
 }
-_REASON = "semantic re-rank unavailable (no embedding endpoint configured or embed failed)"
 
 
 def _resources() -> list[DataResource]:
@@ -119,8 +118,11 @@ async def test_a_malformed_answer_skips_the_rerank_after_retries(text, caplog):
     # Positive control: the real answer is read and re-ranks.
     assert await _rerank_answering(json.dumps(_ANSWER)) == (["b", "a"], None, 1)
     with caplog.at_level(logging.WARNING, logger="data_aggregator_mcp.embeddings"):
-        assert await _rerank_answering(text) == (["a", "b"], _REASON, 3)
+        order, reason, sent = await _rerank_answering(text)
     [message] = caplog.messages
+    # The caller is told what the log says, not "configured or failed".
+    why = message.removeprefix("semantic re-rank skipped: ")
+    assert (order, reason, sent) == (["a", "b"], f"semantic re-rank unavailable: {why}", 3)
     assert message.startswith(
         "semantic re-rank skipped: [UpstreamUnavailableError] embeddings returned an "
         "unparseable 200 body after 3 tries: UpstreamEnvelopeError("
@@ -210,11 +212,14 @@ async def test_a_key_that_is_not_a_bearer_token_is_refused_without_quoting_it(
     async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
         # Positive control: an RFC 6750 token is sent as the bearer credential.
         monkeypatch.setenv("EMBEDDING_API_KEY", "sk-proj-AB_c.d~e+f/g==")
-        assert await embeddings.embed(client, ["q"]) == [[1.0]]
+        assert await embeddings.embed(client, ["q"]) == ([[1.0]], None)
         assert sent[0].headers["Authorization"] == "Bearer sk-proj-AB_c.d~e+f/g=="
         monkeypatch.setenv("EMBEDDING_API_KEY", key)
         with caplog.at_level(logging.WARNING, logger="data_aggregator_mcp.embeddings"):
-            assert await embeddings.embed(client, ["q"]) is None
+            assert await embeddings.embed(client, ["q"]) == (
+                None,
+                "EMBEDDING_API_KEY is not a bearer token",
+            )
     assert len(sent) == 1
     assert caplog.messages == ["semantic re-rank skipped: EMBEDDING_API_KEY is not a bearer token"]
 
@@ -262,8 +267,8 @@ async def test_live_answers_pass_the_check(live_env):
     batches = [words[:1], words[:2], words[2:6], words[6:]]
     async with httpx.AsyncClient() as client:
         for texts in batches:
-            vecs = await embeddings.embed(client, texts)
-            assert vecs is not None, texts
+            vecs, why = await embeddings.embed(client, texts)
+            assert vecs is not None, (texts, why)
             assert len(vecs) == len(texts)
             assert len({len(v) for v in vecs}) == 1
             assert all(math.isfinite(x) for v in vecs for x in v)
