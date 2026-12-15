@@ -463,11 +463,30 @@ def _is_source_failure(key: str) -> bool:
     return re.split(r"[/#]", key, maxsplit=1)[0] in _SOURCE_NAMES
 
 
+_MIN_SEARCH_SIZE: int = _TOOLS_BY_NAME["search"].input_schema["properties"]["size"]["minimum"]
+
+
+def _search_size(value: str) -> int:
+    """``--size``: an int no smaller than the ``search`` tool's own minimum.
+
+    The CLI calls ``_dispatch`` directly, past the schema check ``_call_tool`` makes, and
+    the router takes the size as given: 0 searched nothing and printed ``[]`` with exit 0,
+    and a negative size was sent upstream.
+    """
+    try:
+        size = int(value)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"invalid int value: {value!r}") from None
+    if size < _MIN_SEARCH_SIZE:
+        raise argparse.ArgumentTypeError(f"must be at least {_MIN_SEARCH_SIZE}, got {size}")
+    return size
+
+
 def _run_search_cli(argv: list[str]) -> None:
     parser = argparse.ArgumentParser(prog="data-aggregator-mcp search")
     parser.add_argument("query")
     parser.add_argument("--json", action="store_true", help="emit JSON (the only format)")
-    parser.add_argument("--size", type=int, default=zenodo.DEFAULT_SIZE)
+    parser.add_argument("--size", type=_search_size, default=zenodo.DEFAULT_SIZE)
     parser.add_argument("--sources", help="comma-separated sources; default: all")
     ns = parser.parse_args(argv)
     sources = [s.strip() for s in ns.sources.split(",") if s.strip()] if ns.sources else None

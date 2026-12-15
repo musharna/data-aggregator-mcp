@@ -66,6 +66,10 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   dropped quote, and the CLI reported a total failure. Every entry is still
   printed on stderr; only a failed source (keyed by its name) makes an empty
   result exit 1.
+- **`search` CLI: `--size` below 1 is refused.** The CLI skipped the `search`
+  tool's schema, so `--size 0` searched nothing and printed `[]` with exit 0, and
+  a negative size was sent to every source as is. It now exits 2 with
+  "argument --size: must be at least 1".
 - **The README and docs match what the server serves.** The README's opening line
   said 21 sources where `list_sources` lists 23 (a test now pins every count in the
   README to the catalog). `docs/reference.md` named the Claude Code prompt commands

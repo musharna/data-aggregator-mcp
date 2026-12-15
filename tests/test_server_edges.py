@@ -1,6 +1,6 @@
 """Edge inputs to ``server``'s wire layer and search CLI that the other server tests
-never sent: result values JSON has no type for, and a search page whose ``errors``
-holds only notes.
+never sent: result values JSON has no type for, a search page whose ``errors`` holds
+only notes, and a ``--size`` the tool schema refuses.
 """
 
 from __future__ import annotations
@@ -171,3 +171,45 @@ def test_no_note_the_router_writes_counts_as_a_failed_source() -> None:
     assert [k for k in sorted(notes) if server._is_source_failure(k)] == []
     # Positive control: every source in the catalog is a failure when keyed by name.
     assert all(server._is_source_failure(s["name"]) for s in server._SOURCES)
+
+
+# --- search CLI: a size the tool refuses -------------------------------------------------
+
+
+@pytest.fixture
+def searched(monkeypatch):
+    calls: list[dict] = []
+
+    async def fake_dispatch(name, args):
+        calls.append(args)
+        return _page([], {})
+
+    monkeypatch.setattr(server, "_dispatch", fake_dispatch)
+    return calls
+
+
+@pytest.mark.parametrize("size", ["0", "-1", "-50"])
+def test_search_cli_refuses_a_size_below_1(searched, capsys, size) -> None:
+    """``search``'s schema sets ``size`` to at least 1, but the CLI called ``_dispatch``
+    directly, past that check: ``--size 0`` searched nothing and printed ``[]`` with exit
+    0 (indistinguishable from "no hits"), and ``--size -1`` sent ``size=-1`` upstream."""
+    with pytest.raises(SystemExit) as exc:
+        server.main(["search", "--size", size, "rice"])
+    assert exc.value.code == 2
+    assert searched == []
+    assert f"argument --size: must be at least 1, got {size}" in capsys.readouterr().err
+
+
+def test_search_cli_accepts_a_size_of_1(searched) -> None:
+    """Positive control: the smallest size the schema allows still searches."""
+    server.main(["search", "--size", "1", "rice"])
+    assert searched == [{"query": "rice", "size": 1, "sources": None}]
+
+
+def test_search_cli_names_a_size_that_is_not_an_int_as_before(searched, capsys) -> None:
+    """The refusal of a non-integer keeps the words argparse's ``int`` gave it."""
+    with pytest.raises(SystemExit) as exc:
+        server.main(["search", "--size", "ten", "rice"])
+    assert exc.value.code == 2
+    assert searched == []
+    assert "argument --size: invalid int value: 'ten'" in capsys.readouterr().err
