@@ -98,12 +98,18 @@ _FRONTMATTER_LINE = re.compile(r"([a-z][a-z0-9_-]*):[ ]+(\S.*)")
 # letter and is not a bool or null word is read as the same string.
 _STARTS_WITH_LETTER = re.compile(r"[A-Za-z]")
 _YAML_WORDS = frozenset({"true", "false", "yes", "no", "on", "off", "y", "n", "null"})
+# The characters YAML keeps, as they are, inside a one-line plain scalar: its printable
+# set (PyYAML's reader refuses any other, e.g. "\x07") less the tab (YAML refuses one in
+# a plain scalar) and its line breaks "\x85", "\u2028" and "\u2029", which end the value.
+# Python's `str.strip()` and `\S` know other spaces ("\xa0", "\u3000") that YAML keeps.
+_YAML_TEXT = re.compile(r"[\x20-\x7e\xa0-\u2027\u202a-\ud7ff\ue000-\ufffd\U00010000-\U0010ffff]*")
 
 
 def _plain_scalar(value: str) -> bool:
     """True if YAML reads ``value`` as exactly this string."""
     return (
-        bool(_STARTS_WITH_LETTER.match(value))
+        bool(_YAML_TEXT.fullmatch(value))
+        and bool(_STARTS_WITH_LETTER.match(value))
         and value.lower() not in _YAML_WORDS
         and ": " not in value
         and " #" not in value
@@ -124,8 +130,10 @@ def _parse_frontmatter(path: Path, data: bytes) -> dict[str, Any]:
     meta: dict[str, Any] = {}
     for line in text[3:end].split("\n")[1:]:
         m = _FRONTMATTER_LINE.fullmatch(line)
-        value = m.group(2).strip() if m else ""
-        if not m or not _plain_scalar(value) or m.group(1) in meta:
+        # YAML drops only the spaces after a value; a trailing tab is refused below.
+        value = m.group(2).rstrip(" ") if m else ""
+        # The key too: YAML reads a key "on" or "null" as True or None, not as "on".
+        if not m or not _plain_scalar(m.group(1)) or not _plain_scalar(value) or m.group(1) in meta:
             raise SkillError(
                 f"{path}: frontmatter line {line!r} is not a simple, unique 'key: text' "
                 "line (no quotes, lists, ': ' or ' #' in the text)"
