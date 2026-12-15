@@ -51,6 +51,13 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **A `disease=` name MeSH matched but could not read back is an outage, not "no
+  match".** When NCBI's MeSH search found a descriptor and its summary call answered
+  "cannot get document summary" for that same record, the name was read as matching
+  nothing and remembered for an hour: the search ran un-expanded with nothing in
+  `errors`, and a client that supports elicitation was asked for another disease
+  name. The failure is now reported in `errors["mesh"]`, nothing is remembered, and
+  the next search with that name looks it up again.
 - **The README and docs match what the server serves.** The README's opening line
   said 21 sources where `list_sources` lists 23 (a test now pins every count in the
   README to the catalog). `docs/reference.md` named the Claude Code prompt commands
