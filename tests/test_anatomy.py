@@ -6,7 +6,7 @@ import httpx
 import pytest
 from pytest_httpx import HTTPXMock
 
-from data_aggregator_mcp import anatomy
+from data_aggregator_mcp import _ols, anatomy
 from data_aggregator_mcp.errors import UpstreamUnavailableError
 
 LIVE = os.environ.get("DATA_AGGREGATOR_MCP_LIVE") == "1"
@@ -121,6 +121,32 @@ def test_pick_uberon_scalar_synonym_not_char_exploded() -> None:
 
 def test_pick_uberon_empty_docs_returns_none() -> None:
     assert anatomy._pick_uberon([], "liver") is None
+
+
+def test_pick_uberon_never_lists_the_chosen_term_or_a_term_twice_as_an_alternative() -> None:
+    # ``ontology=uberon`` does not hard-restrict (the module docstring), so one UBERON
+    # term can come back twice: once as UBERON defines it and once as a copy another
+    # ontology imports (``is_defining_ontology`` false). ``alternatives`` is "the other
+    # terms the name matched"; the chosen term is not another term, and a term is one
+    # alternative however many copies OLS sends.
+    heart = _doc(obo_id="UBERON:0000948", label="heart", is_defining_ontology=True)
+    heart_copy = _doc(obo_id="UBERON:0000948", label="heart", is_defining_ontology=False)
+    dorsal = _doc(
+        obo_id="UBERON:0015230",
+        label="dorsal vessel heart",
+        synonym=["heart"],
+        is_defining_ontology=True,
+    )
+    dorsal_copy = {**dorsal, "is_defining_ontology": False}
+    info = anatomy._pick_uberon([heart_copy, dorsal, heart, dorsal_copy], "heart")
+    assert info is not None
+    # positive control: the defining copy of the label match is still the pick
+    assert info.uberon_id == "UBERON:0000948"
+    assert info.alternatives == (_ols.Alternative("UBERON:0015230", "dorsal vessel heart"),)
+    # a term OLS sent only as two copies has no alternatives at all
+    alone = anatomy._pick_uberon([heart_copy, heart], "heart")
+    assert alone is not None and alone.uberon_id == "UBERON:0000948"
+    assert alone.alternatives == ()
 
 
 # --- resolve_uberon ----------------------------------------------------------

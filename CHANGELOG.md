@@ -51,6 +51,11 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **`tissue_expansion.alternatives` no longer lists the chosen term, or a term
+  twice.** When EBI OLS answered with two copies of one UBERON term (UBERON's own
+  and another ontology's imported copy), the copy not chosen was echoed as an
+  alternative to itself, and a repeated other term was echoed once per copy.
+  Alternatives are now the other UBERON ids, each once, in OLS's order.
 - **The README and docs match what the server serves.** The README's opening line
   said 21 sources where `list_sources` lists 23 (a test now pins every count in the
   README to the catalog). `docs/reference.md` named the Claude Code prompt commands
