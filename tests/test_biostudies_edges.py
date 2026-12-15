@@ -162,3 +162,33 @@ async def test_a_total_is_a_non_negative_int(total: object, want: int | None) ->
     async with httpx.AsyncClient(transport=_answer({"hits": [], "totalHits": total})) as c:
         n, recs = await biostudies.search(c, "x", size=10)
     assert (n, recs) == (0 if want is None else want, [])
+
+
+# --------------------------------------------------------------------------
+# Cross-references: each accession once
+# --------------------------------------------------------------------------
+
+
+def test_a_cross_reference_repeated_or_naming_the_study_is_listed_once() -> None:
+    """``accessions`` holds each value once, the study's own first: a GEO link given
+    twice, or an ArrayExpress link naming the study itself, adds nothing. Positive
+    control: a distinct ENA link is added. (Which of two different values of one type
+    becomes the identifier is left to the owner: see the review's PR.)"""
+
+    def link(url: str, kind: str) -> dict:
+        return {"url": url, "attributes": [{"name": "Type", "value": kind}]}
+
+    body = {
+        "accno": "E-X-1",
+        "section": {
+            "links": [
+                link("GSE1", "GEO"),
+                [link("GSE1", "GEO"), link("E-X-1", "ArrayExpress")],
+                link("PRJ1", "ENA"),
+            ]
+        },
+    }
+    r = biostudies._normalize_study(body)
+    assert sorted(r.accessions) == ["E-X-1", "GSE1", "PRJ1"]
+    assert r.accessions[0] == "E-X-1"
+    assert r.identifiers == {"geo": "GSE1", "arrayexpress": "E-X-1", "ena": "PRJ1"}
