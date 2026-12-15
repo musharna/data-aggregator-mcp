@@ -29,9 +29,9 @@ _MAX_PAGES = 1000
 _ENCODE_ALL = ""
 _GET = "GET"  # httpx upper-cases the method, so a lower-cased mutant is the same request
 # A file's API link is this prefix and the file's number, which is also the id of the
-# file's download stream.
+# file's download stream. ASCII digits: ``\d`` also matches "٣" or "１".
 _FILE_PATH = "/api/v2/files/"
-_FILE_HREF = re.compile(re.escape(_FILE_PATH) + r"\d+")
+_FILE_HREF = re.compile(re.escape(_FILE_PATH) + r"[0-9]+")
 _NOT_A_LINK = object()
 
 
@@ -56,8 +56,14 @@ def _link(links: object, rel: str) -> object:
 def _check_dataset(body: dict) -> None:
     """A dataset with its latest version's link, or Dryad's answer for a dataset it will
     not show (``identifier``, ``id`` and a ``message``, no links: dryad-app
-    ``StashApi::Dataset#simple_identifier``)."""
-    if "_links" not in body and isinstance(body.get("message"), str):
+    ``StashApi::Dataset#simple_identifier``). A bare ``message`` is not that answer: an
+    error envelope read as one would be an empty manifest."""
+    if (
+        "_links" not in body
+        and isinstance(body.get("message"), str)
+        and isinstance(body.get("identifier"), str)
+        and "id" in body
+    ):
         return
     if not _is_path(_link(body.get("_links"), "stash:version")):
         raise _http.UpstreamEnvelopeError(f"no Dryad dataset in {body!r:.200}")
@@ -139,6 +145,9 @@ async def files(client: httpx.AsyncClient, doi: str) -> list[FileEntry]:
     requested: set[object] = set()
     total: int
     embedded: list[dict] = []
+    # Self links already listed. The total counts files, so a file listed twice (a page
+    # served again under another href) must not stand in for one never listed.
+    listed: set[str] = set()
     while isinstance(href, str):  # _check_files: a next link is a path, or there is none
         if href in requested:
             raise UpstreamUnavailableError(f"Dryad files for {doi}: pagination revisited {href}")
@@ -156,7 +165,13 @@ async def files(client: httpx.AsyncClient, doi: str) -> list[FileEntry]:
             expect=dict,
             check=_check_files,
         )
-        embedded.extend(fr["_embedded"]["stash:files"])
+        for f in fr["_embedded"]["stash:files"]:
+            self_href = _link(f.get("_links"), "self")
+            if isinstance(self_href, str):
+                if self_href in listed:
+                    continue
+                listed.add(self_href)
+            embedded.append(f)
         total = fr["total"]
         href = _link(fr["_links"], "next")
     if len(embedded) != total:
