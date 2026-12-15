@@ -674,6 +674,32 @@ _LONG = (
 )
 
 
+async def test_an_abandoned_outcome_is_taken_unless_the_task_was_cancelled() -> None:
+    """A task cancelled by a loop shutting down has no exception to take: asking for one
+    raises ``CancelledError``. A finished one's error is taken, so asyncio does not
+    report it as never retrieved when the task is collected."""
+    loop = asyncio.get_running_loop()
+    unreported: list[dict] = []
+    loop.set_exception_handler(lambda _loop, ctx: unreported.append(ctx))
+    try:
+        cancelled = loop.create_future()
+        cancelled.cancel()
+        duckquery._discard_outcome(cancelled)
+        failed = loop.create_future()
+        failed.set_exception(duckdb.InterruptException("INTERRUPT Error: Interrupted!"))
+        duckquery._discard_outcome(failed)
+        del cancelled, failed
+        gc.collect()
+        # The control: an error nobody took is reported, so the check above can fail.
+        ignored = loop.create_future()
+        ignored.set_exception(duckdb.InterruptException("INTERRUPT Error: Interrupted!"))
+        del ignored
+        gc.collect()
+        assert [type(c.get("exception")) for c in unreported] == [duckdb.InterruptException]
+    finally:
+        loop.set_exception_handler(None)
+
+
 def test_an_interrupt_skips_a_connection_already_closed() -> None:
     """A thread may close its connection between two interrupts; that must not stop the
     interrupts reaching the connections still running."""
