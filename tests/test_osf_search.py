@@ -8,6 +8,7 @@ legal text cut to 80 characters).
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import copy
 import json
@@ -969,3 +970,66 @@ async def test_an_id_resolves_trimmed_and_lower_cased_and_one_with_an_inner_spac
         ):
             await osf.resolve(c, "osf:p3 ahn")
     assert seen == []  # the malformed id asked for nothing
+
+
+# --- resolve, when one of its two listings fails ----------------------------------------
+# `resolve` lists the node's files and what they leave out at once. When one side failed,
+# a bare `asyncio.gather` raised at once and left the other running: its requests (and
+# their retries) went on after the caller had its answer.
+
+
+def _gated(
+    answers: dict[str, httpx.Response], gate: asyncio.Event, ends: list[tuple[str, str]]
+) -> httpx.AsyncClient:
+    """``answers`` at once; any other path (an empty list) only once ``gate`` opens,
+    recording in ``ends`` whether it was answered or cancelled while it waited."""
+    lists = {"children/": {"data": [], "links": {"meta": {"total": 0}}}, "files/": {"data": []}}
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        path = request.url.path
+        if path in answers:
+            return answers[path]
+        try:
+            await gate.wait()
+        except asyncio.CancelledError:
+            ends.append(("cancelled", path))
+            raise
+        ends.append(("answered", path))
+        return httpx.Response(200, json=next(b for t, b in lists.items() if path.endswith(t)))
+
+    return httpx.AsyncClient(transport=httpx.MockTransport(handler))
+
+
+async def _settle(gate: asyncio.Event) -> None:
+    """Let whatever is still waiting finish, so a failing run leaves no task behind."""
+    gate.set()
+    others = [t for t in asyncio.all_tasks() if t is not asyncio.current_task()]
+    await asyncio.gather(*others, return_exceptions=True)
+
+
+async def test_a_failed_file_listing_stops_the_other_listing_before_resolve_raises() -> None:
+    record = {"/v2/nodes/p3ahn/": httpx.Response(200, json=_load("osf_node_p3ahn"))}
+    gate, ends = asyncio.Event(), []
+    # Positive control: with the root listed and the other lists answering, the node
+    # resolves whole, and both lists were answered.
+    gate.set()
+    listed = {_ROOT_FILES: httpx.Response(200, json={"data": [_A_FILE], "links": {"next": None}})}
+    async with _gated({**record, **listed}, gate, ends) as c:
+        assert await osf.resolve(c, "osf:p3ahn") == _P3AHN.model_copy(update={"files": [_METADATA]})
+    assert sorted(ends) == [
+        ("answered", "/v2/nodes/p3ahn/children/"),
+        ("answered", "/v2/nodes/p3ahn/files/"),
+    ]
+    # The files withheld (401) while the other lists are still waiting: by the time
+    # resolve raises, those requests are cancelled, not left running.
+    gate, ends = asyncio.Event(), []
+    async with _gated({**record, _ROOT_FILES: httpx.Response(401)}, gate, ends) as c:
+        try:
+            with pytest.raises(NotFoundError, match=r"OSF withholds the files of p3ahn"):
+                await osf.resolve(c, "osf:p3ahn")
+            assert sorted(ends) == [
+                ("cancelled", "/v2/nodes/p3ahn/children/"),
+                ("cancelled", "/v2/nodes/p3ahn/files/"),
+            ]
+        finally:
+            await _settle(gate)

@@ -20,6 +20,7 @@ Probed live 2026-10-02 (api.osf.io/v2, anonymous):
 
 from __future__ import annotations
 
+import asyncio
 import copy
 import os
 
@@ -503,3 +504,44 @@ async def test_live_a_registration_doi_resolves_with_its_files() -> None:
         p = await router.resolve(c, "10.17605/OSF.IO/P3AHN")
     assert r.source == "osf" and r.doi and r.doi.lower() == "10.17605/osf.io/jyrua"
     assert p.source == "osf" and "2 components" in p.truncated["files"]
+
+
+async def test_unlisted_stops_its_other_list_when_one_fails() -> None:
+    """The component and storage lists are asked for at once; when one fails, the other
+    is cancelled before the error reaches the caller, not left running after it."""
+    gate, ends = asyncio.Event(), []
+    not_found = httpx.Response(404, json={"errors": [{"detail": "Not found."}]})
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        path = request.url.path
+        if path.endswith("/children/"):
+            return not_found  # on /nodes/ and /registrations/ alike
+        try:
+            await gate.wait()
+        except asyncio.CancelledError:
+            ends.append(("cancelled", path))
+            raise
+        ends.append(("answered", path))
+        return httpx.Response(200, json={"data": []})
+
+    # Positive control: with the components listed, both lists are read.
+    ok = httpx.Response(200, json={"data": [], "links": {"meta": {"total": 0}}})
+    gate.set()
+
+    async def listed(request: httpx.Request) -> httpx.Response:
+        return ok if request.url.path.endswith("/children/") else await handler(request)
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(listed)) as c:
+        assert await osf.unlisted(c, "10.17605/osf.io/ezcuj") is None
+    assert ends == [("answered", "/v2/nodes/ezcuj/files/")]
+
+    gate, ends = asyncio.Event(), []
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as c:
+        try:
+            with pytest.raises(NotFoundError, match=r"OSF has no node or registration ezcuj"):
+                await osf.unlisted(c, "10.17605/osf.io/ezcuj")
+            assert ends == [("cancelled", "/v2/nodes/ezcuj/files/")]
+        finally:
+            gate.set()
+            others = [t for t in asyncio.all_tasks() if t is not asyncio.current_task()]
+            await asyncio.gather(*others, return_exceptions=True)

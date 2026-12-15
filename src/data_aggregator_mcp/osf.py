@@ -39,7 +39,8 @@ import json
 import math
 import re
 from collections import deque
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
+from typing import TypeVar
 
 import httpx
 
@@ -152,6 +153,24 @@ _KINDS = ("nodes", "registrations")
 _MISSING = object()
 
 
+_A = TypeVar("_A")
+_B = TypeVar("_B")
+
+
+async def _both(first: Awaitable[_A], second: Awaitable[_B]) -> tuple[_A, _B]:
+    """Both results, run at once. When one raises, the other is cancelled and awaited
+    before the error propagates: a bare ``asyncio.gather`` raises at once and leaves the
+    other running, its requests and retries going on after the caller has its answer."""
+    one, two = asyncio.ensure_future(first), asyncio.ensure_future(second)
+    try:
+        return await asyncio.gather(one, two)
+    except BaseException:
+        one.cancel()
+        two.cancel()
+        await asyncio.gather(one, two, return_exceptions=True)
+        raise
+
+
 async def _listing(
     client: httpx.AsyncClient,
     guid: str,
@@ -188,7 +207,7 @@ async def unlisted(client: httpx.AsyncClient, doi: str) -> str | None:
 
 
 async def _unlisted(client: httpx.AsyncClient, guid: str) -> str | None:
-    children, storage = await asyncio.gather(
+    children, storage = await _both(
         _listing(
             client,
             guid,
@@ -586,6 +605,6 @@ async def resolve(client: httpx.AsyncClient, resource_id: str) -> DataResource:
     if not isinstance(body, dict):  # _WITHHELD
         raise NotFoundError(f"OSF withholds {guid} from anonymous callers: private or deleted")
     resource = _normalize_node(guid, body)
-    file_list, left_out = await asyncio.gather(_files(client, guid), _unlisted(client, guid))
+    file_list, left_out = await _both(_files(client, guid), _unlisted(client, guid))
     truncated = {**resource.truncated, **({"files": left_out} if left_out else {})}
     return resource.model_copy(update={"files": file_list, "truncated": truncated})

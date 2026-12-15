@@ -113,6 +113,11 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `ValidationError`. Each is now retried, then reported as `UpstreamUnavailableError`
   naming the CELLxGENE call. Search still drops a row that is not an object or names
   no collection.
+- **A failed OSF resolve stops its other requests.** `osf:<guid>` lists a node's files
+  and its component and storage lists at once. When one failed (a 401 on the files, an
+  outage, a list OSF does not have), the error reached the caller while the others ran
+  on, and their requests and retries went on after it. They are now cancelled before the
+  error is raised.
 
 ### Security
 
