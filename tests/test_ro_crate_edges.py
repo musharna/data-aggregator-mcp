@@ -13,6 +13,7 @@ import re
 import subprocess
 import sys
 from collections import Counter
+from datetime import UTC, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
@@ -200,3 +201,27 @@ def test_distinct_files_each_keep_their_entity() -> None:
     crate = ro_crate.render(r, created=NOW)
     assert _root(crate)["hasPart"] == [{"@id": "https://x/a.csv"}, {"@id": "a.csv"}]
     assert [e["@id"] for e in crate["@graph"][3:]] == ["https://x/a.csv", "a.csv"]
+
+
+# --- timestamp: the same four digits -----------------------------------------------
+# strftime("%Y") does not pad on glibc: year 999 was "999-05-01T00:00:00Z", which is
+# not the ISO 8601 the docstring promises. Today's callers pass the wall clock, so no
+# crate carried it; the function is public to the dossier and run crates.
+
+
+@pytest.mark.parametrize(
+    ("now", "written"),
+    [
+        (datetime(999, 5, 1, tzinfo=UTC), "0999-05-01T00:00:00Z"),
+        (datetime(1, 1, 1, 1, 2, 3, 999_999, tzinfo=UTC), "0001-01-01T01:02:03Z"),
+        (datetime(9999, 12, 31, 23, 59, 59, tzinfo=UTC), "9999-12-31T23:59:59Z"),
+        # controls: an ordinary instant, and one given in another zone, as before
+        (NOW, "2026-10-03T21:30:00Z"),
+        (
+            datetime(2026, 1, 1, 2, 0, 0, 500, tzinfo=timezone(timedelta(hours=3))),
+            "2025-12-31T23:00:00Z",
+        ),
+    ],
+)
+def test_timestamp_is_iso_8601_to_the_second_in_utc(now: datetime, written: str) -> None:
+    assert ro_crate.timestamp(now) == written

@@ -80,8 +80,10 @@ def term_definitions(graph: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 
 def timestamp(now: datetime) -> str:
-    """``now`` as an ISO 8601 UTC timestamp to the second, as RO-Crate dates take it."""
-    return now.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+    """``now`` as an ISO 8601 UTC timestamp to the second, as RO-Crate dates take it.
+    ``isoformat`` writes the year in four digits; ``strftime("%Y")`` does not on glibc."""
+    utc = now.astimezone(UTC).replace(tzinfo=None)
+    return utc.isoformat(timespec="seconds") + "Z"
 
 
 def _person_id(c: Creator, i: int) -> str:
