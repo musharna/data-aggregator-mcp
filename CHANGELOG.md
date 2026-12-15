@@ -116,6 +116,17 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Security
 
+- **A licence URL on another host no longer passes as a Creative Commons, Open Data
+  Commons or Open Government licence.** The host check passed when the steward's
+  domain appeared anywhere in the licence text, and the licence was then read from the
+  whole text, so `https://evil.example.com/licenses/by/4.0/ creativecommons.org` came
+  back `CC-BY-4.0` and `ALLOW` for every use. A steward-shaped piece of another URL also
+  counted as a host when the scanner stopped short of it at `,`, `;`, `)`, `]`, `\`, a
+  port, or a letter, digit or `_` that continues the host
+  (`https://evil.example.com/x,creativecommons.org/licenses/by/4.0/`,
+  `https://écreativecommons.org/…`). A licence is now read only from the path of a URL
+  whose own host is the steward's, and a URL counts only when it stands on its own:
+  at the start, after whitespace, or after an opening quote, bracket or `:`.
 - **`operate`'s `head`, `sql` and `peek` stop downloading a source at the 100 MB
   ceiling.** The ceiling was checked against the size the server declares, and the
   download that followed had no limit, so a source that declared no size, or whose

@@ -563,8 +563,8 @@ def _looks_like_cc_prose(collapsed: str) -> bool:
     )
 
 
-# A URL-ish token: optional scheme, a dotted host, optional path. Used to pull the
-# HOST out of a licence string so domain checks cannot be satisfied by a substring
+# A URL-ish token: optional scheme, a dotted host, optional port, optional path. Used to
+# pull the HOST out of a licence string so domain checks cannot be satisfied by a substring
 # sitting in someone else's path.
 #
 # Every repetition is BOUNDED. The unbounded form
@@ -573,15 +573,25 @@ def _looks_like_cc_prose(collapsed: str) -> bool:
 # come from records that any user can upload on Zenodo/HuggingFace/OpenML. The bounds below
 # are DNS's own limits (label <= 63 chars, and no real licence host is 8 labels deep), so
 # they cost nothing real while making the worst case bounded.
+#
+# The port is read so that the path after it stays in the same token: without it,
+# ``https://evil.example.com:8080/creativecommons.org/…`` split at the ":" and the path
+# was read as a host of its own.
 _URLISH_RE = re.compile(
     r"(?:https?://)?(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.){1,8}[a-z]{2,24}"
-    r"(?:/[^\s,;)\]]*)?",
+    r"(?::\d{1,5})?(?:/[^\s,;)\]]*)?",
     re.I,
 )
 
-# Characters that, sitting immediately around a token, prove it is a PIECE of another URL
-# rather than a URL of its own. See _token_is_a_real_host.
-_NOT_A_HOST_BEFORE = frozenset("@#?&=")
+# What may sit immediately before a token that is a URL of its own: besides whitespace and
+# the start of the text, the punctuation that opens a URL in prose and markup. Anything
+# else proves the token is a PIECE of something longer. This is an allowlist because the
+# denylist it replaced ("@#?&=") had to name every way of continuing a URL, and missed
+# ",;)]" (the path ends there and goes on), "\" (a path separator in an http URL), "/"
+# after a port, and a letter, digit or "_" (the host goes on: "écreativecommons.org" is a
+# different, registrable domain). A character not listed here costs a REVIEW, never a
+# fabricated licence. See _token_is_a_real_host.
+_URL_MAY_FOLLOW = frozenset("\"'`(<[>:“‘«")
 
 # A licence identifier is short. Past this, we are looking at a licence TEXT, and scanning
 # it for host tokens buys nothing — while an attacker-supplied field has no natural size
@@ -606,9 +616,13 @@ def _token_is_a_real_host(text: str, start: int, end: int) -> bool:
       USERINFO is read as the host. The real host is ``evil.com``.
     - ``https://evil.com#creativecommons.org/…`` — the fragment is read as a bare host.
 
-    Both previously produced ``ALLOW CC-BY-4.0`` for a URL pointing at an attacker's site.
-    A token followed by ``@`` is userinfo; a token preceded by ``@#?&=`` sits inside
-    another URL's userinfo, fragment or query. Neither is ever a host.
+    - ``https://evil.com/x,creativecommons.org/…`` — the path stops at ``,`` for the
+      scanner, not for the URL.
+
+    All of these previously produced ``ALLOW CC-BY-4.0`` for a URL pointing at an
+    attacker's site. A token followed by ``@`` is userinfo, and a token preceded by
+    anything but whitespace or an opening mark (``_URL_MAY_FOLLOW``) continues something
+    else. Neither is ever a host.
 
     The ``@`` may be separated from the token by a password, because the scanner stops
     before ``:``: ``creativecommons.org:x9@evil.com`` is still userinfo. An earlier version
@@ -623,11 +637,11 @@ def _token_is_a_real_host(text: str, start: int, end: int) -> bool:
             return False
     elif stop.group() == "@":
         return False
-    return not (start > 0 and text[start - 1] in _NOT_A_HOST_BEFORE)
+    return start == 0 or text[start - 1].isspace() or text[start - 1] in _URL_MAY_FOLLOW
 
 
-def url_hosts(text: str) -> list[str]:
-    """Lowercased hostnames of every URL-ish token in *text*.
+def _urls(text: str) -> list[tuple[str, str]]:
+    """``(host, path)`` of every URL-ish token in *text*, host lowercased.
 
     A licence field is free-form: it may be a bare URL, a bare host+path with no
     scheme (``creativecommons.org/publicdomain/zero/1.0``), or prose that merely
@@ -635,22 +649,40 @@ def url_hosts(text: str) -> list[str]:
     than parsing the whole string as a single URL — and why each token has to be checked
     against its neighbours before it counts as a host (``_token_is_a_real_host``).
     """
-    hosts: list[str] = []
+    urls: list[tuple[str, str]] = []
     for m in _URLISH_RE.finditer(text[:_MAX_SCAN_CHARS]):
         if not _token_is_a_real_host(text, m.start(), m.end()):
             continue
         token = m.group(0)
         candidate = token if "://" in token else "//" + token
         try:
-            host = urlsplit(candidate).hostname
+            parts = urlsplit(candidate)
+            host = parts.hostname
         except ValueError:  # malformed IPv6 literal, bad port, etc.
             # pragma: no mutate below: no _URLISH_RE token makes urlsplit raise today (a directed
             # check of every host character, 2026-09-29), so continue/break cannot be told apart;
             # the handler stays so a future regex change degrades to "no host", not a crash.
             continue  # pragma: no mutate
         if host:
-            hosts.append(host.lower())
-    return hosts
+            urls.append((host.lower(), parts.path))
+    return urls
+
+
+def url_hosts(text: str) -> list[str]:
+    """Lowercased hostnames of every URL-ish token in *text* (see ``_urls``)."""
+    return [host for host, _ in _urls(text)]
+
+
+def _paths_on(text: str, domain: str) -> list[str]:
+    """The path of every URL in *text* whose host is *domain* or a subdomain of it.
+
+    A licence is read from these and from nothing else in the text. Reading the path from
+    the whole string once the host check passed let ``https://evil.example.com/licenses/
+    by/4.0/ creativecommons.org`` come back ``CC-BY-4.0``: the host was checked on one URL
+    and the licence taken from another. The query and fragment are not the path either.
+    """
+    suffix = "." + domain
+    return [path for host, path in _urls(text) if host == domain or host.endswith(suffix)]
 
 
 def host_matches(text: str, domain: str) -> bool:
@@ -662,8 +694,7 @@ def host_matches(text: str, domain: str) -> bool:
     could mint a permissive verdict that then feeds the compatibility matrix, the
     access flag, and the FAIR score.
     """
-    suffix = "." + domain
-    return any(h == domain or h.endswith(suffix) for h in url_hosts(text))
+    return bool(_paths_on(text, domain))
 
 
 def normalize_spdx(license_str: str | None) -> str | None:
@@ -695,32 +726,40 @@ def normalize_spdx(license_str: str | None) -> str | None:
         if low == key.lower():
             return key
 
+    # 2-3b read a licence URL's path, and only the path of a URL on the steward's own host
+    # (_paths_on): never the rest of the text, which may hold another URL entirely.
+
     # 2. Creative Commons URLs.
-    if host_matches(low, "creativecommons.org"):
-        if "publicdomain/zero" in low:
-            return "CC0-1.0"
-        if "publicdomain/mark" in low:
-            return None  # public-domain mark is not a licence we model
-        m = _CC_URL_RE.search(low)
-        if m:
-            elements = [e for e in m.group(1).split("-") if e]
-            return _ported(_canonical_spdx_for_cc(elements, m.group(2)), m.group(3))
+    if cc_paths := _paths_on(low, "creativecommons.org"):
+        for path in cc_paths:
+            if "publicdomain/zero" in path:
+                return "CC0-1.0"
+            if "publicdomain/mark" in path:
+                return None  # public-domain mark is not a licence we model
+            m = _CC_URL_RE.search(path)
+            if m:
+                elements = [e for e in m.group(1).split("-") if e]
+                return _ported(_canonical_spdx_for_cc(elements, m.group(2)), m.group(3))
         return None
 
     # 3. Open Data Commons URLs.
-    if host_matches(low, "opendatacommons.org"):
-        if "/odbl" in low:
-            return "ODbL-1.0"
-        if "/by/" in low or low.endswith("/by"):
-            return "ODC-By-1.0"
-        if "/pddl" in low:
-            return "PDDL-1.0"
+    if odc_paths := _paths_on(low, "opendatacommons.org"):
+        for path in odc_paths:
+            if "/odbl" in path:
+                return "ODbL-1.0"
+            if "/by/" in path or path.endswith("/by"):
+                return "ODC-By-1.0"
+            if "/pddl" in path:
+                return "PDDL-1.0"
         return None
 
     # 3b. UK Open Government Licence URLs (nationalarchives.gov.uk). The version lives in
     # the path (…/open-government-licence/version/3/); SPDX ids are OGL-UK-1.0/2.0/3.0.
-    if host_matches(low, "nationalarchives.gov.uk") and "open-government-licence" in low:
-        m = re.search(r"/version/([123])\b", low)
+    ogl_paths = [
+        p for p in _paths_on(low, "nationalarchives.gov.uk") if "open-government-licence" in p
+    ]
+    if ogl_paths:
+        m = re.search(r"/version/([123])\b", ogl_paths[0])
         return f"OGL-UK-{m.group(1)}.0" if m else None
 
     # 4. Prose / spaced forms via the alias table (normalize internal whitespace).
@@ -772,10 +811,11 @@ def identify_cc_family(license_str: str | None) -> str | None:
         return None
 
     elements: list[str]
-    if host_matches(low, "creativecommons.org"):
+    if cc_paths := _paths_on(low, "creativecommons.org"):
         # A versionless CC URL, e.g. creativecommons.org/licenses/by-nc/ — the licences
-        # path segment carries the elements even when the version segment is absent.
-        m = re.search(r"/licenses/([a-z-]+)", low)
+        # path segment carries the elements even when the version segment is absent. Read
+        # from the CC URL's own path, as in normalize_spdx.
+        m = next(filter(None, (re.search(r"/licenses/([a-z-]+)", p) for p in cc_paths)), None)
         if not m:
             return None
         elements = [e for e in m.group(1).split("-") if e]
