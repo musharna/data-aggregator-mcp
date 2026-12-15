@@ -113,6 +113,11 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `ValidationError`. Each is now retried, then reported as `UpstreamUnavailableError`
   naming the CELLxGENE call. Search still drops a row that is not an object or names
   no collection.
+- **An NCBI search count too long to read is an outage, not a bare Python error.**
+  An esearch answer whose `count` was a decimal string longer than Python reads as a
+  number (4300 digits by default) passed the answer check and then escaped `omics`,
+  `pubmed`, `taxonomy` and `mesh` as `ValueError`. It is now retried, then reported as
+  `UpstreamUnavailableError` naming the esearch call.
 
 ### Security
 

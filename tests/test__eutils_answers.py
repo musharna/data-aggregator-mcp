@@ -15,6 +15,7 @@ no data links.
 from __future__ import annotations
 
 import os
+import sys
 from typing import Any
 
 import httpx
@@ -278,3 +279,29 @@ async def test_no_wrong_typed_field_escapes_as_a_bare_error(read, full: dict) ->
             except Exception as exc:  # noqa: BLE001 - every escape is collected and reported
                 escapes.append((path, value, repr(exc)))
     assert escapes == []
+
+
+# --- review 2026-12-15: what a check passes, the reader must be able to read ---
+
+
+async def test_esearch_a_count_too_long_for_int_is_an_error_not_a_crash() -> None:
+    """``str.isdecimal`` passed a count of any length, then ``int()`` refused one past
+    Python's digit limit (4300 by default) with a bare ``ValueError`` from the reader."""
+    limit = sys.get_int_max_str_digits()
+    if not limit:  # pragma: no cover - the interpreter was run with the limit off
+        pytest.skip("no int digit limit in this interpreter")
+    at_limit = "9" * limit  # positive control: the longest count int() reads
+    assert await _esearch({"esearchresult": {"count": at_limit, "idlist": []}}) == (
+        int(at_limit),
+        [],
+    )
+    sent: list[httpx.Request] = []
+    body = {"esearchresult": {"count": "9" * (limit + 1), "idlist": []}}
+    async with _client(body, sent) as client:
+        with pytest.raises(
+            UpstreamUnavailableError,
+            match=r"^\[UpstreamUnavailableError\] NCBI esearch \(pubmed\) returned an unparseable 200 body after 3 tries: "
+            r"UpstreamEnvelopeError\(\"no NCBI esearch result in ",
+        ):
+            await _eutils.esearch(client, "pubmed", "cancer", retmax=2)
+    assert len(sent) == 3

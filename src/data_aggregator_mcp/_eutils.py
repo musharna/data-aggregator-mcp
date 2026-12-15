@@ -36,20 +36,32 @@ def _strs(value: object) -> TypeGuard[list[str]]:
     return isinstance(value, list) and all(isinstance(v, str) for v in value)
 
 
+def _count(value: object) -> int | None:
+    """``value`` as esearch's ``count``: a decimal string ``int()`` reads, else None.
+    ``isdecimal`` alone passed a string longer than ``int()``'s digit limit (4300 by
+    default), which the reader then refused with a bare ``ValueError``."""
+    if not (isinstance(value, str) and value.isdecimal()):
+        return None
+    try:
+        return int(value)
+    except ValueError:
+        return None
+
+
 def _check_esearch(body: dict) -> None:
     """NCBI reports a failed search INSIDE a 200: ``esearchresult.ERROR``. Read as
     count 0, an outage looked like "no records" and taxonomy negative-cached it for an
     hour. A genuine no-match carries ``count: "0"`` plus warninglist/errorlist entries
     (phrasesnotfound) and no ``ERROR`` key, so it still passes. Anything else without
-    a decimal-string ``count`` and a list of string ids is not a search answer."""
+    a decimal-string ``count`` that ``int()`` reads and a list of string ids is not a
+    search answer."""
     result = body.get("esearchresult")
     result = result if isinstance(result, dict) else {}
     if result.get("ERROR"):
         raise _http.UpstreamEnvelopeError(f"NCBI esearch ERROR: {result['ERROR']}")
     if isinstance(body.get("error"), str):
         raise _http.UpstreamEnvelopeError(f"NCBI esearch error: {body['error']}")
-    count = result.get("count")
-    if not (isinstance(count, str) and count.isdecimal() and _strs(result.get("idlist"))):
+    if _count(result.get("count")) is None or not _strs(result.get("idlist")):
         raise _http.UpstreamEnvelopeError(f"no NCBI esearch result in {body!r:.200}")
 
 
