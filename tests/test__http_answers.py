@@ -244,3 +244,70 @@ async def test_a_dot_segment_in_a_doi_reaches_the_server_as_written(doi: str, pa
                 not_found_returns=None,
             )
     assert [hit[1] for hit in srv.hits] == [path]
+
+
+# --- empty_answer and refused, table-driven -----------------------------------------------
+
+_EMPTY = object()
+
+
+@pytest.mark.parametrize(
+    ("status", "empty", "refusal", "declared", "outcome", "tries"),
+    [
+        # empty_answer names "zero hits" as the declared no-content value, before refused.
+        (412, True, "never asked", True, _EMPTY, 1),
+        # ... but only where the caller declared what no content is: else classified.
+        (412, True, False, False, "t → HTTP 412: body", 1),
+        (412, False, False, True, "t → HTTP 412: body", 1),
+        # refused: an outage of this client, at once, even on a status otherwise retried.
+        (403, False, True, False, "t refused this client (HTTP 403)", 1),
+        (503, False, True, False, "t refused this client (HTTP 503)", 1),
+        (
+            403,
+            False,
+            "blocked tonight",
+            False,
+            "t refused this client (HTTP 403): blocked tonight",
+            1,
+        ),
+        # Positive controls: a predicate that answers no leaves the usual classification.
+        (403, False, False, False, "t → HTTP 403: body", 1),
+        (503, False, "", False, "t exhausted 2 retries (last HTTP 503)", 2),
+    ],
+)
+async def test_empty_answer_and_refused_classify_an_error_status(
+    waits: list[float],
+    status: int,
+    empty: bool,
+    refusal: bool | str,
+    declared: bool,
+    outcome: object,
+    tries: int,
+) -> None:
+    def refused(_r: httpx.Response) -> bool | str:
+        if refusal == "never asked":
+            raise AssertionError("refused() asked after empty_answer() matched")
+        return refusal
+
+    c, seen = _answering(httpx.Response(status, text="body"))
+    extra = {"no_content_returns": _EMPTY} if declared else {}
+    async with c:
+        call = _http.request_json(
+            c,
+            "GET",
+            _URL,
+            service="t",
+            expect=dict,
+            max_retries=2,
+            empty_answer=lambda r: empty and r.status_code == status,
+            refused=refused,
+            **extra,
+        )
+        if outcome is _EMPTY:
+            assert await call is _EMPTY
+        else:
+            with pytest.raises(UpstreamUnavailableError) as err:
+                await call
+            assert str(err.value) == f"[UpstreamUnavailableError] {outcome}"
+            assert err.value.down is ("refused" in str(outcome) or "exhausted" in str(outcome))
+    assert len(seen) == tries
