@@ -113,6 +113,20 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `ValidationError`. Each is now retried, then reported as `UpstreamUnavailableError`
   naming the CELLxGENE call. Search still drops a row that is not an object or names
   no collection.
+- **The FAIR score's licence check agrees with the licence check.** `resolve(fair=true)`
+  reported "no machine-readable licence id (RDA-R1.1-03M)" on a record whose licence
+  `resolve(use=...)` reads as an SPDX id, such as DataCite's rights name "Creative
+  Commons Attribution 4.0 International" or "Open Government Licence v3.0"; it now
+  credits every licence that check recognises. A licence family ending a sentence
+  ("Released under MIT.") or written with a `+` ("GPL+") is read as that family. A
+  Creative Commons or SPDX URL is credited by its host, as the licence check does: the
+  host sitting in another site's path or query
+  (`http://evil.example.com/creativecommons.org/...`), or the word in prose, no longer
+  counts as a licence URL.
+- **Blank text no longer passes a FAIR indicator.** A title, description, licence,
+  DOI, modified date, file URL or MIME type, subject, accession or identifier holding
+  only whitespace counted as present, so a record with a blank licence was not told it
+  has no licence (`RDA-R1.1-01M`). Each now scores as the field missing.
 
 ### Security
 
