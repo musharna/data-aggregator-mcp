@@ -113,6 +113,13 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `ValidationError`. Each is now retried, then reported as `UpstreamUnavailableError`
   naming the CELLxGENE call. Search still drops a row that is not an object or names
   no collection.
+- **An RO-Crate's `datePublished` is always a four-digit year.** A record from before
+  the year 1000 got `"999"`, and one whose source gave the placeholder date
+  `0001-01-01` got `"1"`, which rocrate-validator's RO-Crate 1.1 profile refuses
+  (REQUIRED check 8.4) because ISO 8601 writes a year in four digits. Such a year is
+  now written `"0999"` or `"0001"`, in `resolve(format="ro-crate")` and in the
+  `format="provenance"` dossier built on it. A year no four digits can hold (0, a
+  negative year, one past 9999) is treated as no year: the crate's own date stands in.
 
 ### Security
 
