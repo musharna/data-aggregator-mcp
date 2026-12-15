@@ -51,6 +51,11 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- A HuggingFace datasets-server file is named by its path on the conversion branch
+  alone. A query or fragment on its URL stayed in the name
+  (`c/s/0000.parquet?download=true`), so the file no longer read as Parquet and
+  `operate` refused it, and a URL with the branch only in its query passed for a
+  converted file. No live answer has carried either shape.
 - **The README and docs match what the server serves.** The README's opening line
   said 21 sources where `list_sources` lists 23 (a test now pins every count in the
   README to the catalog). `docs/reference.md` named the Claude Code prompt commands
