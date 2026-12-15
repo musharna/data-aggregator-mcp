@@ -51,6 +51,12 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **An EBI OLS term whose obsolete flag is not a true/false value is an outage, not
+  "no match".** `tissue=`, `chemical=` and `assay=` skip a term OLS flags obsolete,
+  and read any non-empty flag as set, so an answer whose `is_obsolete` was `"false"`,
+  `0` or `[false]` dropped the term, reported the name as unresolved and remembered
+  that for an hour. Such an answer is now retried, then reported in `errors` as a
+  lookup failure, and is not remembered.
 - **The README and docs match what the server serves.** The README's opening line
   said 21 sources where `list_sources` lists 23 (a test now pins every count in the
   README to the catalog). `docs/reference.md` named the Claude Code prompt commands
