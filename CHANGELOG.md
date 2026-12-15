@@ -51,6 +51,16 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **An OpenML search for `.` or `..` searches for that name.** The query went
+  out as a dot segment, which the HTTP client removes, so `..` asked OpenML for its
+  unfiltered dataset list and returned its first datasets as name matches, and `.`
+  filtered on the name `limit`. The dots are now escaped inside the name segment.
+- **OpenML `resolve` of an id over 4,300 digits asks OpenML for it.** Stripping
+  the id's leading zeros went through `int()`, which raises past 4,300 digits, so
+  the call failed with a bare `ValueError` about integer conversion.
+- **OpenML `resolve` leaves out a `creator` or `tag` item that is not text** (an
+  object, a number) instead of reporting a creator or subject spelled as its
+  Python value. The other items of the list are kept.
 - **The README and docs match what the server serves.** The README's opening line
   said 21 sources where `list_sources` lists 23 (a test now pins every count in the
   README to the catalog). `docs/reference.md` named the Claude Code prompt commands
