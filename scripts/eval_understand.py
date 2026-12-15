@@ -20,6 +20,10 @@ known-relevant ids in the top-20 across the set; per-query lifts of 0 are expect
 queries with no extractable structure. A negative lift on a single query is possible
 (the rewrite narrowed too far) — what matters is the aggregate signal.
 
+The top 20 is the search's first 20 rows: a page the router cut short at its character
+budget (``errors['page_size']``) is continued through ``next_cursor`` until 20 rows are
+read or the results end.
+
 A query whose rewrite was unavailable (the endpoint failed or answered nothing usable)
 is printed with ``n/a`` and left out of the mean: the router then runs the raw query
 again, so its "lift" measures nothing about understanding. A query where a source failed
@@ -39,9 +43,32 @@ from pathlib import Path
 import httpx
 
 from data_aggregator_mcp import router, sources
+from data_aggregator_mcp.models import SearchResult
 
 _FIXTURE = Path(__file__).with_name("eval_understand_fixture.json")
 _K = 20
+# Pages read to fill the top _K, the first included. A page the router cuts short still
+# holds at least one hit, so _K pages always fill it; the bound only stops a cursor that
+# keeps answering empty pages.
+_MAX_PAGES = _K
+
+
+async def _top_k(client: httpx.AsyncClient, query: str, *, understand: bool) -> SearchResult:
+    """The search's first ``_K`` rows, following ``next_cursor`` while they are short: the
+    router stops a page at its character budget and the cursor holds the rest. ``errors``
+    holds every page's, the first page's text where two share a key."""
+    page = await router.search_page(client, query=query, size=_K, understand=understand)
+    rows = list(page.results)
+    errors = dict(page.errors)
+    cursor = page.next_cursor
+    for _ in range(_MAX_PAGES - 1):
+        if len(rows) >= _K or cursor is None:
+            break
+        more = await router.search_page(client, cursor=cursor)
+        rows.extend(more.results)
+        errors = {**more.errors, **errors}
+        cursor = more.next_cursor
+    return page.model_copy(update={"results": rows[:_K], "errors": errors})
 
 
 def _result_ids(result) -> set[str]:
@@ -117,8 +144,8 @@ async def main() -> int:
                 print(f"{'skip':>6}  fixture entry {n}: {problem}")
                 continue
             query, relevant = q["query"], q["relevant"]
-            off = await router.search_page(client, query=query, size=_K, understand=False)
-            on = await router.search_page(client, query=query, size=_K, understand=True)
+            off = await _top_k(client, query, understand=False)
+            on = await _top_k(client, query, understand=True)
             off_r = _recall_at_k(_result_ids(off), relevant)
             if "understand" in on.errors:
                 # The router ran the raw query again: nothing about understanding measured.

@@ -62,6 +62,12 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   the lift. A malformed fixture entry is named by position and skipped, and the eval
   exits 1. A missing key used to stop the run with a `KeyError`, and a string
   `relevant` was read character by character.
+- **`scripts/eval_understand.py` scores the top 20, not the first page.** The router
+  stops a search page at its ~38,000-character budget (`errors['page_size']`) and
+  continues it through `next_cursor`. The eval read only the first page, so a cut run
+  was scored over its first 12 or so rows and still called recall@20, and the off and
+  on runs could be cut at different depths. It now follows the cursor until 20 rows
+  are read or the results end.
 - **The README and docs match what the server serves.** The README's opening line
   said 21 sources where `list_sources` lists 23 (a test now pins every count in the
   README to the catalog). `docs/reference.md` named the Claude Code prompt commands

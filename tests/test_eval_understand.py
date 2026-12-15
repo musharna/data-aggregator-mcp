@@ -43,9 +43,16 @@ def _rec(rid: str, doi: str | None = None) -> DataResource:
     return DataResource(id=rid, source=rid.split(":", 1)[0], kind="dataset", title="t", doi=doi)
 
 
-def _page(*recs: DataResource, errors: dict[str, str] | None = None) -> SearchResult:
+def _page(
+    *recs: DataResource, errors: dict[str, str] | None = None, cursor: str | None = None
+) -> SearchResult:
     return SearchResult(
-        query="q", total=len(recs), count=len(recs), results=list(recs), errors=errors or {}
+        query="q",
+        total=len(recs),
+        count=len(recs),
+        results=list(recs),
+        errors=errors or {},
+        next_cursor=cursor,
     )
 
 
@@ -67,13 +74,17 @@ def _fixture(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, queries: list[Any]
 
 
 def _fake_search(
-    monkeypatch: pytest.MonkeyPatch, pages: dict[tuple[str, bool], SearchResult]
+    monkeypatch: pytest.MonkeyPatch, pages: dict[tuple[str, Any], SearchResult]
 ) -> list[dict[str, Any]]:
-    """Serve ``pages[(query, understand)]``; return the list of calls made."""
+    """Serve ``pages[(query, understand)]``, or ``pages[("cursor", c)]`` for a continuation;
+    return the list of calls made."""
     calls: list[dict[str, Any]] = []
 
     async def search_page(client: httpx.AsyncClient, **kw: Any) -> SearchResult:
         calls.append(kw)
+        if "cursor" in kw:
+            assert set(kw) == {"cursor"}, "a continuation passes only the cursor"
+            return pages[("cursor", kw["cursor"])]
         return pages[(kw["query"], kw["understand"])]
 
     monkeypatch.setattr(router, "search_page", search_page)
@@ -187,6 +198,96 @@ async def test_with_the_llm_endpoint_down_the_real_search_reports_understanding_
     assert "zenodo" in out
     assert "+0.000 over 1 of 1 query" in out
     assert "understanding unavailable" not in out
+
+
+# --- a page cut short by the router's character budget ---------------------------------
+
+
+_PAGE_SIZE = {"page_size": "12 of the 20 hits asked for fit in one tool result"}
+
+
+@pytest.mark.usefixtures("live")
+async def test_a_page_cut_short_is_followed_to_the_twentieth_row_and_no_further(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The router stops a page at ~38,000 characters of hits and says next_cursor holds the
+    rest, so 20 long hits come back as 12. The eval scored recall over those 12 and called
+    it recall@20. Here the off run's anchor is its 20th row, on the second page; the other
+    anchor is its 21st and must not count."""
+    _fixture(tmp_path, monkeypatch, [{"query": "q1", "relevant": ["10.1/a", "10.1/b"]}])
+    filler = [_rec(f"zenodo:{i}") for i in range(12)]
+    page2 = [_rec(f"dryad:{i}") for i in range(7)] + [
+        _rec("osf:a", "10.1/a"),
+        _rec("osf:b", "10.1/b"),
+    ]
+    calls = _fake_search(
+        monkeypatch,
+        {
+            ("q1", False): _page(*filler, errors=_PAGE_SIZE, cursor="c-off"),
+            ("cursor", "c-off"): _page(*page2, cursor="c-off-2"),
+            ("q1", True): _page(_rec("osf:a", "10.1/a"), _rec("osf:b", "10.1/b")),
+        },
+    )
+    assert await eval_understand.main() == 0
+    out = capsys.readouterr().out
+    assert "  0.50    1.00   +0.50  q1" in out
+    assert [c.get("cursor") for c in calls] == [None, "c-off", None]
+    # The budget note is not a failed source.
+    assert "sources failed" not in out
+
+
+async def test_the_real_router_s_cut_page_is_continued_by_its_own_cursor(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The real router and its real cursor, one source of hits the size real Zenodo hits
+    reach (``test_search_page_budget._big``) and a character budget 12 of them fill (the
+    real one fits ~20, and is cut by longer ones): the anchor at rank 20 is on the second
+    page and the one at rank 21 is not in the top 20. Before the cursor was followed the
+    off and on runs both scored 0.00."""
+    from tests.test_search_page_budget import _adapter, _big
+
+    monkeypatch.setenv("DATA_AGGREGATOR_MCP_LIVE", "1")
+    monkeypatch.setenv("LLM_API_BASE", "http://llm.test/v1")
+    hits = [_big(i) for i in range(1, 26)]
+    hits[19] = hits[19].model_copy(update={"doi": "10.1/rank20"})
+    hits[20] = hits[20].model_copy(update={"doi": "10.1/rank21"})
+    monkeypatch.setattr(router, "_ADAPTERS", {"zenodo": _adapter(hits)})
+    budget = sum(router._hit_chars(h) for h in hits[:12])
+    monkeypatch.setattr(router, "SEARCH_PAGE_CHARS", budget)
+    _fixture(tmp_path, monkeypatch, [{"query": "q", "relevant": ["10.1/rank20", "10.1/rank21"]}])
+    answer = {"choices": [{"message": {"content": json.dumps({"keyword_core": "q"})}}]}
+    real_client = httpx.AsyncClient
+
+    def client(**kw: Any) -> httpx.AsyncClient:
+        llm = httpx.MockTransport(lambda request: httpx.Response(200, json=answer))
+        return real_client(transport=llm, **kw)
+
+    monkeypatch.setattr(eval_understand.httpx, "AsyncClient", client)
+    first = await router.search_page(real_client(), query="q", size=20)
+    assert "page_size" in first.errors and first.next_cursor, "the page was not cut"
+    assert len(first.results) == 12
+    assert await eval_understand.main() == 0
+    out = capsys.readouterr().out
+    assert "  0.50    0.50   +0.00  q" in out
+    assert "+0.000 over 1 of 1 query" in out
+
+
+@pytest.mark.usefixtures("live")
+async def test_a_cursor_that_never_fills_the_page_is_followed_a_bounded_number_of_times(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _fixture(tmp_path, monkeypatch, [{"query": "q1", "relevant": ["10.1/a"]}])
+    calls = _fake_search(
+        monkeypatch,
+        {
+            ("q1", False): _page(cursor="again"),
+            ("cursor", "again"): _page(cursor="again"),
+            ("q1", True): _page(_rec("osf:a", "10.1/a")),
+        },
+    )
+    assert await eval_understand.main() == 0
+    assert "  0.00    1.00   +1.00  q1" in capsys.readouterr().out
+    assert sum(1 for c in calls if c.get("cursor") == "again") == eval_understand._MAX_PAGES - 1
 
 
 # --- malformed fixture entries -------------------------------------------------------------
