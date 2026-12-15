@@ -147,9 +147,11 @@ def _file_object(
         obj["encodingFormat"] = mime
     if size is not None:
         obj["contentSize"] = f"{size} B"  # schema.org contentSize is Text
-    for algo in _CHECKSUM_KEYS:
-        if checksum and checksum.startswith(f"{algo}:"):
-            obj[algo] = checksum[len(algo) + 1 :]
+    # The digest is everything after the first colon. An algorithm with no digest
+    # ("md5:") is no checksum: md5 "" would claim the file's digest is the empty string.
+    algo, _, digest = (checksum or "").partition(":")
+    if algo in _CHECKSUM_KEYS and digest:
+        obj[algo] = digest
     return obj
 
 

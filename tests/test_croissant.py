@@ -308,3 +308,21 @@ def test_each_manifest_owns_its_context() -> None:
     assert "ex" not in later
     assert later["data"] == {"@id": "cr:data", "@type": "@json"}
     assert later == pristine
+
+
+def test_an_empty_digest_is_not_a_checksum() -> None:
+    # "md5:" names an algorithm and no digest; emitting md5: "" claims the file's
+    # MD5 is the empty string, which no download can match.
+    r = _resource()
+    r.files = [
+        FileEntry(name="a.csv", checksum="md5:"),
+        FileEntry(name="b.csv", checksum="sha256:"),
+        FileEntry(name="c.csv", checksum="md5:ab12"),  # positive control
+    ]
+    dist = croissant.render(r)["distribution"]
+    assert [{k: f[k] for k in ("md5", "sha256") if k in f} for f in dist] == [
+        {},
+        {},
+        {"md5": "ab12"},
+    ]
+    assert [f["name"] for f in dist] == ["a.csv", "b.csv", "c.csv"]  # each still listed

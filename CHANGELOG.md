@@ -128,6 +128,8 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   a derivation link or the dataset's `identifier`, is encoded too: in a doi.org URL
   it started a fragment or a query, so the URL named another DOI. Other DOIs, URLs
   and accessions are emitted as before.
+- A Croissant FileObject whose checksum names an algorithm and no digest (`md5:`) is
+  listed without a checksum; it carried `"md5": ""`, which no download matches.
 
 ### Security
 
