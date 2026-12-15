@@ -64,8 +64,9 @@ _ROW_LINK = re.compile(r'<a href="/collections/(\d+)/">(.*)</a>', re.DOTALL)
 _ON_HOST = re.compile(r"https?://neurovault\.org/")
 _MAX_IMAGE_PAGES = 200  # runaway guard: 20,000 images at 100 a page
 _IMAGE_PAGE = 100
-# "A, B, C and D": the author list NeuroVault copies from the paper's metadata.
-_AUTHOR_SPLIT = re.compile(r",\s*|\s+and\s+")
+# "A, B, C and D": the author list NeuroVault copies from the paper's metadata; also
+# "A, B, and D" (a serial comma), whose "and" is a separator, not part of D's name.
+_AUTHOR_SPLIT = re.compile(r",\s*(?:and\s+)?|\s+and\s+")
 
 
 def _dig(value: object, *keys: str) -> object:
@@ -244,7 +245,8 @@ async def _images(client: httpx.AsyncClient, key: str) -> list[FileEntry]:
 
 
 def _creators(authors: str | None) -> list[Creator]:
-    return [Creator(name=a) for a in _AUTHOR_SPLIT.split(authors or "") if a.strip()]
+    names = (a.strip() for a in _AUTHOR_SPLIT.split(authors or ""))
+    return [Creator(name=a) for a in names if a]
 
 
 # NeuroVault's answer to a private collection asked for by its number (live 2026-12-10).

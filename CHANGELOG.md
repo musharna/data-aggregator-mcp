@@ -51,6 +51,9 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **A NeuroVault collection's authors are its names, not "and ...".** An author list
+  written with a serial comma ("A, B, and C") gave the creator "and C", and spaces
+  around a name were kept in it; both now read as the bare names.
 - **The README and docs match what the server serves.** The README's opening line
   said 21 sources where `list_sources` lists 23 (a test now pins every count in the
   README to the catalog). `docs/reference.md` named the Claude Code prompt commands

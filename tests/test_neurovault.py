@@ -860,3 +860,40 @@ async def test_an_empty_query_pages_the_whole_table_with_one_request(query) -> N
         {"draw": "1", "start": "3", "length": "2", "search[value]": text}
         for text in ("stutter", "")
     ]
+
+
+# --- correctness review 2026-12-15 --------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("authors", "names"),
+    [
+        # positive controls: the forms the module already read right
+        ("Philippe Pinel and Stanislas Dehaene", ["Philippe Pinel", "Stanislas Dehaene"]),
+        ("Ann Lee, Bob Ray and Cy Day", ["Ann Lee", "Bob Ray", "Cy Day"]),
+        ("Ann Lee", ["Ann Lee"]),
+        ("", []),
+        (None, []),
+        # the serial ("Oxford") comma: "and Cy Day" was kept as a name
+        ("Ann Lee, Bob Ray, and Cy Day", ["Ann Lee", "Bob Ray", "Cy Day"]),
+        ("Ann Lee,\nand Bob Ray", ["Ann Lee", "Bob Ray"]),
+        # padding around a name was kept in it
+        (" Ann Lee ,Bob Ray ", ["Ann Lee", "Bob Ray"]),
+        ("Ann Lee ,  Bob Ray,\tCy Day\n", ["Ann Lee", "Bob Ray", "Cy Day"]),
+    ],
+)
+def test_an_author_list_splits_into_trimmed_names_with_no_and(authors, names) -> None:
+    assert neurovault._creators(authors) == [Creator(name=n) for n in names]
+
+
+async def test_an_author_list_with_a_serial_comma_resolves_to_its_names() -> None:
+    """The same split through ``resolve``: the collection's creators, not "and ..."."""
+    body = {**_load("collection_657"), "authors": "Philippe Pinel, Ann Lee, and Stanislas Dehaene"}
+    async with _site() as c:  # positive control: the served "A and B" list
+        assert [a.name for a in (await neurovault.resolve(c, "neurovault:657")).creators] == [
+            "Philippe Pinel",
+            "Stanislas Dehaene",
+        ]
+    async with _site(**{"/api/collections/657/": httpx.Response(200, json=body)}) as c:
+        r = await neurovault.resolve(c, "neurovault:657")
+    assert [a.name for a in r.creators] == ["Philippe Pinel", "Ann Lee", "Stanislas Dehaene"]
