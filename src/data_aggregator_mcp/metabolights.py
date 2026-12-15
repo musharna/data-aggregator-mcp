@@ -17,7 +17,7 @@ from __future__ import annotations
 
 import html
 import re
-from urllib.parse import quote, unquote
+from urllib.parse import quote, unquote, unquote_to_bytes
 
 import httpx
 
@@ -54,9 +54,13 @@ _ENTRY = re.compile(r"(?:\./)?([^/?#]+)(/?)")
 _SHA256 = re.compile(r"[0-9A-Fa-f]{64}")
 
 
-def _listing_files(page: str, acc: str) -> list[str]:
-    """File names from the Apache autoindex page of study ``acc``, unescaped, in
-    listing order; subdirectories (trailing ``/``) skipped. A page that is not that
+def _listing_files(page: str, acc: str) -> list[tuple[str, str]]:
+    """``(name, segment)`` of each file in the Apache autoindex page of study ``acc``, in
+    listing order; subdirectories (trailing ``/``) skipped. ``name`` is the entry
+    unescaped; ``segment`` is the URL path segment of exactly the bytes the listing names.
+    The two differ in more than escaping only when the name is not UTF-8 on the mirror's
+    disk: the name then shows U+FFFD for each bad byte, which a URL built from it would
+    request instead of the byte. A page that is not that
     directory's index, or an entry that is not one name in it, is upstream trouble:
     reading it as a list of files would name files the study does not have, and
     reading it as no files would hide the study's."""
@@ -64,7 +68,7 @@ def _listing_files(page: str, acc: str) -> list[str]:
         raise UpstreamUnavailableError(
             f"MetaboLights files: no directory index of {acc} in the answer: {page[:200]!r}"
         )
-    out: list[str] = []
+    out: list[tuple[str, str]] = []
     for href in _HREF.findall(page):
         entry = _ENTRY.fullmatch(html.unescape(href))
         if entry is None or unquote(entry[1]) in (".", "..") or "%2F" in entry[1].upper():
@@ -72,7 +76,7 @@ def _listing_files(page: str, acc: str) -> list[str]:
                 f"MetaboLights files: {href!r} in the index of {acc} is not a name in it"
             )
         if not entry[2]:
-            out.append(unquote(entry[1]))
+            out.append((unquote(entry[1]), quote(unquote_to_bytes(entry[1]))))
     return out
 
 
@@ -104,14 +108,14 @@ async def files(client: httpx.AsyncClient, accession: str) -> list[FileEntry]:
         service="MetaboLights files",
         max_retries=MAX_RETRIES,
     )
-    names = _listing_files(resp.text, accession)
+    entries = _listing_files(resp.text, accession)
     sha256 = await _published_sha256(client, base)
     return [
         FileEntry(
             name=name,
-            url=base + quote(name),  # a name holds no `/` (_ENTRY), so it is one segment
+            url=base + segment,  # a name holds no `/` (_ENTRY), so it is one segment
             checksum=f"sha256:{sha256[name]}" if name in sha256 else None,
             source="metabolights",
         )
-        for name in names
+        for name, segment in entries
     ]
