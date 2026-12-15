@@ -435,7 +435,8 @@ async def search(
     plurals: bool = True,
 ) -> tuple[int, list[DataResource]]:
     """Search DataCite DOIs. Returns (total_hits, COMPACT resources).
-    ``offset`` → page ``offset // size + 1`` then drop first ``offset % size``.
+    ``size`` is capped at ``MAX_SIZE``, and ``offset`` → page ``offset // capped + 1`` of
+    that size, then drop its first ``offset % capped``.
 
     ``filters`` (the subset :func:`pushable` accepted) are ANDed onto ``query``, so
     DataCite evaluates them and ``total_hits`` is the filtered total. None/empty sends
