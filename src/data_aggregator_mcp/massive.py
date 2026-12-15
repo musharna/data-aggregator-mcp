@@ -103,6 +103,8 @@ def _check(body: dict) -> None:
     count, rows = body.get("total_rows"), body.get("row_data")
     if not (
         isinstance(count, str)
+        # isdigit() alone is true of "²", which int() refuses.
+        and count.isascii()
         and count.isdigit()
         and isinstance(rows, list)
         and all(_is_row(r) for r in rows)
@@ -195,7 +197,17 @@ def _list(r: dict, field: str) -> list[str]:
 
 
 def _species(r: dict) -> list[str]:
-    return list(dict.fromkeys(_TAXON_SUFFIX.sub("", s) for s in _list(r, "species_resolved")))
+    """The species named, without their taxon ids; an item that is a taxon id alone
+    names none."""
+    names = (_TAXON_SUFFIX.sub("", s) for s in _list(r, "species_resolved"))
+    return list(dict.fromkeys(n for n in names if n))
+
+
+def _creators(r: dict) -> list[Creator]:
+    """The PIs with a name; one whose name is not text, or blank, is left out, not the
+    row (a number there raised out of the search, losing the page)."""
+    names = (p.get("name") for p in r.get("pis") or [])
+    return [Creator(name=n.strip()) for n in names if isinstance(n, str) and n.strip()]
 
 
 def _normalize(r: dict) -> DataResource:
@@ -208,7 +220,7 @@ def _normalize(r: dict) -> DataResource:
         title=r["title"],
         description=_value(r, "description"),
         year=year_from(r.get("create_time")),
-        creators=[Creator(name=p["name"]) for p in r.get("pis") or [] if p.get("name")],
+        creators=_creators(r),
         accessions=[acc, px] if px and _PX_RE.fullmatch(px) else [acc],
         organism=_species(r),
         subjects=_list(r, "keywords"),
@@ -246,8 +258,16 @@ async def search(
     rarest = sorted(zip(counts, sent, strict=True))  # pragma: no mutate
     total, term = rarest[0]
 
+    # A row's text, normalized once a search: once a word held the loop 0.8 s for 5,000
+    # rows and 6 words, and the fill tests the same rows again. A row is keyed by its
+    # accession, under which ``_newest_first`` keeps one row.
+    texts: dict[str, str] = {}
+
     def holds(r: dict, t: str) -> bool:
-        return _names(_text(r), t)
+        acc = r["dataset"]
+        if acc not in texts:
+            texts[acc] = _text(r)
+        return _names(texts[acc], t)
 
     first = await _shared_rows(client, term, total) if total else []
     every = holding_words(_newest_first(first), holds, terms)

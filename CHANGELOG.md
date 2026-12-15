@@ -51,6 +51,14 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **One MassIVE dataset with a malformed PI no longer empties MassIVE's results.** A
+  PI whose name was not text raised out of the search, and every MassIVE hit of the
+  page was lost to it; that name is now left out and the dataset kept. A blank PI name
+  is no longer listed as a creator, and a species given as a taxon id alone no longer
+  lists an organism named "". A count of "²" from MassIVE is reported as a malformed
+  MassIVE answer, not as a bare `ValueError`. Each dataset's text is now normalized
+  once a search rather than once per query word: on 5,000 rows and 6 words the
+  some-words fill held the event loop 0.20 s instead of 1.69 s.
 - **The README and docs match what the server serves.** The README's opening line
   said 21 sources where `list_sources` lists 23 (a test now pins every count in the
   README to the catalog). `docs/reference.md` named the Claude Code prompt commands
