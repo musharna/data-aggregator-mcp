@@ -63,6 +63,12 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   value now arrives as DuckDB's own text for it (`"2024-01-02"`, `"1.50"`), inside
   lists, structs and maps too; `columns` still names the DuckDB type. Numbers, text,
   booleans, lists and structs of them are unchanged.
+- **`operate` peek profiles a file with an infinity in a numeric column.** DuckDB
+  fails a whole `SUMMARIZE` when one column's standard deviation is out of range,
+  as it is for any DOUBLE column holding `inf` or values whose squares overflow, so
+  one such column failed the peek of every column. That column now carries DuckDB's
+  message in a new `error` field, its statistics `null`; every other column is
+  profiled as before, and a file with no such column is answered exactly as before.
 - **The README and docs match what the server serves.** The README's opening line
   said 21 sources where `list_sources` lists 23 (a test now pins every count in the
   README to the catalog). `docs/reference.md` named the Claude Code prompt commands

@@ -412,6 +412,61 @@ async def test_a_local_source_path_with_a_quote_stays_inside_the_sql_string(tmp_
     assert rows == {"o'brien": [{"id": 1, "dir": 7}], "it''s": [{"id": 1, "dir": 5}]}
 
 
+async def test_peek_scopes_an_out_of_range_statistic_to_its_column(tmp_path) -> None:
+    """DuckDB's SUMMARIZE fails as a whole when one column's standard deviation is out
+    of range, as it is for any column holding an infinity (``log(0)``, a CSV ``inf``) or
+    values whose squares overflow a DOUBLE: one such column failed the peek of every
+    column. That column now carries the error in place of its statistics, and every
+    other column is profiled as before; a column named with a quote is summarized too."""
+    import pyarrow as pa
+    import pyarrow.parquet as pq
+
+    p = tmp_path / "t.parquet"
+    columns = {
+        "id": pa.array([1, 2, 3], type=pa.int64()),
+        "inf": pa.array([float("inf"), 1.0, None], type=pa.float64()),
+        'we"ird': pa.array([0.0, 1.9e154, 0.0], type=pa.float64()),
+        "ok": pa.array([1.0, 2.0, 3.0], type=pa.float64()),
+    }
+    pq.write_table(pa.table(columns), p)
+    out = await duckquery.run_peek(p.as_uri(), "t.parquet")
+    assert out["row_count"] == 3
+    by_name = {c["column_name"]: c for c in out["columns"]}
+    assert list(by_name) == ["id", "inf", 'we"ird', "ok"]
+    stats = ("null_percentage", "approx_unique", "min", "max", "avg", "std", "q25", "q50", "q75")
+    for name in ("inf", 'we"ird'):
+        assert by_name[name] == {
+            "column_name": name,
+            "column_type": "DOUBLE",
+            **dict.fromkeys(stats),
+            "error": "Out of Range Error: STDDEV_SAMP is out of range!",
+        }
+    assert by_name["id"] == {
+        "column_name": "id",
+        "column_type": "BIGINT",
+        "null_percentage": 0.0,
+        "approx_unique": 3,
+        "min": "1",
+        "max": "3",
+        "avg": "2.0",
+        "std": "1.0",
+        "q25": "1",
+        "q50": "2",
+        "q75": "3",
+    }
+    assert by_name["ok"]["std"] == "1.0"
+    assert "error" not in by_name["ok"]
+    # Positive control: the same file with every value in range is profiled whole, by
+    # the one SUMMARIZE, with no column in error.
+    columns["inf"] = pa.array([4.0, 1.0, None], type=pa.float64())
+    columns['we"ird'] = pa.array([0.0, 1.5, 0.0], type=pa.float64())
+    pq.write_table(pa.table(columns), p)
+    out = await duckquery.run_peek(p.as_uri(), "t.parquet")
+    assert [c["column_name"] for c in out["columns"]] == ["id", "inf", 'we"ird', "ok"]
+    assert all("error" not in c for c in out["columns"])
+    assert [c["max"] for c in out["columns"]] == ["3", "4.0", "1.5", "3.0"]
+
+
 async def test_peek_profile_is_mapped_field_by_field() -> None:
     out = await duckquery.run_peek(PARQUET_URL, "sample.parquet")
     assert out["row_count"] == 3

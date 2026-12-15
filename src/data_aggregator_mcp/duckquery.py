@@ -57,6 +57,21 @@ _LOAD_HTTPFS = "INSTALL httpfs; LOAD httpfs;"  # test_user_sql_cannot_reach_the_
 _LOCKDOWN = ("SET enable_external_access=false;", "SET lock_configuration=true;")
 _SUMMARIZE = "SUMMARIZE data"  # test_peek_parquet_profile_shape_and_null_rate
 _ROW_COUNT = "SELECT COUNT(*) FROM data"  # test_peek_profiles_a_file_with_a_header_and_no_rows
+_SUMMARIZE_ONE = (
+    "SUMMARIZE SELECT {} FROM data"  # test_peek_scopes_an_out_of_range_statistic_to_its_column
+)
+# The statistics of a column profile, all None for a column DuckDB could not summarize.
+_PROFILE_STATS = (
+    "null_percentage",
+    "approx_unique",
+    "min",
+    "max",
+    "avg",
+    "std",
+    "q25",
+    "q50",
+    "q75",
+)
 # The DuckDB types (``DuckDBPyType.id``) whose values reach Python as ones json.dumps
 # writes: bool, int, float, str (BIT, ENUM, JSON and BIGNUM come as str). See _wire_type.
 _JSON_NATIVE = frozenset(
@@ -296,6 +311,11 @@ def _unique_names(names: list[str]) -> list[str]:
     return out
 
 
+def _ident(name: str) -> str:
+    """``name`` as one quoted SQL identifier, whatever it holds."""
+    return '"' + name.replace('"', '""') + '"'
+
+
 def _records(names: list[str], rows: list[tuple]) -> list[dict]:
     # Each row is zipped with the column names of its own result, so the lengths always
     # match and strict=True/False/None behave alike; test_sql_rows_and_columns_are_mapped_exactly
@@ -323,7 +343,7 @@ async def run_head(
     columns: list[str] | None,
     max_bytes: int = sourceio.SOURCE_BYTE_CEILING,
 ) -> dict:
-    proj = ", ".join('"' + c.replace('"', '""') + '"' for c in columns) if columns else "*"
+    proj = ", ".join(_ident(c) for c in columns) if columns else "*"
     return await _interruptible(_run, url, file, f"SELECT {proj} FROM data", n, max_bytes)  # nosec B608 - proj is '"'-quoted
 
 
@@ -369,13 +389,45 @@ def _peek(url: str, file: str, max_bytes: int, opened: Callable[[Any], None]) ->
     # REUSE the hardened lockdown engine (no FS re-enable)
     con = _connect(url, file, max_bytes, opened)
     try:
-        rel = con.execute(_SUMMARIZE)
-        raw = _records([d[0] for d in rel.description], rel.fetchall())
+        profile = _profile(con)
         row_count = con.execute(_ROW_COUNT).fetchone()[0]
     finally:
         con.close()
-    profile = [_normalize_summary_row(d) for d in raw]
     return {"row_count": int(row_count), "columns": profile}
+
+
+def _summarize(con: Any, sql: str) -> list[dict]:
+    rel = con.execute(sql)
+    rows = _records([d[0] for d in rel.description], rel.fetchall())
+    return [_normalize_summary_row(d) for d in rows]
+
+
+def _profile(con: Any) -> list[dict]:
+    """One profile per column of ``data``, in order.
+
+    DuckDB fails a whole ``SUMMARIZE`` when one column's statistic is out of range: the
+    standard deviation of any DOUBLE column holding an infinity, or values whose squares
+    overflow, raises, and one such column failed the peek of every column. So a failed
+    SUMMARIZE is retried column by column, and a column that fails on its own carries
+    DuckDB's error in ``error``, its statistics ``None``.
+    """
+    import duckdb
+
+    try:
+        return _summarize(con, _SUMMARIZE)
+    except duckdb.OutOfRangeException:
+        pass
+    profile: list[dict] = []
+    data = con.table("data")
+    for name, type_ in zip(data.columns, data.types, strict=True):
+        try:
+            profile += _summarize(con, _SUMMARIZE_ONE.format(_ident(name)))
+        except duckdb.OutOfRangeException as exc:
+            stats = dict.fromkeys(_PROFILE_STATS)
+            profile.append(
+                {"column_name": name, "column_type": str(type_), **stats, "error": str(exc)}
+            )
+    return profile
 
 
 async def run_peek(url: str, file: str, *, max_bytes: int = sourceio.SOURCE_BYTE_CEILING) -> dict:
