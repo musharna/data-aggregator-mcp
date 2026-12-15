@@ -293,12 +293,10 @@ async def test_an_integer_coordinate_past_the_float_range_skips_the_rerank(caplo
         1,
     )
     with caplog.at_level(logging.WARNING, logger="data_aggregator_mcp.embeddings"):
-        assert await _rerank_answering(_rows([0, 1], [_PAST_FLOAT, 0], [0, 1])) == (
-            ["a", "b"],
-            _REASON,
-            3,
-        )
+        order, reason, sent = await _rerank_answering(_rows([0, 1], [_PAST_FLOAT, 0], [0, 1]))
     [message] = caplog.messages
+    why = message.removeprefix("semantic re-rank skipped: ")
+    assert (order, reason, sent) == (["a", "b"], f"semantic re-rank unavailable: {why}", 3)
     assert message.startswith(
         "semantic re-rank skipped: [UpstreamUnavailableError] embeddings returned an "
         "unparseable 200 body after 3 tries: UpstreamEnvelopeError("

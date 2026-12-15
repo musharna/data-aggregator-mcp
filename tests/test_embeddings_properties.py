@@ -35,7 +35,7 @@ _SETTINGS = settings(
     deadline=None,
     suppress_health_check=[HealthCheck.function_scoped_fixture, HealthCheck.too_slow],
 )
-_REASON = "semantic re-rank unavailable (no embedding endpoint configured or embed failed)"
+_UNAVAILABLE = "semantic re-rank unavailable: "
 
 # Coordinates 0 or of magnitude 2**-20 to 2**20, so a power-of-two scale of up to
 # 2**±1000 stays a normal float and is exact.
@@ -238,7 +238,8 @@ def test_rerank_answered_well_returns_a_permutation_of_its_input(endpoint, n, da
 @example(2, {"data": [{"embedding": [1, 0]}, {"embedding": [10**400, 0]}, {"embedding": [0, 1]}]})
 def test_nothing_an_endpoint_answers_escapes_rerank(endpoint, n, body):
     """Either the answer ranks (a permutation, no reason) or the input comes back as it
-    was, with the reason; never an exception into the search."""
+    was, with the reason (the refusal ``_http`` raised); never an exception into the
+    search."""
     resources = _resources(n)
     text = json.dumps(body)
 
@@ -249,4 +250,5 @@ def test_nothing_an_endpoint_answers_escapes_rerank(endpoint, n, body):
     if reason is None:
         assert sorted(map(id, out)) == sorted(map(id, resources))
     else:
-        assert (out, reason) == (resources, _REASON)
+        assert out == resources
+        assert reason.startswith(f"{_UNAVAILABLE}[UpstreamUnavailableError] embeddings ")
