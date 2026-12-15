@@ -17,6 +17,7 @@ The invariants:
 from __future__ import annotations
 
 import asyncio
+import re
 from collections.abc import Iterator
 from contextlib import contextmanager
 from typing import Any
@@ -184,10 +185,10 @@ def test_every_accepted_record_normalizes_into_its_domains(record) -> None:
     assert r.access in _ACCESS
     assert all(c.name or c.orcid for c in r.creators)
     assert r.files == []
-    # an accession only from a MassIVE DOI whose title names it
-    assert r.accessions == [] or (
-        a["doi"].startswith("10.25345/") and r.title.startswith(f"MassIVE {r.accessions[0]} - ")
-    )
+    # the MassIVE accession, exactly when a MassIVE DOI's title names one
+    named = re.match(r"MassIVE (MSV[0-9]{9}) - ", r.title)
+    massive = a["doi"].startswith("10.25345/") and named
+    assert r.accessions == ([named[1]] if massive else [])
     # compact is what search returns; it must take every normalized record too
     datacite.compact(r)
 
@@ -395,24 +396,82 @@ def test_main_is_the_first_untyped_entry_else_the_first(titles) -> None:
     assert main == (untyped[0] if untyped else titles[0]["title"] if titles else None)
 
 
+_YEARS = st.none() | st.integers(1900, 2030)
+_KIND_FILTERS = st.none() | st.sampled_from([*sorted(_KINDS), "sequencing_run", "study"])
+# DataCite's types per kind, written out: the oracle for the kind clause (unquoted, as
+# a filter clause is sent).
+_TYPES = {
+    "dataset": "Collection OR Dataset",
+    "software": "ComputationalNotebook OR Software",
+    "publication": "Book OR BookChapter OR ConferencePaper OR Dissertation OR "
+    "JournalArticle OR Preprint OR Report OR Text",
+}
+_EVERY_TYPE = " OR ".join(sorted(datacite._KIND_MAP))
+
+
 @_FAST
 @given(
     st.fixed_dictionaries(
         {},
         optional={
-            "published_after": st.none() | st.integers(1900, 2030),
-            "published_before": st.none() | st.integers(1900, 2030),
-            "kind": st.none() | st.sampled_from([*sorted(_KINDS), "sequencing_run", "study"]),
+            "published_after": _YEARS,
+            "published_before": _YEARS,
+            "kind": _KIND_FILTERS,
             "organism": st.none() | st.text(max_size=4),
         },
     )
 )
 def test_pushable_is_the_active_filters_datacite_can_evaluate(filters) -> None:
-    pushed = datacite.pushable(filters)
-    active = _pushdown.active(filters)
-    assert pushed.items() <= active.items()
-    assert "organism" not in pushed
-    # each pushed filter becomes a query clause, and nothing else does
-    assert len(datacite._filter_clauses(pushed)) == (
-        ("published_after" in pushed or "published_before" in pushed) + ("kind" in pushed)
-    )
+    expected = {
+        k: v
+        for k, v in filters.items()
+        if v is not None and (k in _pushdown.YEAR_FILTERS or (k == "kind" and v in _KINDS))
+    }
+    assert datacite.pushable(filters) == expected
+
+
+@_FAST
+@given(
+    after=_YEARS,
+    before=_YEARS,
+    kind=_KIND_FILTERS,
+    plurals=st.booleans(),
+)
+def test_search_sends_the_words_and_one_clause_per_pushed_filter(
+    after, before, kind, plurals
+) -> None:
+    """The query DataCite is sent: the words (each with its plural unless ``plurals``
+    is off), ANDed with the year range on ``publicationYear`` and the kind's types."""
+    filters = {"published_after": after, "published_before": before, "kind": kind}
+    sent: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        sent.append(request.url.params["query"])
+        return httpx.Response(200, json={"data": [], "meta": {"total": 0}})
+
+    async def run() -> None:
+        with _client(handler) as client:
+            await datacite.search(client, "snow", filters=filters, plurals=plurals)
+
+    asyncio.run(run())
+    words = "(snow OR snows)" if plurals else "snow"
+    clauses = []
+    if after is not None or before is not None:
+        clauses.append(f"publicationYear:[{after or '*'} TO {before or '*'}]")
+    if kind == _pushdown.OTHER_KIND:
+        clauses.append(f"NOT types.resourceTypeGeneral:({_EVERY_TYPE})")
+    elif kind in _TYPES:
+        clauses.append(f"types.resourceTypeGeneral:({_TYPES[kind]})")
+    assert sent == [" AND ".join([f"({words})", *clauses]) if clauses else words]
+
+
+async def test_search_sends_each_word_with_its_plural_by_default() -> None:
+    sent: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        sent.append(request.url.params["query"])
+        return httpx.Response(200, json={"data": [], "meta": {"total": 0}})
+
+    with _client(handler) as client:
+        await datacite.search(client, "snow")
+    assert sent == ["(snow OR snows)"]
