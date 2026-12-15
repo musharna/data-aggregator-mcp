@@ -83,6 +83,11 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   The id was sent as a path segment the URL drops, so the request reached
   another endpoint, failed three times and reported OpenAIRE as unreachable.
   Nothing is sent now and `resolve` says the id is unroutable.
+- **An OpenAIRE search with a page size below 1 or a negative offset is
+  refused.** Size 0 raised a bare `ZeroDivisionError`; a negative size or
+  offset was sent upstream as `pageSize=-1` or `page=0`. Each is now a
+  `ValidationError` and nothing is sent. A negative hit count in an answer is
+  read as a malformed answer, not passed on as the total.
 - **An OSF registration's DOI resolves again.** OSF now answers a registration's
   component and storage lists only under `/registrations/`, and the 404 from
   `/nodes/` failed the whole `resolve` as "not found" (osf.io/jyrua, 2026-12-10).

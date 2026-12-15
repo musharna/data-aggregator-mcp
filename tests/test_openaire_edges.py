@@ -12,7 +12,7 @@ import httpx
 import pytest
 
 from data_aggregator_mcp import _http, fulltext, openaire
-from data_aggregator_mcp.errors import NotFoundError
+from data_aggregator_mcp.errors import NotFoundError, UpstreamUnavailableError, ValidationError
 from tests.test_openaire_answers import _FULL, _HEADER
 
 
@@ -145,3 +145,59 @@ async def test_a_dot_segment_id_is_unroutable_and_nothing_is_sent(oid, no_enrich
         assert r.id == f"openaire:{dotted}"
         assert sent[-1].url.raw_path.startswith(b"/graph/v2/researchProducts/")
         assert sent[-1].url.raw_path.count(b"/") == 4
+
+
+# --- search arguments -----------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("size", "offset"),
+    [
+        (0, 0),  # was ZeroDivisionError
+        (0, 20),
+        (-1, 0),  # was sent as pageSize=-1
+        (10, -5),  # was sent as page=0
+        (10, -10),
+    ],
+)
+async def test_a_page_size_below_one_or_a_negative_offset_is_refused_unsent(size, offset):
+    sent: list[httpx.Request] = []
+    async with _recording(sent, {"header": _HEADER, "results": [_FULL]}) as c:
+        # Positive control: the smallest legal page is asked for and read.
+        total, (rec,) = await openaire.search(c, "q", size=1, offset=0)
+        assert (total, rec.id, len(sent)) == (221, f"openaire:{_FULL['id']}", 1)
+        with pytest.raises(ValidationError, match=r"OpenAIRE search"):
+            await openaire.search(c, "q", size=size, offset=offset)
+    assert len(sent) == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("size", "offset", "page"),
+    [(50, 9950, "200"), (10, 9999, "1000"), (80, 9950, "200"), (25, 9975, "400")],
+)
+async def test_the_last_page_inside_the_window_is_asked_for_and_the_next_is_refused(
+    size, offset, page
+):
+    sent: list[httpx.Request] = []
+    async with _recording(sent, {"header": _HEADER, "results": []}) as c:
+        assert await openaire.search(c, "q", size=size, offset=offset) == (221, [])
+        assert sent[-1].url.params["page"] == page
+        capped = min(size, openaire.MAX_SIZE)
+        past = (offset // capped + 1) * capped
+        with pytest.raises(ValidationError, match=r"first 10000 records.*offset " + str(past)):
+            await openaire.search(c, "q", size=size, offset=past)
+    assert len(sent) == 1
+
+
+@pytest.mark.asyncio
+async def test_a_negative_hit_count_is_an_outage_not_a_total():
+    sent: list[httpx.Request] = []
+    async with _recording(sent, {"header": {**_HEADER, "numFound": -1}, "results": []}) as c:
+        with pytest.raises(UpstreamUnavailableError, match=r"no OpenAIRE result list"):
+            await openaire.search(c, "q")
+    assert len(sent) == 3  # retried, as any malformed body is
+    # Control: zero hits is an answer.
+    async with _recording(sent, {"header": {**_HEADER, "numFound": 0}, "results": []}) as c:
+        assert await openaire.search(c, "q") == (0, [])

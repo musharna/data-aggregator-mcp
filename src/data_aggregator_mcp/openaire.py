@@ -117,11 +117,13 @@ def _check_record(body: dict) -> None:
 
 def _check_page(body: dict) -> None:
     """The hit count and result list every search answer carries: no match is
-    ``numFound`` 0 and ``results: []``, and a page past the last is ``results: []``."""
+    ``numFound`` 0 and ``results: []``, and a page past the last is ``results: []``. A
+    negative count is no count: it reached the caller as the search's total."""
     header, results = body.get("header"), body.get("results")
     if not (
         isinstance(header, dict)
         and type(header.get("numFound")) is int
+        and header["numFound"] >= 0
         and isinstance(results, list)
         and all(_is_record(r) for r in results)
     ):
@@ -206,6 +208,13 @@ async def search(
     size: int = DEFAULT_SIZE,
     offset: int = 0,
 ) -> tuple[int, list[DataResource]]:
+    # A page of no records has no page number (size 0 divided by zero below), and
+    # OpenAIRE numbers pages from 1 (a negative offset asked for page 0 or less).
+    if size < 1 or offset < 0:
+        raise ValidationError(
+            f"OpenAIRE search needs a page size of at least 1 and an offset of at least 0, "
+            f"got size {size} and offset {offset}"
+        )
     capped = min(size, MAX_SIZE)
     page = offset // capped + 1
     if page * capped > _WINDOW:
