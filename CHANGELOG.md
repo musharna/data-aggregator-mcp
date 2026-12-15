@@ -51,6 +51,11 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **A cursor carrying `"variants": null` is refused as a corrupt cursor.** `search`
+  took the multi-query path on the key alone and failed with a bare `TypeError`
+  ("object of type 'NoneType' has no len()") instead of the `ValidationError` every
+  other malformed cursor gets. No search writes that state; only an edited or
+  corrupted cursor could carry it.
 - **The README and docs match what the server serves.** The README's opening line
   said 21 sources where `list_sources` lists 23 (a test now pins every count in the
   README to the catalog). `docs/reference.md` named the Claude Code prompt commands
