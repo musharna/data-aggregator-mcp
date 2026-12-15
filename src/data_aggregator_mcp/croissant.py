@@ -15,6 +15,7 @@ an already-populated ``r.citation``).
 
 from __future__ import annotations
 
+import copy
 import re
 from typing import Any
 from urllib.parse import quote
@@ -204,7 +205,9 @@ def _derived_from(links: list[Link]) -> list[dict[str, str]]:
 def render(r: DataResource) -> dict[str, Any]:
     """Render ``r`` as a file-level Croissant 1.1 JSON-LD object."""
     out: dict[str, Any] = {
-        "@context": _CONTEXT,
+        # A copy: the manifest is the caller's to extend, and a shared dict would
+        # carry one caller's change into every manifest rendered after it.
+        "@context": copy.deepcopy(_CONTEXT),
         "@type": "Dataset",
         "conformsTo": _CONFORMS_TO,
         "name": r.title,

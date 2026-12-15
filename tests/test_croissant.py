@@ -293,3 +293,18 @@ def test_every_file_id_is_distinct_whatever_the_names() -> None:
     names = ["a.csv", "a.csv", "", "./a.csv", "a.csv#2", "%2E", ".", "a//b", "a%2F%2Fb"]
     ids = _ids(*names)
     assert len(set(ids)) == len(ids) == len(names)
+
+
+def test_each_manifest_owns_its_context() -> None:
+    # The @context was the module's own dict, shared by every manifest: a caller
+    # that extended one manifest's context (or its nested "data" term) changed the
+    # context of every manifest rendered after it, in the same server process.
+    first = croissant.render(_resource())
+    pristine = croissant.render(_resource())["@context"]
+    assert pristine == first["@context"]  # positive control: same content
+    first["@context"]["ex"] = "https://example.org/"
+    first["@context"]["data"]["@type"] = "@id"
+    later = croissant.render(_resource())["@context"]
+    assert "ex" not in later
+    assert later["data"] == {"@id": "cr:data", "@type": "@json"}
+    assert later == pristine
