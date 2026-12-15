@@ -51,6 +51,16 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **`scripts/eval_multi_query.py` no longer reports a lift it did not measure.** When
+  the LLM expansion failed, search fell back to the single query and said so in
+  `errors['multi_query']`; the harness ignored it and counted the row as a measured
+  lift of 0, pulling the mean toward zero. Such a row is now marked "not measured" with
+  the reason and left out of the mean, as is a fixture entry with no labels or a
+  malformed one (a string `relevant` was read character by character). A query whose
+  search raises no longer aborts the run and loses every row after it. Rows whose runs
+  reported errors (a source down or rate-limited) stay in the mean and list each run's
+  error keys underneath; the summary line says how many queries were measured, and
+  prints `n/a` when none were.
 - **The README and docs match what the server serves.** The README's opening line
   said 21 sources where `list_sources` lists 23 (a test now pins every count in the
   README to the catalog). `docs/reference.md` named the Claude Code prompt commands

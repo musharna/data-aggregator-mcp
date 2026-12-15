@@ -23,6 +23,12 @@ known-relevant ids in the top-20 across the set; per-query lifts of 0 are expect
 single phrasing already covers the relevant records. Multi-query can only ADD candidates
 (the original is always variant 0), so a NEGATIVE lift is only possible via re-rank
 reordering pushing a baseline hit out of the top-20 — what matters is the aggregate signal.
+
+A query is left out of the mean, and its row says why, when it cannot be measured: its
+fixture entry is malformed or has no labels, a search for it raised, or multi-query fell
+back to the single query (``errors['multi_query']``), which makes "on" the "off" run. A
+row whose runs reported errors (a source down or rate-limited, no embedding endpoint) is
+still measured, with the error keys of each run printed under it.
 """
 
 from __future__ import annotations
@@ -36,12 +42,13 @@ from pathlib import Path
 import httpx
 
 from data_aggregator_mcp import router
+from data_aggregator_mcp.models import SearchResult
 
 _FIXTURE = Path(__file__).with_name("eval_multi_query_fixture.json")
 _K = 20
 
 
-def _result_ids(result) -> set[str]:
+def _result_ids(result: SearchResult) -> set[str]:
     """All identifiers a result row might match a fixture id by (id + doi)."""
     ids: set[str] = set()
     for r in result.results:
@@ -60,9 +67,45 @@ def _recall_at_k(found: set[str], relevant: list[str]) -> float:
     return hit / len(rel)
 
 
-async def _run_one(client: httpx.AsyncClient, query: str, *, multi_query: bool) -> set[str]:
-    result = await router.search_page(client, query=query, size=_K, multi_query=multi_query)
-    return _result_ids(result)
+def _labels(entry: object) -> tuple[str, list[str]]:
+    """The query and its known-relevant ids, or ValueError saying what is wrong with the
+    fixture entry. An entry with no labels has no recall to lift, so it is refused too."""
+    if not isinstance(entry, dict):
+        raise ValueError(f"fixture entry is a {type(entry).__name__}, not an object")
+    query, relevant = entry.get("query"), entry.get("relevant")
+    if not isinstance(query, str) or not query.strip():
+        raise ValueError("'query' must be a non-empty string")
+    if not isinstance(relevant, list) or not all(isinstance(x, str) for x in relevant):
+        raise ValueError("'relevant' must be a list of strings")
+    if not relevant:
+        raise ValueError("'relevant' is empty, so recall is undefined")
+    return query, relevant
+
+
+class _NotMeasured(Exception):
+    """The query ran, but the two runs do not measure what multi-query adds."""
+
+
+def _error_note(off: SearchResult, on: SearchResult) -> str | None:
+    """The errors each run reported, by key (a source, or a note such as ``semantic``):
+    a source that failed in one run only moves the lift for a reason that is not
+    multi-query, so the row says so."""
+    parts = [f"{name}=[{', '.join(sorted(r.errors))}]" for name, r in (("off", off), ("on", on))]
+    return f"errors {' '.join(parts)}" if off.errors or on.errors else None
+
+
+async def _measure(
+    client: httpx.AsyncClient, query: str, relevant: list[str]
+) -> tuple[float, float, str | None]:
+    """Recall@K off and on for one query, and the note on its errors. Raises _NotMeasured
+    when multi-query fell back to the single query: the "on" run is then the "off" run."""
+    off = await router.search_page(client, query=query, size=_K, multi_query=False)
+    on = await router.search_page(client, query=query, size=_K, multi_query=True)
+    if "multi_query" in on.errors:
+        raise _NotMeasured(f"multi-query did not run: {on.errors['multi_query']}")
+    off_r = _recall_at_k(_result_ids(off), relevant)
+    on_r = _recall_at_k(_result_ids(on), relevant)
+    return off_r, on_r, _error_note(off, on)
 
 
 async def main() -> int:
@@ -82,19 +125,29 @@ async def main() -> int:
     print("-" * 72)
 
     async with httpx.AsyncClient(follow_redirects=True) as client:
-        for q in queries:
-            query, relevant = q["query"], q["relevant"]
-            off_ids = await _run_one(client, query, multi_query=False)
-            on_ids = await _run_one(client, query, multi_query=True)
-            off_r = _recall_at_k(off_ids, relevant)
-            on_r = _recall_at_k(on_ids, relevant)
+        for entry in queries:
+            # One query's failure is that query's row: each is its own live measurement,
+            # and the rest of the set is still worth reporting.
+            label = repr(entry)
+            try:
+                query, relevant = _labels(entry)
+                label = query
+                off_r, on_r, note = await _measure(client, query, relevant)
+            except Exception as e:
+                why = str(e) if isinstance(e, _NotMeasured) else f"{type(e).__name__}: {e}"
+                print(f"{'-':>6}  {'-':>6}  {'-':>6}  {label[:48]}  (not measured: {why})")
+                continue
             lift = on_r - off_r
             lifts.append(lift)
             print(f"{off_r:6.2f}  {on_r:6.2f}  {lift:+6.2f}  {query[:48]}")
+            if note:
+                print(f"{'':>24}{note}")
 
-    mean_lift = sum(lifts) / len(lifts) if lifts else 0.0
+    mean = f"{sum(lifts) / len(lifts):+.3f}" if lifts else "n/a"
     print("-" * 72)
-    print(f"mean recall@{_K} lift (on - off): {mean_lift:+.3f}")
+    print(
+        f"mean recall@{_K} lift (on - off): {mean}  ({len(lifts)} of {len(queries)} queries measured)"
+    )
     return 0
 
 
