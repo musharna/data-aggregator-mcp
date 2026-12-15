@@ -51,6 +51,11 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **`operate` head and sql keep every column of a result whose names repeat.** Each
+  row maps column names to values, so `SELECT 1 AS x, 2 AS x` answered `{"x": 2}` and
+  a self-join (`SELECT * FROM data a JOIN data b ...`) answered rows holding only the
+  right table's values. A repeated name now takes the first `_n` suffix no column
+  holds (`x`, `x_1`), in `columns` and in every row; distinct names are unchanged.
 - **The README and docs match what the server serves.** The README's opening line
   said 21 sources where `list_sources` lists 23 (a test now pins every count in the
   README to the catalog). `docs/reference.md` named the Claude Code prompt commands

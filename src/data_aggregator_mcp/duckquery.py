@@ -182,7 +182,8 @@ def _run(
         # ``--`` in the user's SQL commented out an appended ``) LIMIT n``, so a query
         # ending ``... ) --`` fetched every row of a cross join into Python.
         rel = con.sql(sql).limit(row_cap + 1)
-        cols = [{"name": d[0], "type": str(d[1])} for d in rel.description]
+        names = _unique_names([d[0] for d in rel.description])
+        cols = [{"name": n, "type": str(d[1])} for n, d in zip(names, rel.description, strict=True)]
         rows = rel.fetchall()
     finally:
         con.close()
@@ -193,6 +194,30 @@ def _run(
         "rows": _records([c["name"] for c in cols], rows),
         "truncated": truncated,
     }
+
+
+def _unique_names(names: list[str]) -> list[str]:
+    """Each column's key in a row: its name, or, for a name an earlier column already
+    holds, the name with the first ``_n`` suffix no column holds (DuckDB's own suffix).
+
+    A row is a dict, so the second ``x`` of ``SELECT 1 AS x, 2 AS x`` overwrote the first,
+    and a self-join lost the left table's values. Only an exact repeat is renamed: ``X``
+    and ``x`` are two keys already.
+    """
+    taken = set(names)
+    seen: set[str] = set()
+    out = []
+    for name in names:
+        key = name
+        if key in seen:
+            n = 1
+            while f"{name}_{n}" in taken:
+                n += 1
+            key = f"{name}_{n}"
+            taken.add(key)
+        seen.add(key)
+        out.append(key)
+    return out
 
 
 def _records(names: list[str], rows: list[tuple]) -> list[dict]:

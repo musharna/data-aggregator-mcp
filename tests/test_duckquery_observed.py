@@ -198,6 +198,50 @@ async def test_head_projects_the_named_columns_in_order() -> None:
     }
 
 
+async def test_a_repeated_column_name_keeps_every_value() -> None:
+    """A row is a dict, one value per key, so the second ``x`` of ``SELECT 1 AS x, 2 AS
+    x`` overwrote the first, and a self-join answered four columns with rows of two keys,
+    the left table's values gone. A repeated name now takes the first ``_n`` suffix no
+    column already holds (DuckDB's own convention), in ``columns`` and in every row; a
+    name met once keeps it, ``X`` beside ``x`` included."""
+    out = await duckquery.run_sql(
+        PARQUET_URL, "sample.parquet", "SELECT 1 AS x, 2 AS x, 3 AS x_1, 4 AS X, 5 AS x"
+    )
+    assert out == {
+        "columns": [
+            {"name": "x", "type": "INTEGER"},
+            {"name": "x_2", "type": "INTEGER"},
+            {"name": "x_1", "type": "INTEGER"},
+            {"name": "X", "type": "INTEGER"},
+            {"name": "x_3", "type": "INTEGER"},
+        ],
+        "rows": [{"x": 1, "x_2": 2, "x_1": 3, "X": 4, "x_3": 5}],
+        "truncated": False,
+    }
+    joined = await duckquery.run_sql(
+        PARQUET_URL,
+        "sample.parquet",
+        "SELECT * FROM data a JOIN data b ON a.id = b.id + 1 ORDER BY a.id",
+    )
+    assert [c["name"] for c in joined["columns"]] == [
+        "id",
+        "name",
+        "temp",
+        "id_1",
+        "name_1",
+        "temp_1",
+    ]
+    assert joined["rows"] == [
+        {"id": 2, "name": "b", "temp": 31.0, "id_1": 1, "name_1": "a", "temp_1": 29.5},
+        {"id": 3, "name": "c", "temp": 33.2, "id_1": 2, "name_1": "b", "temp_1": 31.0},
+    ]
+    head = await duckquery.run_head(PARQUET_URL, "sample.parquet", n=1, columns=["id", "id"])
+    assert head["rows"] == [{"id": 1, "id_1": 1}]
+    # Positive control: a result whose names are all distinct is answered as named.
+    out = await duckquery.run_sql(PARQUET_URL, "sample.parquet", "SELECT * FROM data", row_cap=3)
+    assert out == {"columns": _SAMPLE_COLUMNS, "rows": _SAMPLE_ROWS, "truncated": False}
+
+
 async def test_head_quotes_a_column_name_that_holds_a_double_quote(tmp_path) -> None:
     """A real column named ``we"ird`` is read through its doubled quote; the same quoting
     keeps a crafted name one (missing) identifier instead of new SQL."""
