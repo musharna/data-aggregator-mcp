@@ -51,6 +51,18 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **A "<" that opens no tag no longer deletes description text.** GBIF, data.gov
+  and NeuroVault descriptions pass through `strip_html`, which treated every `<`
+  up to the next `>` as a tag, so "kept at <10 µM and >5 µM" read "kept at 5 µM".
+  A tag now needs a letter, `/`, `!` or `?` after its `<`, as in HTML, and text
+  full of unclosed `<` is stripped in linear time (400k characters took ~30 s).
+- **One date written in superscript digits no longer fails a whole search page.**
+  `year_from` read a leading `²⁰²⁰` as a year and `int` refused it, so the
+  `ValueError` lost every hit on that GBIF, data.gov, DataONE or other page; the
+  record now has no year and the rest of the page is returned.
+- **An ORCID iD in non-ASCII digits is dropped, not passed on.** Arabic-Indic or
+  full-width digits matched the iD pattern and became a broken `orcid.org` link in
+  Croissant and RO-Crate exports; such an iD is now treated as malformed.
 - **The README and docs match what the server serves.** The README's opening line
   said 21 sources where `list_sources` lists 23 (a test now pins every count in the
   README to the catalog). `docs/reference.md` named the Claude Code prompt commands
