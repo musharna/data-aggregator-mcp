@@ -8,6 +8,7 @@ them; web and ToolUniverse found both. The Workbench's own title search returns 
 
 from __future__ import annotations
 
+import asyncio
 import copy
 import json
 import os
@@ -20,6 +21,7 @@ import pytest
 from data_aggregator_mcp import _mirror, license_compat, mwb, router
 from data_aggregator_mcp.errors import NotFoundError, UpstreamUnavailableError
 from data_aggregator_mcp.models import DataResource, Link
+from tests._bounded import within
 
 _FIX = Path(__file__).parent / "fixtures"
 LIVE = os.environ.get("DATA_AGGREGATOR_MCP_LIVE") == "1"
@@ -136,10 +138,11 @@ async def test_a_short_word_is_required_but_not_sent_unless_it_is_all_there_is()
 
 @pytest.mark.asyncio
 async def test_operators_quotes_and_punctuation_are_read_as_the_server_reads_them():
-    # A quoted phrase is one title search, and so is a hyphenated word, read as its words
-    # in order ("single-cell" names "single cell"); OR is no word.
+    # A quoted phrase is one term, and so is a hyphenated word, read as its words in order
+    # ("single-cell" names "single cell"); OR is no word. Each term's search is sent its
+    # longest word, which every title naming the term holds whatever joins its words.
     _, sent = await _search('"heat stress" OR coral-reef')
-    assert sorted(sent) == ["study_title/coral reef", "study_title/heat stress"]
+    assert sorted(sent) == ["study_title/coral", "study_title/stress"]
 
 
 @pytest.mark.asyncio
@@ -465,3 +468,112 @@ async def test_every_request_has_the_source_timeout_and_a_failure_names_its_phas
     # Positive control: the verbatim study resolves.
     async with _client([], {"study_id/ST004329": _STUDY}) as c:
         assert (await mwb.resolve(c, "mwb:ST004329")).id == "mwb:ST004329"
+
+
+# --- what is sent, against a server that matches as the Workbench does --------------------
+
+
+def _substring_client(sent: list[str], studies: list[dict]):
+    """A client answering ``study_title/<value>`` as the Workbench does: every study whose
+    title holds ``value`` as a case-insensitive substring, in the API's three shapes."""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        path = unquote(request.url.path)
+        assert path.startswith(_PREFIX + "study_title/") and path.endswith("/summary"), path
+        value = path[len(_PREFIX + "study_title/") : -len("/summary")]
+        sent.append(value)
+        hits = [s for s in studies if value.casefold() in s["study_title"].casefold()]
+        if len(hits) == 1:
+            return httpx.Response(200, json=hits[0])
+        return httpx.Response(200, json={str(i): s for i, s in enumerate(hits, 1)})
+
+    return httpx.AsyncClient(transport=httpx.MockTransport(handler))
+
+
+_PUNCTUATED = [
+    _study(study_id="ST000101", study_title="Plasma metabolomics of COVID-19 patients"),
+    _study(study_id="ST000102", study_title="Single-cell lipidomics of yeast"),
+    _study(study_id="ST000103", study_title="Heat-stress response of Montipora"),
+    _study(study_id="ST000104", study_title="Heat shock and oxidative stress in liver"),
+]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("query", "want"),
+    [
+        ("COVID-19", ["mwb:ST000101"]),
+        ("single-cell", ["mwb:ST000102"]),
+        ('"single cell"', ["mwb:ST000102"]),
+        # A quoted phrase is a phrase: "Heat shock and oxidative stress" holds both words,
+        # not "heat stress".
+        ('"heat stress"', ["mwb:ST000103"]),
+        ("heat-stress montipora", ["mwb:ST000103"]),
+    ],
+)
+async def test_a_term_of_several_words_finds_the_titles_writing_it_with_punctuation(query, want):
+    # The local match reads "COVID-19" as the words "covid 19", but the title search was
+    # sent "covid 19", which no title holding "COVID-19" contains: the study was never
+    # fetched, so the search found nothing.
+    sent: list[str] = []
+    async with _substring_client(sent, _PUNCTUATED) as c:
+        total, recs = await mwb.search(c, query)
+    assert ([r.id for r in recs], total) == (want, len(want))
+    # Each title search is one word, the longest of its term.
+    assert all(" " not in value for value in sent), sent
+    # Positive control: a word alone finds what it did, and a title not naming the
+    # term is not kept for holding its words apart.
+    async with _substring_client(sent, _PUNCTUATED) as c:
+        assert [r.id for r in (await mwb.search(c, "covid"))[1]] == ["mwb:ST000101"]
+        assert (await mwb.search(c, '"stress heat"'))[0] == 0
+
+
+@pytest.mark.asyncio
+async def test_a_failed_title_search_cancels_the_others_before_the_error_is_raised():
+    # One word's search failing failed the search, but the other words' searches ran
+    # on, unawaited, on the caller's client after it had its answer.
+    cancelled: list[str] = []
+    started = asyncio.Event()
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        path = unquote(request.url.path)
+        if "/study_title/heat/" in path:
+            await started.wait()  # fail only once the other search is in flight
+            return httpx.Response(200, text=_ERROR, headers={"content-type": "text/html"})
+        started.set()
+        try:
+            await asyncio.Event().wait()  # never answers
+        except asyncio.CancelledError:
+            cancelled.append(path)
+            raise
+        raise AssertionError("unreachable")  # pragma: no cover
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as c:
+        with within(5, "mwb.search with one failed word"):
+            with pytest.raises(UpstreamUnavailableError, match="Metabolomics Workbench search"):
+                await mwb.search(c, "coral heat")
+            assert cancelled == ["/rest/study/study_title/coral/summary"]
+    # Positive control: with every word answered, both searches are read.
+    (total, recs), sent = await _search("coral heat")
+    assert sorted(sent) == ["study_title/coral", "study_title/heat"]
+    assert (total, [r.id for r in recs]) == (1, ["mwb:ST004329"])
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("blank", ["", " ", "  \t", "-", " - "])
+async def test_license_words_naming_nothing_are_no_words(blank):
+    # Blank or placeholder words were read as words that name other terms than the URL,
+    # so a study with a CC BY-NC-ND 4.0 license_url was reported as having no license.
+    r = await _resolved(dict(_STUDY_NCND, license=blank))
+    assert (r.license, r.errors) == ("CC-BY-NC-ND-4.0", {})
+    # And alone they are no license, not a license of " " or "-".
+    r = await _resolved(dict(_STUDY_NCND, license=blank, license_url=None))
+    assert (r.license, r.errors) == (None, {})
+    # Positive control: words are read with their padding off; disagreeing words still
+    # report the disagreement.
+    padded = await _resolved(dict(_STUDY_NCND, license=" CC BY-NC-ND ", license_url=None))
+    assert padded.license == "CC BY-NC-ND"
+    assert (await _resolved(dict(_STUDY_NCND, license=" CC BY-NC-ND "))).license == (
+        "CC-BY-NC-ND-4.0"
+    )
+    assert (await _resolved(dict(_STUDY_NCND, license="CC BY"))).license is None

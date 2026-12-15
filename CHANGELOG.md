@@ -51,6 +51,16 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **Metabolomics Workbench search finds hyphenated and quoted terms.** A query
+  term of several words ("COVID-19", "single-cell", `"heat stress"`) was sent to
+  the Workbench's title search as its words joined by a space, a substring no
+  title writing "COVID-19" or "Heat-stress" holds, so those studies were never
+  fetched and `mwb` answered 0. Each term's search now sends its longest word,
+  and the term is still required whole of every study kept. A study whose
+  `license` field is blank or "-" no longer reads as disagreeing with its
+  `license_url`: the URL's license is reported. When one word's title search
+  fails, the others are cancelled instead of running on after the search has
+  returned its error.
 - **The README and docs match what the server serves.** The README's opening line
   said 21 sources where `list_sources` lists 23 (a test now pins every count in the
   README to the catalog). `docs/reference.md` named the Claude Code prompt commands

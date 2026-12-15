@@ -8,10 +8,13 @@ search returns both for "coral".
 
 The REST API (https://www.metabolomicsworkbench.org/tools/mw_rest.php) searches a study
 by title, institute or surname only, as a case-insensitive substring of ONE string
-("coral" also returns "Strongyloides stercoralis"). So each word of the query is sent
-as its own title search, and a study is kept when its title, species, analysis type and
-institute name every word as the server reads one (``_relevance``: whole words, a word
-also naming its plural). A study whose title holds none of the words is out of reach;
+("coral" also returns "Strongyloides stercoralis"). So each term of the query is its own
+title search, and a study is kept when its title, species, analysis type and institute
+name every term as the server reads one (``_relevance``: whole words, a word also naming
+its plural). A term of several words ("COVID-19", "single-cell", a quoted phrase) is
+read as its words in order, whatever stands between them, so its search is sent one of
+its words, not the words joined by a space: no title writing "COVID-19" holds the
+substring "covid 19". A study whose title holds none of the words is out of reach;
 OmicsDI's copy, which also indexes descriptions, still finds the older ones. The whole
 list (``study_id/ST/summary``) would let every field be matched, but takes 91 s.
 
@@ -59,6 +62,8 @@ FILLS_IN_CODE = True
 _MIN_SENT = 3
 # The search reads the summaries of every word's matches: the slowest of them decides.
 DEFAULT_TIMEOUT = 60.0
+# What a term's search is sent: one of its words, the longest (likely the fewest titles).
+_WORD = re.compile(r"\S+")
 # Several species come as one string: "Homo sapiens; Mus musculus", "A, B", "A；B".
 _SPECIES_SEP = re.compile(r"\s*[,;；]\s*")
 _TEXT_FIELDS = ("study_title", "species", "analysis_type", "institute")
@@ -125,8 +130,8 @@ def _license(s: dict) -> tuple[str | None, str | None]:
     URL never stands in for words that say something else. Words alone are their SPDX
     id, or kept as written when they have none, so a verdict quotes them instead of
     calling the license unstated; no version is ever guessed."""
-    words = s.get("license") or None
-    url = s.get("license_url") or None
+    words = _stated(s.get("license"))
+    url = _stated(s.get("license_url"))
     pinned = normalize_spdx(url) if url else None
     named = normalize_spdx(words) if words else None
     if words is None or pinned is None:
@@ -142,6 +147,13 @@ def _license(s: dict) -> tuple[str | None, str | None]:
         f"the Workbench states the license as {words!r} but its license_url {url!r} names "
         f"{pinned}; the two disagree, so neither is reported"
     )
+
+
+def _stated(value: str | None) -> str | None:
+    """``value`` without its padding, or None when it holds no letter or digit: blank,
+    or a placeholder such as the "-" some studies give for their species."""
+    value = (value or "").strip()
+    return value if any(c.isalnum() for c in value) else None
 
 
 def _normalize(s: dict) -> DataResource:
@@ -167,9 +179,9 @@ def _normalize(s: dict) -> DataResource:
 
 
 async def _get(client: httpx.AsyncClient, field: str, value: str, *, service: str):
-    # A word holds letters, digits and spaces only (``query_terms``), and an id is checked
-    # before it gets here, so no value has a "/" for `safe` to decide on; quoting every
-    # character keeps it one path segment regardless.
+    # A word holds no space or punctuation (``query_terms``, ``_sent``), and an id is
+    # checked before it gets here, so no value has a "/" for `safe` to decide on; quoting
+    # every character keeps it one path segment regardless.
     segment = quote(value, safe="")  # pragma: no mutate
     body = await _http.request_json(
         client,
@@ -188,6 +200,32 @@ def _text(s: dict) -> str:
     return _normalize_words(" ".join(v for f in _TEXT_FIELDS if isinstance(v := s.get(f), str)))
 
 
+def _sent(terms: list[str]) -> list[str]:
+    """The title searches for ``terms``: each term's longest word, so that every title
+    naming the term holds it as a substring. A word shorter than ``_MIN_SENT`` is sent
+    only when no term has a longer one."""
+    words = [max(_WORD.findall(t), key=len) for t in terms]
+    return list(dict.fromkeys([w for w in words if len(w) >= _MIN_SENT] or words))
+
+
+async def _pages(client: httpx.AsyncClient, words: list[str]) -> list[list[dict]]:
+    """The answer to each word's title search. When one fails, the others are cancelled
+    and awaited before its error is raised, so none runs on after the search returns."""
+    tasks = [
+        asyncio.ensure_future(
+            _get(client, "study_title", w, service="Metabolomics Workbench search")
+        )
+        for w in words
+    ]
+    try:
+        return await asyncio.gather(*tasks)
+    except BaseException:
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+        raise
+
+
 async def search(
     client: httpx.AsyncClient,
     query: str,
@@ -204,10 +242,7 @@ async def search(
         raise ValueError(
             f"Metabolomics Workbench search needs a word to look for in titles; {query!r} has none"
         )
-    sent = [t for t in terms if len(t) >= _MIN_SENT] or terms
-    pages = await asyncio.gather(
-        *(_get(client, "study_title", t, service="Metabolomics Workbench search") for t in sent)
-    )
+    pages = await _pages(client, _sent(terms))
     studies = {s["study_id"]: s for page in pages for s in page}
     newest = sorted(studies.values(), key=lambda s: s["study_id"], reverse=True)
     matched = holding_words(newest, lambda s, t: _names(_text(s), t), terms, some_words=some_words)
