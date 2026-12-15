@@ -252,8 +252,10 @@ def holding_words(
     some = [h for h in held if 0 < len(h[0]) < len(terms)]
     df = Counter(t for words, _ in some for t in words)
 
-    def rank(h: tuple[list[str], _T]) -> tuple[int, float]:
-        return len(h[0]), -sum(math.log(df[t]) for t in h[0])
+    # Rarer is a smaller product of how many hold each word, in integers: as a sum of
+    # float logs, equal products did not tie (log 1 + log 10 > log 2 + log 5).
+    def rank(h: tuple[list[str], _T]) -> tuple[int, int]:
+        return len(h[0]), -math.prod(df[t] for t in h[0])
 
     # Stable: items holding words as many and as rare keep their order.
     return [item for _, item in sorted(some, key=rank, reverse=True)]

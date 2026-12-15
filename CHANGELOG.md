@@ -68,6 +68,11 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   of a run: "BEEHIVE:: a dataset" went to OmicsDI as "BEEHIVE: a dataset" and to
   DataCite as a field named BEEHIVE searched for a colon. The whole run is now
   escaped or dropped.
+- **Any-word fill hits holding words as rare keep their order.** CELLxGENE, MassIVE
+  and Metabolomics Workbench order the hits holding some of the query's words by how
+  rare those words are, as a sum of float logarithms, so two hits equally rare could
+  swap on rounding (words held by 1 and 10 hits against 2 and 5). Rarity is now
+  compared exactly, and equally rare hits keep their upstream order, as documented.
 - **The README and docs match what the server serves.** The README's opening line
   said 21 sources where `list_sources` lists 23 (a test now pins every count in the
   README to the catalog). `docs/reference.md` named the Claude Code prompt commands
