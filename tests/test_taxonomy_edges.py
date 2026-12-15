@@ -153,3 +153,84 @@ def test_a_taxid_int_reads_but_ncbi_never_writes_is_an_upstream_error(taxid: str
     # positive control: the same document with NCBI's own TaxId parses
     info = taxonomy._parse_taxon(xml.replace(f"<TaxId>{taxid}<", "<TaxId>9606<"))
     assert info is not None and info.taxid == 9606
+
+
+# --- concurrent lookups of one name -----------------------------------------------------
+
+
+async def _overlapping(ncbi: _NCBI, names: list[str]) -> list:
+    """Resolve ``names`` concurrently, each started before any esearch answers."""
+    ncbi.gate = asyncio.Event()
+    tasks = [asyncio.create_task(taxonomy.resolve_taxon(None, n)) for n in names]
+    for _ in range(10):  # let every task run up to its first await
+        await asyncio.sleep(0)
+    ncbi.gate.set()
+    return await asyncio.gather(*tasks, return_exceptions=True)
+
+
+async def test_concurrent_lookups_of_one_name_cost_one_round_trip(ncbi: _NCBI) -> None:
+    """The docstring promises "repeated organisms in one request cost a single NCBI
+    round-trip", but ``router._enrich`` resolves a page's organisms concurrently and
+    each lookup missed the cache before the first answered: a page of 20 human records
+    sent 20 esearches, 20 efetches and 40 record counts on a 3-per-second budget."""
+    results = await _overlapping(ncbi, ["mouse"] * 5 + [" MOUSE "])
+    assert ncbi.started == 1
+    assert len(ncbi.counted) == 2  # one ranking of the two candidates, not six
+    assert all(r is results[0] for r in results)
+    assert results[0].taxid == 10090
+    # positive control: different names still each get their own lookup
+    taxonomy._CACHE.clear()
+    ncbi.started = 0
+    mouse, maize = await _overlapping(ncbi, ["mouse", "zea mays"])
+    assert ncbi.started == 2
+    assert mouse.taxid == 10090 and maize.taxid == 4577
+
+
+async def test_a_failure_reaches_every_concurrent_caller_and_is_not_cached(
+    ncbi: _NCBI,
+) -> None:
+    ncbi.fail_next = UpstreamUnavailableError("NCBI esearch (taxonomy) HTTP 429")
+    results = await _overlapping(ncbi, ["mouse"] * 3)
+    assert ncbi.started == 1
+    assert all(isinstance(r, UpstreamUnavailableError) for r in results)
+    assert taxonomy._CACHE.get("mouse") is taxonomy.MISS
+    # positive control: the next lookup asks again and resolves
+    info = await taxonomy.resolve_taxon(None, "mouse")
+    assert info is not None and info.taxid == 10090 and ncbi.started == 2
+
+
+async def test_a_cancelled_first_caller_does_not_cancel_the_others(ncbi: _NCBI) -> None:
+    """The callers waiting on another's lookup were not cancelled: when the one asking
+    NCBI is, one of them asks instead."""
+    ncbi.gate = asyncio.Event()
+    leader = asyncio.create_task(taxonomy.resolve_taxon(None, "mouse"))
+    for _ in range(5):
+        await asyncio.sleep(0)
+    waiters = [asyncio.create_task(taxonomy.resolve_taxon(None, "mouse")) for _ in range(3)]
+    for _ in range(5):
+        await asyncio.sleep(0)
+    leader.cancel()
+    for _ in range(5):
+        await asyncio.sleep(0)
+    ncbi.gate.set()
+    results = await asyncio.gather(*waiters)
+    assert leader.cancelled()
+    assert all(r is results[0] for r in results) and results[0].taxid == 10090
+    assert ncbi.started == 2  # the cancelled lookup, then one retry for all three
+
+
+async def test_a_cancelled_waiter_leaves_the_lookup_running(ncbi: _NCBI) -> None:
+    ncbi.gate = asyncio.Event()
+    leader = asyncio.create_task(taxonomy.resolve_taxon(None, "mouse"))
+    for _ in range(5):
+        await asyncio.sleep(0)
+    waiter = asyncio.create_task(taxonomy.resolve_taxon(None, "mouse"))
+    for _ in range(5):
+        await asyncio.sleep(0)
+    waiter.cancel()
+    for _ in range(5):
+        await asyncio.sleep(0)
+    ncbi.gate.set()
+    info = await leader
+    assert waiter.cancelled()
+    assert info is not None and info.taxid == 10090 and ncbi.started == 1

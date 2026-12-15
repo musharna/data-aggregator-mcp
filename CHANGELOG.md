@@ -126,6 +126,13 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   TaxId was `9_606`, `+9606`, `-5`, `0` or written in non-ASCII digits was read by
   Python's `int()` as a number and cached for an hour as that taxon. It is now
   reported as `UpstreamUnavailableError`, like a TaxId of letters already was.
+- **A page of records naming one organism looks it up once.** A search page's
+  organisms are resolved concurrently, and each lookup missed the cache until the
+  first answered, so a page of 20 human records sent NCBI 20 taxonomy lookups (each
+  an esearch, an efetch and, for an ambiguous name, a record count per candidate) on
+  a 3-per-second budget. A lookup of a name already under way now waits for that
+  answer, or its failure; if the caller doing the lookup is cancelled, a waiting one
+  looks the name up instead.
 
 ### Security
 

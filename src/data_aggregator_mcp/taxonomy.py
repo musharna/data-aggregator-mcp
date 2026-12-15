@@ -17,6 +17,7 @@ best-known, by the nucleotide records NCBI annotates to it. The others are kept 
 
 from __future__ import annotations
 
+import asyncio
 import re
 from dataclasses import dataclass, replace
 
@@ -154,14 +155,21 @@ def _name_term(words: list[str]) -> str:
 
 _NEG = object()  # cached "no match" (distinct from a missing key)
 _CACHE = TTLCache(maxsize=4096, ttl=3600.0)
+# Lookups under way, by cache key. ``router._enrich`` resolves a page's organisms
+# concurrently, and each missed the cache until the first answered: a page of 20 human
+# records sent 20 lookups. A caller now waits for the one under way.
+_IN_FLIGHT: dict[str, asyncio.Future[TaxonInfo | None]] = {}
 
 
 async def resolve_taxon(client: httpx.AsyncClient, name: str) -> TaxonInfo | None:
     """Resolve an organism ``name`` to a ``TaxonInfo`` (or None if no match).
 
     Cached in-process by the name as searched (negative results cached too) so
-    repeated organisms in one request cost a single NCBI round-trip. HTTP
-    failures propagate (the caller surfaces them); they are NOT cached.
+    repeated organisms in one request cost a single NCBI round-trip, also when they are
+    resolved concurrently: a caller asking for a name already being looked up waits for
+    that lookup's answer, or its failure. HTTP failures propagate (the caller surfaces
+    them); they are NOT cached. If the caller doing a lookup is cancelled, one that was
+    waiting for it looks the name up instead.
     """
     words = name.replace('"', " ").split()
     if not words:
@@ -170,9 +178,42 @@ async def resolve_taxon(client: httpx.AsyncClient, name: str) -> TaxonInfo | Non
     # what ``_best_known`` compares with each scientific name, and one cache entry
     # serves every spelling of one search.
     key = " ".join(words).lower()
-    cached = _CACHE.get(key)
-    if cached is not MISS:
-        return None if cached is _NEG else cached
+    loop = asyncio.get_running_loop()
+    while True:
+        cached = _CACHE.get(key)
+        if cached is not MISS:
+            return None if cached is _NEG else cached
+        pending = _IN_FLIGHT.get(key)
+        if pending is None or pending.get_loop() is not loop:
+            break
+        try:
+            # shield: a waiter's own cancellation must not cancel the shared answer
+            return await asyncio.shield(pending)
+        except asyncio.CancelledError:
+            task = asyncio.current_task()
+            if not pending.cancelled() or (task is not None and task.cancelling()):
+                raise  # this caller was cancelled
+            # the caller doing the lookup was cancelled, not this one: look it up anew
+    future: asyncio.Future[TaxonInfo | None] = loop.create_future()
+    _IN_FLIGHT[key] = future
+    try:
+        info = await _lookup(client, key, words)
+    except Exception as exc:
+        future.set_exception(exc)
+        future.exception()  # retrieved here, so no waiter means no "never retrieved" log
+        raise
+    else:
+        future.set_result(info)
+        return info
+    finally:
+        if not future.done():  # cancelled or interrupted: a waiter looks it up instead
+            future.cancel()
+        if _IN_FLIGHT.get(key) is future:
+            del _IN_FLIGHT[key]
+
+
+async def _lookup(client: httpx.AsyncClient, key: str, words: list[str]) -> TaxonInfo | None:
+    """Ask NCBI for the name of ``words`` and cache the answer under ``key``."""
     term = _name_term(words)
     _count, ids = await _eutils.esearch(client, "taxonomy", term, retmax=_MAX_CANDIDATES)
     if not ids:
