@@ -15,6 +15,7 @@ an already-populated ``r.citation``).
 
 from __future__ import annotations
 
+import re
 from typing import Any
 from urllib.parse import quote
 
@@ -161,15 +162,37 @@ def _agent(creator: Creator) -> dict[str, Any]:
     return person
 
 
+# What an IRI may not hold (RFC 3987: controls, space, "<>\"{}|\\^`"), plus any Unicode
+# whitespace: mlcroissant refuses an @id with whitespace and fails the whole manifest,
+# a JSON-LD processor drops the triple, and pyld writes "<" or ">" into N-Quads as is,
+# which an RDF parser refuses. Each such character is percent-encoded; the rest of
+# the identifier (non-ASCII letters, "%", a URL's own "?" and "#") is kept.
+_NOT_IRI = re.compile(r'[\s\x00-\x1f\x7f"<>\\^`{|}]')
+# In a doi.org URL a "#" or "?" in the DOI would start a fragment or a query, naming
+# ANOTHER DOI (as `_http.doi_path` says for requests); "(", ")", ";" and ":" are legal
+# IRI characters and kept, so a common DOI's URL is the one everyone else writes.
+_NOT_DOI_PATH = re.compile(r'[\s\x00-\x1f\x7f"<>\\^`{|}#?]')
+
+
+def _encode(pattern: re.Pattern[str], text: str) -> str:
+    return pattern.sub(lambda m: quote(m.group(), safe="", errors="surrogatepass"), text)
+
+
+def _doi_url(doi: str) -> str:
+    """The doi.org URL of ``doi``: an IRI that names that DOI and no other."""
+    return f"https://doi.org/{_encode(_NOT_DOI_PATH, doi)}"
+
+
 def _target_id(target_id: str) -> str:
     """Resolve a link target to an @id. A DOI (``10.…``) gets the doi.org
     prefix; ANY OTHER identifier (a URL, a bare accession like ``GSE12345``, a
     PMID, …) is emitted verbatim — fabricating a ``doi.org`` URL for a non-DOI
     would assert a false DOI, the cardinal provenance-honesty failure for a
-    provenance feature."""
+    provenance feature. Either way a character an IRI may not hold is
+    percent-encoded (see ``_NOT_IRI``)."""
     if target_id.startswith("10."):  # DOI
-        return f"https://doi.org/{target_id}"
-    return target_id
+        return _doi_url(target_id)
+    return _encode(_NOT_IRI, target_id)
 
 
 def _derived_from(links: list[Link]) -> list[dict[str, str]]:
@@ -189,7 +212,7 @@ def render(r: DataResource) -> dict[str, Any]:
     if r.description:
         out["description"] = r.description
     if r.doi:
-        out["identifier"] = f"https://doi.org/{r.doi}"
+        out["identifier"] = _doi_url(r.doi)
     if r.subjects:
         out["keywords"] = list(r.subjects)
     if r.license:

@@ -121,6 +121,13 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   mlcroissant, and a name holding a lone surrogate raised `UnicodeEncodeError`; each
   now gets an `@id` of its own. A file whose name had none of these keeps the `@id` it
   had.
+- **A Croissant manifest's derivation links and DOI URL are IRIs.** A
+  `prov:wasDerivedFrom` target holding whitespace failed the whole manifest in
+  mlcroissant, and one holding `<` or `>` (SICI DOIs do) made the manifest's RDF
+  unparseable; those characters are now percent-encoded. A `#` or `?` in a DOI, in
+  a derivation link or the dataset's `identifier`, is encoded too: in a doi.org URL
+  it started a fragment or a query, so the URL named another DOI. Other DOIs, URLs
+  and accessions are emitted as before.
 
 ### Security
 
