@@ -10,7 +10,7 @@ from __future__ import annotations
 import pytest
 
 from data_aggregator_mcp import omics, pubmed
-from data_aggregator_mcp.errors import UpstreamUnavailableError
+from data_aggregator_mcp.errors import NotFoundError, UpstreamUnavailableError
 from tests.test_omics_answers import _BIOPROJECT, _GDS, _SRA
 
 
@@ -48,6 +48,10 @@ class _NCBI:
     async def _elink(self, client, *, dbfrom, db, ids):
         self.calls.append(("elink", dbfrom, db, tuple(ids)))
         return list(self.links)
+
+
+async def _no_files(client, link):
+    return []
 
 
 # --- _year_from -------------------------------------------------------------------------
@@ -113,3 +117,98 @@ async def test_pubmed_elink_refuses_an_unreadable_linked_summary_by_name(monkeyp
     ncbi.docs[_SRA["uid"]] = {**_SRA, "expxml": "<Summary/>"}
     with pytest.raises(UpstreamUnavailableError, match=r"uid '47143239': expxml names no"):
         await pubmed._links_via_elink(None, "1")
+
+
+# --- resolve: one unreadable candidate --------------------------------------------------
+
+
+def _gsm(uid: str, acc: str, **extra) -> dict:
+    return {"uid": uid, "accession": acc, "title": acc, "ftplink": "", **extra}
+
+
+async def test_resolve_is_not_sunk_by_an_unreadable_candidate_it_did_not_ask_for(
+    monkeypatch,
+) -> None:
+    """An accession search returns related records too (a GSM's parent series comes
+    first). All were normalized before the match was picked, so one unreadable sibling
+    made the record that WAS readable and asked for fail to resolve. Positive control:
+    with every candidate readable the same record resolves the same way."""
+    monkeypatch.setattr(omics.geo, "supplementary_files", _no_files)
+    parent = _gsm("200", "GSE9", taxon=["Homo sapiens"])  # wrong-typed: unreadable
+    wanted = _gsm("300", "GSM1", taxon="Homo sapiens")
+    _NCBI(monkeypatch, {"gds": ["200", "300"]}, {"200": parent, "300": wanted})
+    got = await omics.resolve(None, "geo:GSM1")
+    assert (got.id, got.organism) == ("geo:GSM1", ["Homo sapiens"])
+    _NCBI(
+        monkeypatch,
+        {"gds": ["200", "300"]},
+        {"200": {**parent, "taxon": "Homo sapiens"}, "300": wanted},
+    )
+    assert (await omics.resolve(None, "geo:GSM1")) == got
+
+
+async def test_resolve_with_no_match_but_an_unreadable_candidate_is_upstream_trouble(
+    monkeypatch,
+) -> None:
+    """The record asked for may be the one NCBI answered unreadably, so "not found" would
+    be a guess: the unreadable summary is reported. Positive control: with every
+    candidate readable and none the one asked for, the answer is ``NotFoundError``."""
+    other = _gsm("200", "GSE9")
+    _NCBI(monkeypatch, {"gds": ["200", "300"]}, {"200": other, "300": _gsm("300", ["GSM1"])})
+    with pytest.raises(UpstreamUnavailableError, match=r"uid '300': accession is list"):
+        await omics.resolve(None, "geo:GSM1")
+    _NCBI(monkeypatch, {"gds": ["200"]}, {"200": other})
+    with pytest.raises(NotFoundError, match=r"no omics record for 'GSM1' in geo$"):
+        await omics.resolve(None, "geo:GSM1")
+
+
+# --- resolve bioproject: one unreadable linked run --------------------------------------
+
+
+def _srx(uid: str, acc: str) -> dict:
+    return {**_SRA, "uid": uid, "expxml": f'<Experiment acc="{acc}"/>', "runs": ""}
+
+
+async def test_one_unreadable_linked_run_does_not_sink_the_bioproject(monkeypatch) -> None:
+    """Every SRA summary linked to a BioProject was normalized in one comprehension, so
+    one unreadable run out of 100 failed the project's resolve. It is now left out and
+    named in ``errors["links"]`` (which also keeps the record out of the resolve cache).
+    Positive control: with every run readable there is no error and every link is kept."""
+    docs = {
+        _BIOPROJECT["uid"]: _BIOPROJECT,
+        "11": _srx("11", "SRX11"),
+        "12": {**_srx("12", "SRX12"), "expxml": "<Summary/>"},
+        "13": _srx("13", "SRX13"),
+    }
+    _NCBI(monkeypatch, {"bioproject": [_BIOPROJECT["uid"]]}, docs, links=["11", "12", "13"])
+    got = await omics.resolve(None, "bioproject:PRJNA1537786")
+    assert [link.target_id for link in got.links] == ["sra:SRX11", "sra:SRX13"]
+    assert got.errors == {
+        "links": (
+            "left out 1 of 3 linked SRA summaries NCBI answered unreadably: "
+            "NCBI esummary (sra) answered an unreadable summary for uid '12': "
+            "expxml names no Experiment accession"
+        )
+    }
+    assert got.truncated == {}
+    docs["12"] = _srx("12", "SRX12")
+    got = await omics.resolve(None, "bioproject:PRJNA1537786")
+    assert [link.target_id for link in got.links] == ["sra:SRX11", "sra:SRX12", "sra:SRX13"]
+    assert got.errors == {}
+
+
+async def test_every_linked_run_unreadable_names_the_count_and_the_first(monkeypatch) -> None:
+    """When none of the linked summaries reads, the project still resolves with no links
+    and the error says how many there were; only the first reason is quoted, so a capped
+    list of 100 cannot fill the record."""
+    docs = {_BIOPROJECT["uid"]: _BIOPROJECT}
+    for n in range(5):
+        docs[str(n)] = {**_srx(str(n), "x"), "expxml": "<Summary/>"}
+    _NCBI(monkeypatch, {"bioproject": [_BIOPROJECT["uid"]]}, docs, links=[str(n) for n in range(5)])
+    got = await omics.resolve(None, "bioproject:PRJNA1537786")
+    assert got.links == []
+    assert got.errors["links"] == (
+        "left out 5 of 5 linked SRA summaries NCBI answered unreadably: "
+        "NCBI esummary (sra) answered an unreadable summary for uid '0': "
+        "expxml names no Experiment accession (and 4 more)"
+    )

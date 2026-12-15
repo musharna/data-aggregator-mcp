@@ -60,6 +60,12 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   NCBI trouble.** It raised the omics adapter's private `_Unreadable` exception
   instead of the `UpstreamUnavailableError` (naming the db and uid) that search and
   resolve raise for the same summary.
+- **One unreadable NCBI summary no longer fails an omics resolve it is not part of.**
+  An accession search also returns related records (a GSM's parent series), and one
+  of them that could not be read failed the resolve of the record asked for, which
+  could. A BioProject whose linked SRA runs included one unreadable summary failed
+  to resolve at all; it now resolves with the other runs linked and
+  `errors.links` naming what was left out (such a record is not cached).
 - **The README and docs match what the server serves.** The README's opening line
   said 21 sources where `list_sources` lists 23 (a test now pins every count in the
   README to the catalog). `docs/reference.md` named the Claude Code prompt commands

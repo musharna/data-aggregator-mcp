@@ -355,7 +355,8 @@ async def test_bioproject_links_are_capped_and_logged(monkeypatch, caplog):
     monkeypatch.setattr(_eutils, "elink", fake_elink)
     monkeypatch.setattr(_eutils, "esummary", fake_esummary)
     with caplog.at_level("WARNING"):
-        _, note = await omics._bioproject_sra_links(None, "231221")
+        _, note, error = await omics._bioproject_sra_links(None, "231221")
+    assert error is None
     assert len(asked[0]) == omics.MAX_LINKED_RUNS
     assert "7314" in caplog.text or str(len(many)) in caplog.text
     assert note is not None and f"first {omics.MAX_LINKED_RUNS} of {len(many)}" in note

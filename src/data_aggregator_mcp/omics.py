@@ -203,6 +203,24 @@ _NORMALIZERS: dict[str, Callable[[dict[str, Any]], DataResource]] = {
 }
 
 
+def _each(
+    db: str, docs: list[dict[str, Any]]
+) -> tuple[list[tuple[dict[str, Any], DataResource]], list[UpstreamUnavailableError]]:
+    """Each summary normalized on its own: the (summary, record) pairs that read, and the
+    refusal of each that did not. For lists whose members stand alone (resolve candidates,
+    a project's linked runs), so one unreadable summary is scoped to itself. Not for a
+    search page: the router pages by position, and a dropped record would shift every
+    later one onto the wrong offset."""
+    read: list[tuple[dict[str, Any], DataResource]] = []
+    refused: list[UpstreamUnavailableError] = []
+    for doc in docs:
+        try:
+            read.append((doc, _normalize(db, doc)))
+        except UpstreamUnavailableError as exc:
+            refused.append(exc)
+    return read, refused
+
+
 async def _search_db(
     client: httpx.AsyncClient, db: str, query: str, size: int, offset: int
 ) -> tuple[int, list[DataResource]]:
@@ -215,18 +233,22 @@ async def _search_db(
 
 async def _bioproject_sra_links(
     client: httpx.AsyncClient, bioproject_uid: str
-) -> tuple[list[Link], str | None]:
+) -> tuple[list[Link], str | None, str | None]:
     """Links to the SRA runs under a BioProject (elink bioproject→sra), each as a
-    directly-resolvable ``sra:`` id, and a truncation note when capped. No edges → [].
+    directly-resolvable ``sra:`` id, a truncation note when capped, and an error naming
+    the linked summaries NCBI answered unreadably. No edges → [].
 
     Bounded by ``MAX_LINKED_RUNS``: elink returns every run in the project, which for a
     large one is thousands of uids — more than a single esummary URL can carry, and more
     links than a resolve payload should hold. Truncation is logged AND returned as a note
     for the record's ``truncated["links"]``, never silent.
+
+    An unreadable linked summary is left out and reported for ``errors["links"]`` (which
+    keeps the record out of the resolve cache): it failed the whole project's resolve.
     """
     uids = await _eutils.elink(client, dbfrom="bioproject", db="sra", ids=[bioproject_uid])
     if not uids:
-        return [], None
+        return [], None, None
     note = None
     if len(uids) > MAX_LINKED_RUNS:
         note = (
@@ -242,7 +264,16 @@ async def _bioproject_sra_links(
         )
         uids = uids[:MAX_LINKED_RUNS]
     docs = await _eutils.esummary(client, "sra", uids)
-    return [Link(rel="has_data", target_id=_normalize("sra", doc).id) for doc in docs], note
+    read, refused = _each("sra", docs)
+    error = None
+    if refused:
+        error = (
+            f"left out {len(refused)} of {len(docs)} linked SRA summaries NCBI answered "
+            f"unreadably: {refused[0].args[0]}"
+            + (f" (and {len(refused) - 1} more)" if len(refused) > 1 else "")
+        )
+        logger.warning("BioProject uid=%s: %s", bioproject_uid, error)
+    return [Link(rel="has_data", target_id=rec.id) for _, rec in read], note, error
 
 
 # The router pages each NCBI db as its own stream (``omics/geo`` ...) so each keeps its own
@@ -306,9 +337,14 @@ async def resolve(client: httpx.AsyncClient, resource_id: str) -> DataResource:
     count, ids = await _eutils.esearch(client, db, term, retmax=_RESOLVE_CANDIDATES)
     docs = await _eutils.esummary(client, db, ids)
     wanted = f"{prefix}:{acc}".lower()
-    candidates = [(doc, _normalize(db, doc)) for doc in docs]
+    # Each candidate on its own: an unreadable sibling (a GSM's parent series) must not
+    # sink the record asked for when that one reads.
+    candidates, unreadable = _each(db, docs)
     matches = [(doc, rec) for doc, rec in candidates if rec.id.lower() == wanted]
     if not matches:
+        if unreadable:
+            # The record asked for may be the one NCBI answered unreadably: not "not found".
+            raise unreadable[0]
         # Candidates that merely CARRY the accession (an SRA study/run inside an
         # experiment) are named, never substituted: they are different records.
         parents = [
@@ -336,9 +372,11 @@ async def resolve(client: httpx.AsyncClient, resource_id: str) -> DataResource:
     elif prefix == "bioproject":
         with _reading(db, doc):
             uid = _required(doc, "uid")
-        links, note = await _bioproject_sra_links(client, uid)
+        links, note, error = await _bioproject_sra_links(client, uid)
         if links:
             resource = resource.model_copy(update={"links": links})
         if note:
             resource = resource.model_copy(update={"truncated": {"links": note}})
+        if error:
+            resource = resource.model_copy(update={"errors": {"links": error}})
     return resource
