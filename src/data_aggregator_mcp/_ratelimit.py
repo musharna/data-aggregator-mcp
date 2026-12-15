@@ -32,7 +32,8 @@ import time
 import weakref
 from collections.abc import Awaitable, Callable
 from pathlib import Path
-from urllib.parse import urlsplit
+
+import httpx
 
 try:
     import fcntl
@@ -102,17 +103,27 @@ class TokenBucket:
 
     async def acquire(self) -> None:
         async with self._lock():
-            while True:
-                now = self._now()
-                self._tokens = min(self.capacity, self._tokens + (now - self._updated) * self.rate)
-                self._updated = now
-                # Epsilon: refill arithmetic lands on 0.9999999999999998 tokens, and the
-                # remaining wait (~7e-17 s) is below a float clock's resolution at t~1 —
-                # so without it the loop can sleep "forever" without time advancing.
-                if self._tokens >= 1.0 - _EPS:
-                    self._tokens = max(0.0, self._tokens - 1.0)
-                    return
-                await self._sleep((1.0 - self._tokens) / self.rate)
+            now = self._now()
+            # A clock stepped back (NTP on the wall clock SharedSchedule's fallback runs
+            # on) refills nothing; it must not take tokens away either, or the next
+            # request waits as long as the step.
+            elapsed = max(0.0, now - self._updated)
+            self._tokens = min(self.capacity, self._tokens + elapsed * self.rate)
+            self._updated = now
+            # Epsilon: refill arithmetic lands on 0.9999999999999998 tokens, and the
+            # remaining wait (~7e-17 s) is below a float clock's resolution at t~1.
+            if self._tokens >= 1.0 - _EPS:
+                self._tokens = max(0.0, self._tokens - 1.0)
+                return
+            wait = (1.0 - self._tokens) / self.rate
+            await self._sleep(wait)
+            # The sleep paid for the missing fraction: spend the token without reading
+            # the clock again. At a wall clock's magnitude (~1.8e9 s, resolution ~2.4e-7 s)
+            # a re-read finds it short by a rounding error and sleeps for less than the
+            # clock can show, again and again. The token was full at ``now + wait``; time
+            # slept past that refills the next one.
+            self._tokens = 0.0
+            self._updated = now + wait
 
 
 def state_dir() -> Path:
@@ -153,12 +164,16 @@ class SharedSchedule:
             try:
                 wait = await asyncio.to_thread(self._claim)
             except OSError as exc:
-                logger.warning(
-                    "NCBI requests are paced in this process only: cannot lock %s (%s)",
-                    self.path,
-                    exc,
-                )
-                self._local = self._per_process()
+                # Every request of a fan-out may have been claiming when the first failed:
+                # only the first builds the bucket, so the rest queue in it, not in fresh,
+                # full ones of their own, and the warning is logged once.
+                if self._local is None:
+                    logger.warning(
+                        "NCBI requests are paced in this process only: cannot lock %s (%s)",
+                        self.path,
+                        exc,
+                    )
+                    self._local = self._per_process()
             else:
                 if wait > 0:
                     await self._sleep(wait)
@@ -208,12 +223,16 @@ _NCBI_DOMAIN = "ncbi.nlm.nih.gov"
 
 def _host_path(url: str) -> tuple[str, str]:
     """Lowercase host and path of ``url``, "" for what it lacks. Never raises — pacing
-    must not be the thing that breaks a request."""
+    must not be the thing that breaks a request.
+
+    Read as httpx reads it, so the host is the one the request is sent to: httpx maps an
+    ideographic full stop to a dot (``eutils。ncbi。nlm。nih。gov`` is NCBI), and a
+    trailing dot names the same host. A URL httpx refuses to send has no host here."""
     try:
-        parts = urlsplit(url)
-        return (parts.hostname or "").lower(), parts.path
-    except ValueError:
+        parts = httpx.URL(url)
+    except httpx.InvalidURL:
         return "", ""
+    return parts.host.rstrip("."), parts.path
 
 
 def _bucket_for(service: str, url: str) -> str:

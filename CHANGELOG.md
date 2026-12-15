@@ -113,6 +113,16 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `ValidationError`. Each is now retried, then reported as `UpstreamUnavailableError`
   naming the CELLxGENE call. Search still drops a row that is not an object or names
   no collection.
+- **NCBI pacing holds for every way a host is written and every clock.** A URL whose
+  host had a trailing dot (`eutils.ncbi.nlm.nih.gov.`) or an ideographic full stop
+  reached NCBI but was paced in a bucket of its own at 10 requests a second; the same
+  went for Zenodo's search and DataCite. The bucket is now chosen from the host httpx
+  sends the request to. Where NCBI is paced per process (Windows, or a state directory
+  that cannot be locked), a wall clock stepped back made the next request wait as long
+  as the step, and the token a wait paid for could be re-measured as just short and
+  waited for again, in sleeps shorter than the wall clock can show. Requests that met
+  an unlockable state directory at once each logged the warning and each went
+  unpaced; they now share one schedule and one warning.
 
 ### Security
 
