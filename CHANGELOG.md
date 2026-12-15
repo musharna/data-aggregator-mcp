@@ -51,6 +51,12 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **An SRA FASTQ size too long for Python's `int()` is a malformed ENA answer.**
+  ENA's `fastq_bytes` was checked to be digits only, so a size of more than 4,300
+  digits (Python's default digit limit for `int()`) passed the check. Reading it then
+  raised a bare `ValueError` out of `resolve` on an `sra:` id. It is now refused like
+  any other malformed filereport answer: retried, then reported as
+  `UpstreamUnavailableError` naming the run and the field.
 - **The README and docs match what the server serves.** The README's opening line
   said 21 sources where `list_sources` lists 23 (a test now pins every count in the
   README to the catalog). `docs/reference.md` named the Claude Code prompt commands
