@@ -258,10 +258,16 @@ def _check_records(body: dict) -> None:
         raise _http.UpstreamEnvelopeError(f"no DataCite record list in {body!r:.200}")
 
 
+# DataCite's publicationYear is YYYY. `_is_record` leaves it untyped, so `_year` reads
+# only what int() reads: decimal digits (``str.isdigit`` also passes superscripts, which
+# int() refuses), at most four of them (int() refuses a str past 4,300 digits).
+_YEAR_DIGITS = 4
+
+
 def _year(value: Any) -> int | None:
-    if isinstance(value, int):
+    if type(value) is int:  # not a bool: JSON true is no year
         return value
-    if isinstance(value, str) and value.isdigit():
+    if isinstance(value, str) and value.isdecimal() and len(value) <= _YEAR_DIGITS:
         return int(value)
     return None
 

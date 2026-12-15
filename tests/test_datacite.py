@@ -971,3 +971,45 @@ async def test_resolve_dataverse_without_landing_url_does_not_guess_harvard(
     async with httpx.AsyncClient() as client:
         r = await datacite.resolve(client, f"datacite:{doi}")
     assert r.source == "dataverse" and r.files == []
+
+
+def _page(*records: dict) -> httpx.AsyncClient:
+    """A client whose every request answers one DataCite search page of ``records``."""
+    body = {"data": list(records), "meta": {"total": len(records)}}
+    return httpx.AsyncClient(
+        transport=httpx.MockTransport(lambda _r: httpx.Response(200, json=body))
+    )
+
+
+@pytest.mark.parametrize(
+    ("published", "year"),
+    [
+        ("²⁰²⁰", None),  # superscripts: str.isdigit() is True, int() refuses them
+        ("1" * 5000, None),  # past int()'s 4,300-digit limit for a str
+        ("20201", None),  # not a YYYY year
+        (True, None),  # JSON true: a bool is an int to isinstance
+        ("٢٠٢٠", 2020),  # Arabic-Indic decimal digits: int() reads them
+        ("2020", 2020),
+        (2020, 2020),
+        (None, None),
+    ],
+    ids=["superscript", "5000-digits", "5-digits", "bool", "arabic-indic", "str", "int", "absent"],
+)
+async def test_a_record_with_an_unreadable_year_keeps_the_page_and_drops_only_the_year(
+    published, year
+) -> None:
+    """``_is_record`` does not type ``publicationYear``, and ``_year`` read any string
+    ``str.isdigit`` passes with ``int()``, which raised ValueError on superscript digits
+    and on a string past its digit limit: one such record failed the whole DataCite
+    page (``errors["datacite"]``) and the record beside it was lost with it."""
+    odd = _item()
+    odd["attributes"]["publicationYear"] = published
+    good = _item()
+    good["attributes"]["doi"] = "10.5061/dryad.good"
+    async with _page(odd, good) as client:
+        total, hits = await datacite.search(client, "retina")
+    assert total == 2
+    assert [(h.doi, h.year) for h in hits] == [
+        ("10.5061/dryad.98sf7m0wt", year),
+        ("10.5061/dryad.good", 2023),  # positive control: the record beside it
+    ]

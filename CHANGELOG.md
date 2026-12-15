@@ -51,6 +51,13 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **One DataCite record with an unreadable publication year no longer fails the
+  whole DataCite page.** A `publicationYear` written in superscript digits, or a
+  digit string past Python's 4,300-digit `int()` limit, raised `ValueError`, and
+  the search reported DataCite as failed (`errors["datacite"]`) with every other
+  hit on that page lost. Such a record now comes back with `year` unset, as does
+  one whose year is not a four-digit `YYYY` (`"20201"`) or is JSON `true`, which was
+  read as the year 1.
 - **The README and docs match what the server serves.** The README's opening line
   said 21 sources where `list_sources` lists 23 (a test now pins every count in the
   README to the catalog). `docs/reference.md` named the Claude Code prompt commands
