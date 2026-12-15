@@ -55,6 +55,13 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   model answering `confidence` as an integer too long for a float (past about
   1.8e308) raised `OverflowError` out of the rewrite and failed the whole search.
   It is now clamped to 1 (or 0 when negative) like any other number outside [0, 1].
+- **`search(understand=true)` keeps your query when the model's rewrite has no
+  words in it.** A `keyword_core` of only punctuation, symbols or invisible
+  characters (a lone `"`, `*`, a zero-width space) replaced the query, and a lone
+  quote was then dropped as unbalanced, so every source was searched for the
+  empty string. Such a core is now ignored, as a missing one is, and your query is
+  searched; the rest of the rewrite still applies. `multi_query=true` likewise
+  drops a variant with no letter or digit instead of searching it.
 - **The README and docs match what the server serves.** The README's opening line
   said 21 sources where `list_sources` lists 23 (a test now pins every count in the
   README to the catalog). `docs/reference.md` named the Claude Code prompt commands

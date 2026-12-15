@@ -1,10 +1,11 @@
 from __future__ import annotations
 
+import json
 from unittest.mock import AsyncMock
 
 import httpx
 
-from data_aggregator_mcp import llm, query_understanding
+from data_aggregator_mcp import llm, query_understanding, router
 
 
 def _enable(monkeypatch) -> None:
@@ -212,3 +213,64 @@ async def test_rewrite_never_raises_on_a_confidence_too_large_for_a_float(monkey
             ru = await query_understanding.rewrite(client, "rna since 2015")
         assert ru is not None, literal[:5]
         assert (ru.keyword_core, ru.year_min, ru.confidence) == ("rna", 2015, want), literal[:5]
+
+
+async def test_a_keyword_core_with_no_letter_or_digit_does_not_replace_the_query(
+    monkeypatch,
+) -> None:
+    """A ``keyword_core`` of only punctuation, symbols or invisible characters is no
+    keyword search: the router put it in place of the user's query, and a lone quote was
+    then dropped as unbalanced, so every source was searched for the empty string. It is
+    dropped, as a missing ``keyword_core`` is, and the user's own query is searched.
+    Positive control: a short core with a letter or digit is kept, whatever its script."""
+    _enable(monkeypatch)
+    for core in ('"', "*", "()", "-", "?!", "​", " 　", "🧬"):
+        body = json.dumps({"keyword_core": core, "organism": "Homo sapiens"})
+        async with _answering(body) as client:
+            ru = await query_understanding.rewrite(client, "human liver")
+        assert ru is not None, repr(core)
+        assert (ru.keyword_core, ru.organism) == (None, "Homo sapiens"), repr(core)
+    for core in ("RNA-seq", "α-synuclein", "肝臓", "p53", "X", "7"):
+        async with _answering(json.dumps({"keyword_core": f" {core} "})) as client:
+            ru = await query_understanding.rewrite(client, "q")
+        assert ru is not None and ru.keyword_core == core, core
+    # Nothing else usable in the answer: a no-op rewrite, as for a missing core.
+    async with _answering(json.dumps({"keyword_core": "*"})) as client:
+        assert await query_understanding.rewrite(client, "q") is None
+
+
+async def test_a_wordless_keyword_core_leaves_the_users_query_searched(monkeypatch) -> None:
+    """End to end through the router: the source receives the user's query, not the empty
+    string a lone-quote core balanced down to. Positive control: a real core replaces it."""
+    _enable(monkeypatch)
+    sent: list[str] = []
+
+    async def fake_zenodo_search(client, query, *, size=10, offset=0):
+        sent.append(query)
+        return 0, []
+
+    monkeypatch.setattr("data_aggregator_mcp.zenodo.search", fake_zenodo_search)
+    for core, want in (('"', "human liver rna-seq"), ("liver RNA-seq", "(liver RNA-seq)")):
+        sent.clear()
+        async with _answering(json.dumps({"keyword_core": core, "tissue": "liver"})) as client:
+            result = await router.search_page(
+                client, query="human liver rna-seq", sources=["zenodo"], understand=True
+            )
+        # Zenodo's tiered passes wrap the query; each pass searches it, never "".
+        assert sent and all(want in q for q in sent), (core, sent)
+        assert "unbalanced" not in result.errors, core
+        assert result.query_understanding is not None
+        assert result.query_understanding.extracted["tissue"] == "liver"
+
+
+async def test_expand_drops_variants_with_no_letter_or_digit(monkeypatch) -> None:
+    """A variant is a search fanned out to every source: one of only symbols ("*", a
+    wildcard on several upstreams) searches for nothing the user asked. Positive control:
+    the worded variants are kept, in order, stripped."""
+    _enable(monkeypatch)
+    answer = {"variants": ["*", " maize drought ", "()", "​", "Zea mays water stress"]}
+    async with _answering(json.dumps(answer)) as client:
+        out = await query_understanding.expand(client, "maize drought RNA-seq", n=4)
+    assert out == ["maize drought", "Zea mays water stress"]
+    async with _answering(json.dumps({"variants": ["*", '"']})) as client:
+        assert await query_understanding.expand(client, "q", n=4) is None

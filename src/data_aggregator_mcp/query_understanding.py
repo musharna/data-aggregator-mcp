@@ -77,6 +77,17 @@ def _clean_str(value: object) -> str | None:
     return stripped or None
 
 
+def _clean_search(value: object) -> str | None:
+    """``_clean_str`` for a string that is searched in place of, or beside, the user's
+    query: None unless it holds a letter or digit. One of only punctuation, symbols or
+    invisible characters (a lone quote, ``*``, a zero-width space) is no keyword search,
+    and searching it drops the user's own terms."""
+    cleaned = _clean_str(value)
+    if cleaned is None or not any(c.isalnum() for c in cleaned):
+        return None
+    return cleaned
+
+
 def _clean_int(value: object) -> int | None:
     """Coerce to int (accepting a numeric str/float), else None. Never raises."""
     if isinstance(value, bool):  # bool is an int subclass — reject it
@@ -129,7 +140,8 @@ async def rewrite(client: httpx.AsyncClient, query: str) -> ParsedRewrite | None
         return None
 
     parsed = ParsedRewrite(
-        keyword_core=_clean_str(data.get("keyword_core")),
+        # keyword_core replaces the user's query in the router, so it must be one.
+        keyword_core=_clean_search(data.get("keyword_core")),
         organism=_clean_str(data.get("organism")),
         disease=_clean_str(data.get("disease")),
         tissue=_clean_str(data.get("tissue")),
@@ -173,8 +185,8 @@ async def expand(client: httpx.AsyncClient, query: str, *, n: int) -> list[str] 
     via the configured LLM endpoint (A2.P2 multi-query recall expansion).
 
     The prompt demands genuinely diverse reformulations (different facets/synonyms/framings,
-    not paraphrases); we parse the LLM's ``variants`` list defensively (non-empty strings
-    only). Returns None when no endpoint is configured, on any LLM/parse failure, or when the
+    not paraphrases); we parse the LLM's ``variants`` list defensively (strings holding a
+    letter or digit only). Returns None when no endpoint is configured, on any LLM/parse failure, or when the
     expansion yields nothing usable. The CALLER prepends the original query as variant 0,
     case-insensitively dedups, and caps to ``MAX_QUERY_VARIANTS``. NEVER raises into the
     search path (same fail-soft discipline as ``rewrite``)."""
@@ -187,5 +199,5 @@ async def expand(client: httpx.AsyncClient, query: str, *, n: int) -> list[str] 
     raw = data.get("variants")
     if not isinstance(raw, list):
         return None
-    variants = [s for s in (_clean_str(v) for v in raw) if s is not None]
+    variants = [s for s in (_clean_search(v) for v in raw) if s is not None]
     return variants or None
