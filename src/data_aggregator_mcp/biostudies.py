@@ -80,6 +80,12 @@ _YEAR_RE = re.compile(r"[0-9]{4}")
 _PMID_RE = re.compile(r"[0-9]+")
 
 
+def _count(value: object) -> int | None:
+    """A size or count from the JSON: an int that is not negative, else None. A JSON
+    ``true`` is a Python ``bool``, which ``isinstance(value, int)`` also accepts."""
+    return value if type(value) is int and value >= 0 else None
+
+
 def _year(date: str) -> int | None:
     """The year an ISO date starts with (four ASCII digits), or None."""
     m = _YEAR_RE.match(date)
@@ -153,11 +159,10 @@ def _collect_files(
             if not path or path in seen:
                 continue
             seen.add(str(path))
-            size = cur.get("size")
             out.append(
                 FileEntry(
                     name=str(path),
-                    size=int(size) if isinstance(size, int) else None,
+                    size=_count(cur.get("size")),
                     # Escaped as the file-list fetch is: a space made the URL invalid,
                     # and '#', '?' or '%' in a name requested a different path.
                     url=_FILES.format(acc=acc, path=quote(str(path))),
@@ -297,7 +302,7 @@ def _normalize_hit(hit: dict[str, Any]) -> DataResource:
     acc = str(hit.get("accession") or "")
     release = str(hit.get("release_date") or "")
     year = _year(release)
-    views = hit.get("views")
+    views = _count(hit.get("views"))
     return DataResource(
         id=f"biostudies:{acc}",
         source="biostudies",
@@ -307,7 +312,7 @@ def _normalize_hit(hit: dict[str, Any]) -> DataResource:
         accessions=[acc] if acc else [],
         last_updated=release or None,
         links=[Link(rel="landing_page", target_id=_LANDING.format(acc=acc))],
-        metrics=Metrics(views=int(views)) if isinstance(views, int) else None,
+        metrics=None if views is None else Metrics(views=views),
     )
 
 
@@ -418,8 +423,8 @@ async def search(
     # of the page holding `offset`, else a mid-page offset replays consumed rows.
     hits = hits[offset % capped :] if capped else hits
     recs = [compact(_normalize_hit(h)) for h in hits if isinstance(h, dict)]
-    total = (body or {}).get("totalHits")
-    return (int(total) if isinstance(total, int) else len(recs)), recs
+    total = _count((body or {}).get("totalHits"))
+    return (len(recs) if total is None else total), recs
 
 
 async def resolve(client: httpx.AsyncClient, resource_id: str) -> DataResource:

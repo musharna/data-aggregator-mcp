@@ -14,6 +14,7 @@ import httpx
 import pytest
 
 from data_aggregator_mcp import biostudies
+from data_aggregator_mcp.models import Metrics
 
 FX = pathlib.Path(__file__).parent / "fixtures"
 STUDY = json.loads((FX / "biostudies_study.json").read_text())
@@ -122,3 +123,42 @@ async def test_an_accession_with_a_newline_inside_is_refused_before_the_network(
         assert not seen
         assert (await biostudies.resolve(c, "biostudies: E-X-1\n")).id == "biostudies:E-X-1"
     assert len(seen) == 1
+
+
+# --------------------------------------------------------------------------
+# A count read from JSON is a non-negative int, and `true` is not one
+# --------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("size", "want"),
+    [(True, None), (False, None), (-4, None), (0, 0), (123, 123)],
+)
+def test_a_file_size_is_a_non_negative_int(size: object, want: int | None) -> None:
+    """``isinstance(True, int)`` holds, so a JSON ``true`` size read as 1 byte (and
+    ``false`` as 0); a negative size was kept as given. Neither is a size."""
+    files = biostudies._collect_files({"files": [{"path": "a.txt", "size": size}]}, "E-X-1")
+    assert [(f.name, f.size) for f in files] == [("a.txt", want)]
+
+
+@pytest.mark.parametrize(
+    ("views", "want"),
+    [(True, None), (-1, None), (0, Metrics(views=0)), (5, Metrics(views=5))],
+)
+def test_a_hits_views_are_a_non_negative_int(views: object, want: Metrics | None) -> None:
+    assert biostudies._normalize_hit({"accession": "E-X-1", "views": views}).metrics == want
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("total", "want"),
+    [(True, None), (-1, None), (0, 0), (1549, 1549)],
+    ids=["true", "negative", "zero", "int"],
+)
+async def test_a_total_is_a_non_negative_int(total: object, want: int | None) -> None:
+    """A ``true`` or negative ``totalHits`` is no total, so the page's length stands in
+    (``None`` below), as it already did for a string or a float total. The page holds no
+    hits, so a ``true`` read as 1 is not hidden by a page of one."""
+    async with httpx.AsyncClient(transport=_answer({"hits": [], "totalHits": total})) as c:
+        n, recs = await biostudies.search(c, "x", size=10)
+    assert (n, recs) == (0 if want is None else want, [])
