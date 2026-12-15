@@ -51,6 +51,13 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **A corrupt compressed answer or a redirect loop is reported as that source's
+  error.** httpx raises `DecodingError` for a body its `Content-Encoding` cannot
+  decode and `TooManyRedirects` for a redirect loop; neither is a network error, so
+  both left the HTTP layer as raw httpx exceptions that no source's error handling
+  caught (an enrichment such as Unpaywall's sank the resolve it only adds to). The
+  first is now retried like any unparseable body and the second raised at once, both
+  as `UpstreamUnavailableError` naming the source.
 - **The README and docs match what the server serves.** The README's opening line
   said 21 sources where `list_sources` lists 23 (a test now pins every count in the
   README to the catalog). `docs/reference.md` named the Claude Code prompt commands

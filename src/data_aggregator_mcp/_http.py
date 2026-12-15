@@ -45,6 +45,9 @@ _NO_CONTENT_STATUSES = (204, 205)
 _REDIRECT_STATUSES = (301, 302, 303, 307, 308)
 # Transport-level failures (no HTTP response): connect/read/write/timeout/protocol.
 _TRANSPORT_ERRORS = (httpx.TimeoutException, httpx.TransportError)
+# httpx's other two ``RequestError``s are raised by an answer, not by its absence: a body
+# its declared Content-Encoding cannot decode (a malformed body, retried as one), and a
+# redirect chain past the client's limit (a loop: retrying walks it again, unpaced).
 # Malformed 2xx body: json.JSONDecodeError ⊂ ValueError; ET.ParseError ⊄ ValueError.
 _PARSE_ERRORS = (ValueError, ET.ParseError)
 _DELAY_SECONDS_RE = re.compile(r"[0-9]+")
@@ -155,6 +158,18 @@ async def _retrying(
                 continue
             raise UpstreamUnavailableError(
                 f"{service} unreachable after {max_retries} tries: {exc!r}", down=True
+            ) from exc
+        except httpx.DecodingError as exc:
+            if retry:
+                await asyncio.sleep(delay)
+                delay *= 2
+                continue
+            raise UpstreamUnavailableError(
+                f"{service} returned an undecodable body after {max_retries} tries: {exc!r}"
+            ) from exc
+        except httpx.TooManyRedirects as exc:
+            raise UpstreamUnavailableError(
+                f"{service} redirected more often than the client allows: {exc!r}"
             ) from exc
 
         if resp.status_code in _NO_CONTENT_STATUSES and parse is not None:
