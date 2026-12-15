@@ -51,6 +51,12 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **`fetch` refuses an id of non-ASCII digits at its gate.** The gate took any id
+  for which `str.isdigit()` is true as a bare Zenodo id, which includes `²`, `①`,
+  `１２３` and other scripts' digits. Such an id went on to Zenodo's resolve and
+  failed as `NotFoundError: malformed Zenodo id`; it now gets the gate's
+  `FetchNotSupportedError` naming the id prefixes that have a fetch backend. Bare
+  ASCII-digit Zenodo ids are unchanged.
 - **The README and docs match what the server serves.** The README's opening line
   said 21 sources where `list_sources` lists 23 (a test now pins every count in the
   README to the catalog). `docs/reference.md` named the Claude Code prompt commands
