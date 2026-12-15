@@ -58,6 +58,13 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   (it was listed cut, unflagged, and preview named its last column with a stray
   `_`), and no longer flagged when the read ends between the `\r` and `\n` of the
   header's own line break.
+- **`operate` `preview` of a Parquet file with a date, time, timestamp, decimal,
+  duration, binary or UUID column is answered.** One such column failed the whole
+  page ("Object of type date is not JSON serializable"), and a nanosecond
+  timestamp, or a date past the year 9999, failed inside pyarrow. Dates, times and
+  timestamps are now Arrow's text of them (every digit kept), a duration its count
+  in the unit its column type names, binary its UTF-8 text, and any other value
+  (a decimal, a UUID) its text; the `columns` types are unchanged.
 - **The README and docs match what the server serves.** The README's opening line
   said 21 sources where `list_sources` lists 23 (a test now pins every count in the
   README to the catalog). `docs/reference.md` named the Claude Code prompt commands

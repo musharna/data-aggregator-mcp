@@ -12,6 +12,7 @@ import csv
 import io
 import itertools
 
+import pyarrow as pa
 import pyarrow.parquet as pq
 
 from data_aggregator_mcp import sourceio
@@ -103,13 +104,59 @@ async def schema(url: str, file: str) -> dict:
     return await asyncio.to_thread(_schema_csv, url, file)
 
 
+def _json_type(t: pa.DataType) -> pa.DataType:
+    """The type a column of type ``t`` is cast to before its values leave Arrow.
+
+    A date, time or timestamp has no JSON form, and ``to_pylist`` turns a
+    nanosecond one, or one past the year 9999, into an error rather than a value;
+    Arrow's own text keeps every digit. A duration becomes its count in the unit its
+    column type names. Nested types are mapped through, and anything else is left as
+    it is (a dictionary column reads back from Parquet only for text or bytes)."""
+    if pa.types.is_duration(t):
+        return pa.int64()
+    if pa.types.is_timestamp(t) or pa.types.is_date(t) or pa.types.is_time(t):
+        return pa.string()
+    if pa.types.is_struct(t):
+        return pa.struct([f.with_type(_json_type(f.type)) for f in t])
+    if pa.types.is_map(t):
+        return pa.map_(_json_type(t.key_type), t.item_field.with_type(_json_type(t.item_type)))
+    if pa.types.is_large_list(t):
+        return pa.large_list(t.value_field.with_type(_json_type(t.value_type)))
+    if pa.types.is_fixed_size_list(t):
+        return pa.list_(t.value_field.with_type(_json_type(t.value_type)), t.list_size)
+    if pa.types.is_list(t):
+        return pa.list_(t.value_field.with_type(_json_type(t.value_type)))
+    return t
+
+
+def _json_value(v: object) -> object:
+    """``v`` as a JSON value: bytes are read as UTF-8 text, as the CSV sniff reads
+    them, and any other object (a decimal, a UUID) by its ``str``."""
+    if v is None or isinstance(v, str | int | float):
+        return v
+    if isinstance(v, bytes):
+        return v.decode("utf-8", "replace")
+    if isinstance(v, dict):
+        return {k: _json_value(x) for k, x in v.items()}
+    if isinstance(v, list | tuple):
+        return [_json_value(x) for x in v]
+    return str(v)
+
+
+def _json_rows(batch: pa.RecordBatch) -> list[dict]:
+    """The batch's rows as JSON objects. The tool's answer is JSON-encoded whole, so a
+    value that is not JSON failed the page, not its own cell."""
+    target = pa.schema([f.with_type(_json_type(f.type)) for f in batch.schema])
+    return [{k: _json_value(v) for k, v in row.items()} for row in batch.cast(target).to_pylist()]
+
+
 def _preview_parquet(url: str, n: int) -> dict:
     with sourceio.open_source(url) as f:
         pf = pq.ParquetFile(f)
         # An empty Parquet (zero row groups) yields no batches; next() must not raise
         # StopIteration here — asyncio rejects it as a thread-result exception.
         batch = next(pf.iter_batches(batch_size=n), None)
-        rows = batch.to_pylist() if batch is not None else []
+        rows = _json_rows(batch) if batch is not None else []
         return {
             "format": "parquet",
             "columns": _parquet_columns(pf),
