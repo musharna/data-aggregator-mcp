@@ -51,6 +51,21 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **`operate` reads only the file, and reads a local file by the path its URL names.**
+  A source answering a status that is neither success nor error (a `300 Multiple
+  Choices` with no `Location`) had that answer's body sized, downloaded and parsed as
+  the file; it is now refused as `operate source → HTTP 300`. A `file://` URL was
+  handed to fsspec's and DuckDB's URL parsers, so a name with a space or a non-ASCII
+  character (`Path.as_uri()` writes `%20`) was not found, `file://localhost/...` was
+  read relative to the working directory, a `*` was globbed (a missing `x*.csv` raised
+  `IndexError`) and a `::` split the path; the URL's path is now percent-decoded and
+  opened as one path. A UTF-32 text
+  file was read as UTF-16, a NUL after every character, and is now read as UTF-32; a
+  file whose UTF-16 mark is followed by bytes that are not UTF-16 is refused by name
+  instead of with a bare `UnicodeDecodeError`. A source whose host does not answer
+  (no connection, a timeout, a 429 or a 5xx) now raises `UpstreamUnavailableError`
+  with `down` set, as `fetch` does, so the nightly live suite reports it as an
+  outage.
 - **The README and docs match what the server serves.** The README's opening line
   said 21 sources where `list_sources` lists 23 (a test now pins every count in the
   README to the catalog). `docs/reference.md` named the Claude Code prompt commands
