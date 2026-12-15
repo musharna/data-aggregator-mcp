@@ -1057,3 +1057,53 @@ async def test_a_dot_segment_cannot_steer_resolve_off_the_doi(doi) -> None:
             with pytest.raises(NotFoundError, match="DataCite has no DOI"):
                 await datacite.resolve(client, f"datacite:{unknown}")
     assert seen == ["/dois/10.5061/other", "/dois/10.1/..a", "/dois/10.1/.a./b.."]
+
+
+@pytest.mark.parametrize("children_status", [404, 200])
+async def test_an_osf_node_gone_after_its_files_were_listed_keeps_the_record(
+    children_status,
+) -> None:
+    """``resolve`` lists an OSF node's files, then asks OSF what that list leaves out,
+    in two calls. A node OSF stopped serving between them (404 on ``nodes/`` and
+    ``registrations/``) raised NotFoundError out of ``resolve``, for a DOI DataCite
+    holds: the user decision of 2026-10-04 keeps such a record, files=[] and a note,
+    and only the first call was inside that handling."""
+    doi = "10.17605/osf.io/ezcuj"
+    listed = {
+        "data": [
+            {
+                "id": "f1",
+                "attributes": {"kind": "file", "name": "a.csv", "size": 3, "extra": {}},
+                "links": {"download": "https://osf.io/download/f1/"},
+            }
+        ],
+        "links": {"next": None},
+    }
+    elsewhere = {
+        "/v2/nodes/ezcuj/children/": {"data": [], "links": {"next": None, "meta": {"total": 0}}},
+        "/v2/nodes/ezcuj/files/": {
+            "data": [{"id": "ezcuj:osfstorage", "attributes": {"provider": "osfstorage"}}],
+            "links": {"next": None},
+        },
+    }
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        path = request.url.path
+        if path == f"/dois/{doi}":
+            return httpx.Response(200, json=_hosted(doi, "cos.osf"))
+        if path == "/v2/nodes/ezcuj/files/osfstorage/":
+            return httpx.Response(200, json=listed)
+        if children_status == 200 and path in elsewhere:
+            return httpx.Response(200, json=elsewhere[path])
+        return httpx.Response(404)
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        r = await datacite.resolve(client, doi)
+    assert (r.doi, r.title) == (doi, "t")
+    if children_status == 404:
+        assert r.files == []
+        assert r.truncated["files"].startswith("none listed: OSF ")
+        assert r.truncated["files"].endswith("; DataCite still holds the record")
+    else:  # positive control: a node OSF still serves lists its file and no note
+        assert [f.name for f in r.files] == ["a.csv"]
+        assert r.truncated == {}

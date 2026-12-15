@@ -65,6 +65,11 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   asked another DataCite endpoint and were reported as a DataCite outage. They are
   now `NotFoundError` ("DataCite has no DOI ...") with no request sent; a DOI whose
   dots sit inside a segment (`10.1/..a`) is asked as before.
+- **An OSF record removed while `resolve` read it keeps its DataCite record.**
+  `resolve` lists an OSF node's files and then asks OSF what that list leaves out.
+  A node OSF stopped serving between the two calls failed the whole resolve with
+  `NotFoundError` for a DOI DataCite holds; it now resolves as a withdrawn record
+  does, with `files=[]` and the reason in `truncated["files"]`.
 - **The README and docs match what the server serves.** The README's opening line
   said 21 sources where `list_sources` lists 23 (a test now pins every count in the
   README to the catalog). `docs/reference.md` named the Claude Code prompt commands

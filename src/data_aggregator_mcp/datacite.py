@@ -501,6 +501,7 @@ async def resolve(client: httpx.AsyncClient, resource_id: str) -> DataResource:
         return await zenodo.resolve(client, f"zenodo:{recid.group(1)}")
     resolver = _FILE_RESOLVERS.get(resource.source)
     if resolver is not None:
+        unlisted = _UNLISTED.get(resource.source)
         try:
             if resource.source in _LANDING_AWARE:
                 # The record's own landing URL names the Dataverse installation that holds
@@ -509,6 +510,9 @@ async def resolve(client: httpx.AsyncClient, resource_id: str) -> DataResource:
                 file_list = await resolver(client, record_doi, landing_url=landing)
             else:
                 file_list = await resolver(client, record_doi)
+            # A second call to the same host, which can stop serving the record between
+            # the two: that answer is read as the listing's would be.
+            left_out = await unlisted(client, record_doi) if unlisted is not None else None
         except NotFoundError as exc:
             # The host no longer serves the record (a withdrawn Figshare article or OSF
             # registration) though DataCite still lists it: keep the record, say why it
@@ -517,8 +521,6 @@ async def resolve(client: httpx.AsyncClient, resource_id: str) -> DataResource:
             return resource.model_copy(update={"truncated": {**resource.truncated, "files": note}})
         if file_list:
             resource = resource.model_copy(update={"files": file_list})
-        unlisted = _UNLISTED.get(resource.source)
-        left_out = await unlisted(client, record_doi) if unlisted is not None else None
         if left_out:
             truncated = {**resource.truncated, "files": left_out}
             resource = resource.model_copy(update={"truncated": truncated})
