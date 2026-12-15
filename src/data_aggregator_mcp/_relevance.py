@@ -141,15 +141,24 @@ def escape_stray_colons(query: str) -> str:
 def balance_query(query: str) -> tuple[str, list[str]]:
     """``query`` without its unmatched quote and parentheses, and the marks dropped. An
     odd count of quotes drops the last; a ``)`` with nothing open, or a ``(`` never
-    closed, outside quotes, is dropped. A quote after a backslash is text. Probed
-    2026-10-17: an unmatched quote broke 8 sources and a parenthesis 5, each reported as an
-    outage. A balanced query comes back as written."""
-    quotes = [i for i, c in enumerate(query) if c == '"' and (i == 0 or query[i - 1] != "\\")]
+    closed, outside quotes, is dropped. A quote or parenthesis after a backslash is text
+    (after two, the backslash is). Probed 2026-10-17: an unmatched quote broke 8 sources
+    and a parenthesis 5, each reported as an outage. A balanced query comes back as
+    written."""
+    escaped: set[int] = set()
+    backslashes = 0  # the run of backslashes before i
+    for i, c in enumerate(query):
+        if backslashes % 2:
+            escaped.add(i)
+        backslashes = backslashes + 1 if c == "\\" else 0
+    quotes = [i for i, c in enumerate(query) if c == '"' and i not in escaped]
     drop = {quotes[-1]} if len(quotes) % 2 else set()
     open_parens: list[int] = []
     in_quote = False  # pragma: no mutate: None reads alike (only `not in_quote` reads it)
     for i, c in enumerate(query):
-        if i in quotes and i not in drop:
+        if i in escaped:
+            continue
+        if c == '"' and i not in drop:
             in_quote = not in_quote
         elif not in_quote and c == "(":
             open_parens.append(i)

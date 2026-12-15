@@ -57,6 +57,12 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   "u" plus a combining diaeresis was the words "mu" and "ller": a query for "Müller"
   did not name it, and "ller" did. Text is now compared as Unicode's canonical
   caseless match, with a combining mark part of its word.
+- **An escaped parenthesis in a query is sent as written.** The repair of unmatched
+  quotes and parentheses read `\(` and `\)` as syntax, so `foo \)` was searched as
+  `foo \`, a trailing backslash Lucene sources cannot parse, and a quote after an
+  escaped backslash (`\\"`) was read as text. A parenthesis after a backslash is now
+  text, as a quote was, and a long query of quotes is repaired in linear time
+  (40,000 quotes took ~14 s, stalling the server).
 - **The README and docs match what the server serves.** The README's opening line
   said 21 sources where `list_sources` lists 23 (a test now pins every count in the
   README to the catalog). `docs/reference.md` named the Claude Code prompt commands
