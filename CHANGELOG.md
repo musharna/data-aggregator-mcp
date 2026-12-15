@@ -51,6 +51,11 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- `list_sources(check_health=true)` gives each probe one 5-second limit for its whole
+  answer. The limit applied to each step of a request on its own, so an upstream that
+  sent its answer a few bytes at a time, or a slow DNS lookup by the egress check,
+  could hold the call for as long as it took and then report the source as up. Such a
+  source is now reported down with the detail `no answer within 5 s`.
 - **The README and docs match what the server serves.** The README's opening line
   said 21 sources where `list_sources` lists 23 (a test now pins every count in the
   README to the catalog). `docs/reference.md` named the Claude Code prompt commands
