@@ -51,6 +51,17 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **`scripts/eval_understand.py` no longer counts an unmeasured query as zero lift.**
+  When the LLM rewrite failed (endpoint down, a bad key, an answer that was not
+  JSON), the router ran the raw query again and said so only in
+  `errors['understand']`. The eval printed that query's lift as `+0.00` and averaged
+  it in, so an unreachable endpoint read as "understanding does nothing". Such a
+  query is now printed with `n/a` and the reason, and left out of the mean, which
+  states how many queries it is over (`n/a` when none was measured). The sources that
+  failed in either run are printed under the row, since a one-sided outage can move
+  the lift. A malformed fixture entry is named by position and skipped, and the eval
+  exits 1. A missing key used to stop the run with a `KeyError`, and a string
+  `relevant` was read character by character.
 - **The README and docs match what the server serves.** The README's opening line
   said 21 sources where `list_sources` lists 23 (a test now pins every count in the
   README to the catalog). `docs/reference.md` named the Claude Code prompt commands
