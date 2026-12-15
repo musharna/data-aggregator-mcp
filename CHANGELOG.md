@@ -126,6 +126,11 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   stated". It now gets "No licence stated", as a record with no licence does. A blank
   description likewise gets the stand-in that names the source and id. A licence or
   description with text is kept exactly as stated.
+- **An RO-Crate lists a file once.** A record listing one file twice (the same URL,
+  or the same name where there is no URL) got two `File` entries with one `@id` and
+  two `hasPart` references, so the graph was not flattened as RO-Crate 1.1 requires
+  and a JSON-LD reader merged them into one file with two names. The first listing is
+  now the file's one entry, as the first of two authors with one ORCID already was.
 
 ### Security
 

@@ -159,18 +159,21 @@ def render(r: DataResource, *, created: datetime) -> dict[str, Any]:
     if persons:
         root["author"] = [{"@id": pid} for pid in persons]
 
-    file_entities: list[dict[str, Any]] = []
-    has_part: list[dict[str, str]] = []
+    # Likewise a file listed twice under one URL (or, without one, one name) is one File
+    # entity, its first listing: a flattened graph holds one node per @id, and two would
+    # merge into one file with two names.
+    file_entities: dict[str, dict[str, Any]] = {}
     for f in r.files:
         fid = f.url or f.name
-        has_part.append({"@id": fid})
+        if fid in file_entities:
+            continue
         ent: dict[str, Any] = {"@id": fid, "@type": "File", "name": f.name}
         if f.mime:
             ent["encodingFormat"] = f.mime
         if f.size is not None:
             ent["contentSize"] = f.size
-        file_entities.append(ent)
-    root["hasPart"] = has_part
+        file_entities[fid] = ent
+    root["hasPart"] = [{"@id": fid} for fid in file_entities]
 
     return {
         "@context": CONTEXT,
@@ -184,6 +187,6 @@ def render(r: DataResource, *, created: datetime) -> dict[str, Any]:
             root,
             license_entity,
             *persons.values(),
-            *file_entities,
+            *file_entities.values(),
         ],
     }

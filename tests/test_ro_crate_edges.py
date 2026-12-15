@@ -1,5 +1,5 @@
-"""RO-Crate export on edge records: years ISO 8601 cannot write as given, and blank
-text that states nothing.
+"""RO-Crate export on edge records: years ISO 8601 cannot write as given, blank text
+that states nothing, and a file listed twice.
 
 Found by a correctness review of ``ro_crate.py`` (2026-12-15). Each test sets the
 defect beside the valid input that must still render as before.
@@ -12,13 +12,14 @@ import os
 import re
 import subprocess
 import sys
+from collections import Counter
 from pathlib import Path
 from typing import Any
 
 import pytest
 
 from data_aggregator_mcp import ro_crate
-from data_aggregator_mcp.models import DataResource, year_from
+from data_aggregator_mcp.models import DataResource, FileEntry, year_from
 from tests.test_ro_crate import NOW
 
 _FIXTURES = Path(__file__).parent / "fixtures"
@@ -159,3 +160,43 @@ def test_a_blank_description_gets_the_stand_in(blank: str) -> None:
 def test_a_description_is_kept_verbatim() -> None:
     root = _root(ro_crate.render(_record(description=" Rice. "), created=NOW))
     assert root["description"] == " Rice. "
+
+
+# --- one entity per file ----------------------------------------------------------
+# RO-Crate 1.1 requires a flattened @graph: one node per @id. A file listed twice under
+# one URL (or, without one, one name) became two File nodes with that @id and two
+# hasPart references, which a JSON-LD processor merges into one file with two names.
+
+
+def test_a_file_listed_twice_is_one_entity() -> None:
+    r = _record(
+        files=[
+            FileEntry(name="a.csv", url="https://x/a.csv", size=3),
+            FileEntry(name="b.csv", url="https://x/b.csv"),
+            FileEntry(name="a copy.csv", url="https://x/a.csv", size=4),
+            FileEntry(name="c.txt"),
+            FileEntry(name="c.txt", mime="text/plain"),
+        ]
+    )
+    crate = ro_crate.render(r, created=NOW)
+    ids = [e["@id"] for e in crate["@graph"]]
+    assert [i for i, n in Counter(ids).items() if n > 1] == []
+    # the first listing is the entity, as for a creator listed twice under one ORCID
+    assert _root(crate)["hasPart"] == [
+        {"@id": "https://x/a.csv"},
+        {"@id": "https://x/b.csv"},
+        {"@id": "c.txt"},
+    ]
+    assert crate["@graph"][3:] == [
+        {"@id": "https://x/a.csv", "@type": "File", "name": "a.csv", "contentSize": 3},
+        {"@id": "https://x/b.csv", "@type": "File", "name": "b.csv"},
+        {"@id": "c.txt", "@type": "File", "name": "c.txt"},
+    ]
+
+
+def test_distinct_files_each_keep_their_entity() -> None:
+    """Positive control: files with different ids are all kept, in order."""
+    r = _record(files=[FileEntry(name="a.csv", url="https://x/a.csv"), FileEntry(name="a.csv")])
+    crate = ro_crate.render(r, created=NOW)
+    assert _root(crate)["hasPart"] == [{"@id": "https://x/a.csv"}, {"@id": "a.csv"}]
+    assert [e["@id"] for e in crate["@graph"][3:]] == ["https://x/a.csv", "a.csv"]
