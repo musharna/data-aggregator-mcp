@@ -113,6 +113,11 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `ValidationError`. Each is now retried, then reported as `UpstreamUnavailableError`
   naming the CELLxGENE call. Search still drops a row that is not an object or names
   no collection.
+- **A Zenodo search with a size below 1 or a negative offset is refused as the
+  caller's mistake.** `search --size 0` reported `zenodo` failed with
+  `ZeroDivisionError`, and a negative size or offset was sent to Zenodo as `size=-2`
+  or `page=0`, whose 400 read as Zenodo failing. Zenodo's search now raises a
+  `ValidationError` naming the bad value, before any request.
 
 ### Security
 
