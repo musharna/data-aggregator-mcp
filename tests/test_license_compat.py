@@ -1669,3 +1669,36 @@ def test_a_versionless_restriction_spelled_as_two_words_names_its_family(
     licence: str, family: str
 ) -> None:
     assert lc.identify_cc_family(licence) == family
+
+
+# --- a stated version is never reported as no version ----------------------------------
+
+
+@pytest.mark.parametrize(
+    "licence",
+    [
+        # Versions Creative Commons issued only as ports (2.1), or never issued (5.0, 4.1).
+        "CC BY 2.1 JP",
+        "CC BY-SA 2.1",
+        "https://creativecommons.org/licenses/by-sa/2.1/jp/",
+        "CC BY 5.0",
+        "Creative Commons Attribution-NonCommercial 4.1",
+    ],
+)
+def test_a_stated_version_is_not_reported_as_missing(licence: str) -> None:
+    """``identify_cc_family`` is documented to return None for anything versioned, but it
+    looked only for the versions it can map (1.0, 2.0, 2.5, 3.0, 4.0). Any other stated
+    version made it name the family, and ``check`` then said the licence was stated "with
+    no version" while the version sat in ``license_raw`` beside it."""
+    assert lc.normalize_spdx(licence) is None
+    assert lc.identify_cc_family(licence) is None
+    v = lc.check(licence, "modify")
+    assert v.verdict == "REVIEW"
+    assert v.spdx_id is None
+    assert "no version" not in v.reason
+    assert f"'{licence}'" in v.reason
+    # Positive control: with the version taken out, the family is named, and the reason
+    # says the version is missing because it is.
+    versionless = lc.check("CC BY-NC", "modify")
+    assert lc.identify_cc_family("CC BY-NC") == "CC-BY-NC"
+    assert "CC-BY-NC but with no version" in versionless.reason

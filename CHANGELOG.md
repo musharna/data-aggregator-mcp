@@ -57,6 +57,11 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   answered `ALLOW` for NonCommercial data, `modify` answered `ALLOW` for NoDerivatives
   data, and `redistribute` missed the ShareAlike obligation. Each element is now
   recognized however its words are joined (a space, a hyphen, U+2011, or nothing).
+- **A licence verdict no longer says a stated version is missing.** A Creative Commons
+  licence stated with a version CC issued only as a port (`CC BY-SA 2.1 JP`) or never
+  issued (`CC BY 5.0`) was reported as "licence stated as CC-BY-SA but with no
+  version". It now reads as stated but not recognized, quoting the licence. The
+  verdict was and stays `REVIEW`.
 - **The README and docs match what the server serves.** The README's opening line
   said 21 sources where `list_sources` lists 23 (a test now pins every count in the
   README to the catalog). `docs/reference.md` named the Claude Code prompt commands

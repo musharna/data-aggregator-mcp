@@ -444,6 +444,8 @@ _PROSE_ALIASES: dict[str, str] = {
 # included the ".0").
 _CC_VERSION_ALT = r"(?:[1-4]\.0|2\.5)"
 _CC_VERSION_RE = re.compile(rf"\b({_CC_VERSION_ALT})\b")
+# Any version-shaped number, published or not: what makes a licence string "versioned".
+_ANY_VERSION_RE = re.compile(r"\b\d+\.\d+\b")
 # The path segment after the version names a port (/3.0/us/, /3.0/igo/), or is the
 # legal code or a deed; only a segment forming one of _CC_PORTED_IDS is read as a port.
 _CC_URL_RE = re.compile(rf"/licenses/([a-z-]+)/({_CC_VERSION_ALT})(?:/([a-z]+))?")
@@ -815,7 +817,9 @@ def identify_cc_family(license_str: str | None) -> str | None:
     if not low:
         return None
     # A stated version is normalize_spdx's job; never shadow a precise identification.
-    if _CC_VERSION_RE.search(low):
+    # ANY stated version, not only the ones normalize_spdx can map: "CC BY 2.1 JP" or
+    # "CC BY 5.0" states a version, and naming its family made check() say "no version".
+    if _ANY_VERSION_RE.search(low):
         return None
 
     elements: list[str]
