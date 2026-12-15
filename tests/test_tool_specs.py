@@ -379,3 +379,12 @@ def test_a_blank_optional_prompt_argument_is_absent_and_values_render_trimmed():
     assert paper.startswith("Find the data behind '10.1038/x'. If it is")
     need = tool_specs.prompt_text("search_resolve_fetch", {"need": " RNA-seq of maize\n"})
     assert need.startswith("Goal: RNA-seq of maize. 1) `search`")
+
+
+def test_a_note_closing_an_empty_description_has_no_leading_space():
+    """A tool with no description whose parameter names another tool got " Tool names...":
+    the space that joins the note to a description was added when there was none."""
+    param = "the id, as resolve returns it"
+    assert _noted("", param) == _noted(None, param) == _NOTE
+    assert _noted("  \n", param) == _NOTE
+    assert _noted("Reads a record.", param) == "Reads a record. " + _NOTE  # control
