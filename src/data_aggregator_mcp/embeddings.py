@@ -5,11 +5,11 @@ endpoint, an error status or a malformed answer never raises into the search pat
 it is logged and degrades to keyword order. No local model, no required key (a
 keyless local server is supported by omitting the auth header).
 
-An answer is used only if it holds one finite, non-empty numeric vector per input,
-all of one dimension, in input order (``_checker``). Anything else is malformed:
-retried, then the re-rank is skipped. A wrong-typed value used to raise a bare
-``TypeError`` out of the search, and a NaN or a shorter vector was ranked as if it
-were a real similarity.
+An answer is used only if it holds one non-empty vector of numbers a float can hold
+(finite, and no integer past the largest float) per input, all of one dimension, in
+input order (``_checker``). Anything else is malformed: retried, then the re-rank is
+skipped. A wrong-typed value used to raise a bare ``TypeError`` out of the search, and
+a NaN or a shorter vector was ranked as if it were a real similarity.
 
 NOTE: ``_http`` has no ``json=`` param, so we serialize the JSON ourselves, pass
 it as ``content=`` (httpx's non-deprecated raw-body param), and set Content-Type
@@ -23,6 +23,7 @@ import logging
 import math
 import os
 import re
+import sys
 from collections.abc import Callable, Mapping
 from typing import Any
 
@@ -43,6 +44,9 @@ _JSON_CONTENT = {"Content-Type": "application/json"}
 _AUTHORIZATION = "Authorization"
 # bool is an int subclass; a JSON true is not a coordinate.
 _NUMBER_TYPES = (int, float)
+# JSON integers are read exactly, however long; past the largest float, one is no
+# coordinate (math.isfinite raises OverflowError for it, which is not a parse error).
+_FLOAT_MAX = sys.float_info.max
 # RFC 6750 §2.1 b64token. Anything else cannot go in the header: httpx raises a bare
 # UnicodeEncodeError for a non-ASCII key, and h11's error for a control character
 # quotes the header value, key included.
@@ -80,12 +84,14 @@ def _is_http_url(url: str) -> bool:
         return False
 
 
+def _is_coordinate(x: object) -> bool:
+    """A JSON number a float can hold: finite, and an integer no larger than the
+    largest float (compared exactly, as Python compares an int with a float)."""
+    return type(x) in _NUMBER_TYPES and -_FLOAT_MAX <= x <= _FLOAT_MAX  # type: ignore[operator]
+
+
 def _is_vector(v: object) -> bool:
-    return (
-        isinstance(v, list)
-        and len(v) > 0
-        and all(type(x) in _NUMBER_TYPES and math.isfinite(x) for x in v)
-    )
+    return isinstance(v, list) and len(v) > 0 and all(_is_coordinate(x) for x in v)
 
 
 def _checker(count: int, redact: Mapping[str, str] | None = None) -> Callable[[Any], None]:
@@ -154,26 +160,41 @@ async def embed(client: httpx.AsyncClient, texts: list[str]) -> list[list[float]
     return [row["embedding"] for row in body["data"]]
 
 
+def _direction(vec: list[float]) -> list[float] | None:
+    """``vec`` at length 1, or None for the zero vector.
+
+    Scaled by its largest coordinate before squaring: a finite coordinate of 1e200
+    squares to infinity and one of 1e-200 to zero, so a norm summed from the raw
+    squares read a huge vector's every cosine as 0 or NaN, and a tiny one as having
+    no direction at all. Scaled, every square is at most 1 and the largest is 1."""
+    big = max((abs(x) for x in vec), default=0)
+    if big == 0:
+        return None
+    scaled = [x / big for x in vec]
+    norm = math.sqrt(sum(x * x for x in scaled))
+    return [x / norm for x in scaled]
+
+
 def cosine_rank(query_vec: list[float], cand_vecs: list[list[float]]) -> list[int]:
     """Indices of candidates sorted by descending cosine similarity to the query
     (ties broken by original order).
 
-    The query norm is a constant across the whole ranking, so it is computed once
-    here rather than per candidate — this runs on the search path for every
+    The query's direction is a constant across the whole ranking, so it is computed
+    once here rather than per candidate — this runs on the search path for every
     ``rank=semantic`` page and every multi-query merge.
     """
-    qn = math.sqrt(sum(x * x for x in query_vec))
-    if qn == 0.0:
+    q = _direction(query_vec)
+    if q is None:
         # Every score would tie at the zero-norm sentinel, so the tiebreak (original
         # order) decides the whole ranking.
         return list(range(len(cand_vecs)))
     scores = []
     for vec in cand_vecs:
-        cn = math.sqrt(sum(y * y for y in vec))
-        if cn == 0.0:
+        c = _direction(vec)
+        if c is None:
             scores.append(-1.0)  # the lowest cosine; ties with an opposite vector keep order
             continue
-        scores.append(sum(x * y for x, y in zip(query_vec, vec, strict=True)) / (qn * cn))
+        scores.append(sum(x * y for x, y in zip(q, c, strict=True)))
     return sorted(range(len(cand_vecs)), key=lambda i: (-scores[i], i))
 
 

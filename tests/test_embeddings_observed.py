@@ -224,3 +224,42 @@ def test_a_zero_vector_scores_the_lowest_cosine_and_ranks_every_candidate():
     # keeps the original order, either way round.
     assert embeddings.cosine_rank([1.0, 0.0], [[0.0, 0.0], [-1.0, 0.0]]) == [0, 1]
     assert embeddings.cosine_rank([1.0, 0.0], [[-1.0, 0.0], [0.0, 0.0]]) == [0, 1]
+
+
+_TINY = 5e-324  # the smallest positive float (subnormal)
+_HUGE = 1.7976931348623157e308  # the largest float
+
+
+@pytest.mark.parametrize(
+    ("query", "cands", "order"),
+    [
+        # Positive control: unit scale, the identical vector first, the zero vector last.
+        ([1.0, 0.0], [[0.0, 1.0], [1.0, 0.0], [0.0, 0.0]], [1, 0, 2]),
+        # A huge query: its norm overflowed, so every score read 0 or NaN.
+        ([1e200, 0.0], [[0.0, 1e200], [1e200, 0.0]], [1, 0]),
+        ([_HUGE, _HUGE], [[_HUGE, -_HUGE], [_HUGE, _HUGE]], [1, 0]),
+        # A tiny query: its norm underflowed to 0, the no-direction case.
+        ([1e-200, 0.0], [[0.0, 1.0], [1e-200, 0.0]], [1, 0]),
+        ([_TINY, 0.0], [[0.0, 1.0], [_TINY, 0.0]], [1, 0]),
+        # A tiny candidate: its norm underflowed to 0 and it scored the lowest cosine.
+        ([1.0, 0.0], [[0.0, 1.0], [1e-200, 0.0]], [1, 0]),
+        # A huge candidate: its score read inf/inf, NaN, which sorts nowhere in particular.
+        ([1.0, 1.0], [[1.0, 0.0], [1e200, 1e200], [1.0, 0.5]], [1, 2, 0]),
+        # An integer whose square passes the float range: math.sqrt raised OverflowError.
+        ([10**200, 0], [[0, 10**200], [10**200, 0]], [1, 0]),
+    ],
+)
+def test_cosine_rank_reads_coordinates_at_the_float_limits_by_direction(query, cands, order):
+    assert embeddings.cosine_rank(query, cands) == order
+
+
+def test_is_configured_reads_the_base_only():
+    with pytest.MonkeyPatch.context() as mp:
+        mp.delenv("EMBEDDING_API_BASE", raising=False)
+        mp.setenv("EMBEDDING_API_KEY", "sk-x")
+        assert embeddings.is_configured() is False
+        mp.setenv("EMBEDDING_API_BASE", "")
+        assert embeddings.is_configured() is False
+        mp.setenv("EMBEDDING_API_BASE", "http://127.0.0.1:11434/v1")
+        mp.delenv("EMBEDDING_API_KEY")
+        assert embeddings.is_configured() is True
