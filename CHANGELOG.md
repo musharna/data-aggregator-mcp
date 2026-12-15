@@ -63,6 +63,11 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   escaped backslash (`\\"`) was read as text. A parenthesis after a backslash is now
   text, as a quote was, and a long query of quotes is repaired in linear time
   (40,000 quotes took ~14 s, stalling the server).
+- **A word ending in two colons is searched for, not read as a field.** DataCite and
+  Zenodo escape, and OmicsDI and NGDC drop, a colon ending a word, but only the last
+  of a run: "BEEHIVE:: a dataset" went to OmicsDI as "BEEHIVE: a dataset" and to
+  DataCite as a field named BEEHIVE searched for a colon. The whole run is now
+  escaped or dropped.
 - **The README and docs match what the server serves.** The README's opening line
   said 21 sources where `list_sources` lists 23 (a test now pins every count in the
   README to the catalog). `docs/reference.md` named the Claude Code prompt commands

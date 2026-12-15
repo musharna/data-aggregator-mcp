@@ -125,8 +125,9 @@ def with_plurals(query: str) -> str:
     return _QUERY_TOKEN.sub(plural, query)
 
 
-# A colon closing a word, before a space or the end: a field needs its value attached.
-_STRAY_COLON = re.compile(r"(?<=[^\s\\]):(?=\s|$)")
+# The colons closing a word, before a space or the end: a field needs its value attached.
+# A run goes whole: only its last colon ends the word, and the others are still syntax.
+_STRAY_COLON = re.compile(r"(?<=[^\s\\]):+(?=\s|$)")
 
 
 def escape_stray_colons(query: str) -> str:
@@ -134,8 +135,9 @@ def escape_stray_colons(query: str) -> str:
     language reads ``word:`` as a field. A pasted title "BEEHIVE: a public dataset of
     Apis mellifera images ..." found nothing on DataCite, which searched a field named
     BEEHIVE; escaped, the study ranked first (probed 2026-10-15). A field with its value
-    attached (``title:wolf``), a URL and a time are sent as written."""
-    return _STRAY_COLON.sub(r"\\:", query)
+    attached (``title:wolf``), a URL and a time are sent as written; a run of colons
+    ending a word is escaped whole."""
+    return _STRAY_COLON.sub(lambda m: "\\:" * len(m[0]), query)
 
 
 def balance_query(query: str) -> tuple[str, list[str]]:
@@ -179,8 +181,9 @@ def drop_stray_marks(query: str, marks: str) -> str:
     it as syntax and takes no backslash escape. OmicsDI and NGDC found nothing for 5 of 5
     pasted titles with a colon each, as written and escaped, and each at rank 1 with the
     colon dropped; NGDC also found nothing for a semicolon (probed 2026-10-17). A mark
-    with its value attached (``TAXONOMY:9606``), a URL and a time are sent as written."""
-    return re.sub(rf"(?<=[^\s\\])[{re.escape(marks)}](?=\s|$)", "", query)
+    with its value attached (``TAXONOMY:9606``), a URL and a time are sent as written; a
+    run of them ending a word goes whole."""
+    return re.sub(rf"(?<=[^\s\\])[{re.escape(marks)}]+(?=\s|$)", "", query)
 
 
 def _pluralisable(word: str) -> bool:
