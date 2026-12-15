@@ -51,7 +51,9 @@ _LANDING = "https://www.ebi.ac.uk/biostudies/studies/{acc}"
 PREFIXES = {"biostudies"}
 # BioStudies accessions: E-MTAB-12595, E-GEOD-30436, S-EPMC9542112, S-BSST123.
 # Also guards resolve's user-supplied id from path traversal before it hits a URL.
-_ACC_RE = re.compile(r"^[A-Za-z0-9-]{1,40}$")
+# Always ``fullmatch``: ``$`` also matches before a final newline, which then reached
+# the URL and httpx refused it as ``InvalidURL``.
+_ACC_RE = re.compile(r"[A-Za-z0-9-]{1,40}")
 DEFAULT_SIZE = 10
 MAX_SIZE = 100
 # Matches words exactly, so search sends each word with its plural (``plurals``): "snow leopard"
@@ -396,7 +398,7 @@ async def search(
     page = (offset // capped) + 1 if capped else 1
     url = (
         COLLECTION_SEARCH.format(collection=collection)
-        if collection and _ACC_RE.match(collection)
+        if collection and _ACC_RE.fullmatch(collection)
         else SEARCH
     )
     body = await _get_json(
@@ -422,7 +424,7 @@ async def search(
 
 async def resolve(client: httpx.AsyncClient, resource_id: str) -> DataResource:
     acc = local_id(resource_id, "biostudies", strip=True)
-    if not _ACC_RE.match(acc):
+    if not _ACC_RE.fullmatch(acc):
         raise NotFoundError(f"malformed BioStudies id {resource_id!r}")
     try:
         body = await _get_json(

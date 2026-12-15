@@ -84,3 +84,41 @@ def test_a_publication_accno_is_a_pmid_only_in_ascii_digits(accno: str, pmid: st
     superscript or another script's digits are not a PubMed id."""
     section = {"subsections": [{"type": "Publication", "accno": accno}]}
     assert biostudies._publication(section) == (None, pmid)
+
+
+# --------------------------------------------------------------------------
+# A name matched by _ACC_RE is the whole string
+# --------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_a_collection_with_a_trailing_newline_is_not_put_in_the_url() -> None:
+    """``$`` also matches before a final newline, so "ArrayExpress\\n" passed the name
+    check, was put in the path, and httpx raised ``InvalidURL`` before any request: an
+    error that is none of the package's own. A name that fails the check falls back to
+    the cross-collection search, as one with a slash already did. Positive control: the
+    bare name still narrows the endpoint."""
+    seen: list[httpx.Request] = []
+    body = {"hits": [], "totalHits": 0}
+    async with httpx.AsyncClient(transport=_answer(body, seen)) as c:
+        await biostudies.search(c, "x", collection="ArrayExpress\n")
+        await biostudies.search(c, "x", collection="ArrayExpress")
+    assert [str(r.url).split("?")[0] for r in seen] == [
+        biostudies.SEARCH,
+        biostudies.COLLECTION_SEARCH.format(collection="ArrayExpress"),
+    ]
+
+
+@pytest.mark.asyncio
+async def test_an_accession_with_a_newline_inside_is_refused_before_the_network() -> None:
+    """resolve strips the id's ends; what is left must match in full. Positive control:
+    a well-formed id with whitespace around it resolves."""
+    from data_aggregator_mcp.errors import NotFoundError
+
+    seen: list[httpx.Request] = []
+    async with httpx.AsyncClient(transport=_answer({"accno": "E-X-1"}, seen)) as c:
+        with pytest.raises(NotFoundError, match="malformed BioStudies id"):
+            await biostudies.resolve(c, "biostudies:E-X-1\nE")
+        assert not seen
+        assert (await biostudies.resolve(c, "biostudies: E-X-1\n")).id == "biostudies:E-X-1"
+    assert len(seen) == 1
