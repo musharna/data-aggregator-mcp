@@ -897,3 +897,22 @@ async def test_an_author_list_with_a_serial_comma_resolves_to_its_names() -> Non
     async with _site(**{"/api/collections/657/": httpx.Response(200, json=body)}) as c:
         r = await neurovault.resolve(c, "neurovault:657")
     assert [a.name for a in r.creators] == ["Philippe Pinel", "Ann Lee", "Stanislas Dehaene"]
+
+
+async def test_a_number_too_long_to_be_a_collection_is_malformed_not_an_http_error() -> None:
+    """A collection number is a database integer: one of 70,000 digits named no collection
+    and was put into the URL whole, so httpx refused to build the request and its bare
+    ``InvalidURL`` escaped ``resolve`` (and the router) instead of a ``NotFoundError``."""
+    seen: list[httpx.Request] = []
+    async with _site(seen) as c:
+        assert (await neurovault.resolve(c, "neurovault:657")).id == "neurovault:657"  # control
+        with pytest.raises(NotFoundError, match=r"^\[NotFoundError\] NeuroVault has no collection"):
+            await neurovault.resolve(c, "neurovault:" + "9" * 20)  # the longest still asked
+        seen.clear()
+        for digits in (70_000, 21):
+            with pytest.raises(NotFoundError, match=r"^\[NotFoundError\] malformed NeuroVault id"):
+                await neurovault.resolve(c, "neurovault:" + "9" * digits)
+        router._RESOLVE_CACHE.clear()
+        with pytest.raises(NotFoundError, match=r"malformed NeuroVault id"):
+            await router.resolve(c, "neurovault:" + "9" * 70_000)
+    assert seen == []  # a malformed id asks for nothing

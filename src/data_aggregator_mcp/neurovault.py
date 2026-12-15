@@ -58,7 +58,9 @@ _SCAN = 1000
 # multi-word search empties it.
 REQUIRES_EVERY_WORD = True
 # A collection id is digits; a private collection's key is 8 capital letters (UPUDTUZJ).
-_KEY = re.compile(r"\d+|[A-Z]{8}")
+# The id is a database integer: past 20 digits (int64 is 19) it names no collection, and
+# one long enough no longer fits in a URL (httpx refuses it as InvalidURL).
+_KEY = re.compile(r"\d{1,20}|[A-Z]{8}")
 _ROW_LINK = re.compile(r'<a href="/collections/(\d+)/">(.*)</a>', re.DOTALL)
 # Every image listing page, and every file, is on NeuroVault (the API writes http://).
 _ON_HOST = re.compile(r"https?://neurovault\.org/")
