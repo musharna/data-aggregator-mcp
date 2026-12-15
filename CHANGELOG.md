@@ -51,6 +51,12 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **`operate` returns rows from files with date, timestamp, decimal or binary
+  columns.** `head`, `sql` and `preview` handed the tool layer the date, Decimal and
+  bytes objects the engines produce, which JSON cannot encode, so any such file failed
+  with `Object of type date is not JSON serializable`; a MAP keyed by one failed with a
+  bare `TypeError`. Each such value now reads as its text (`2024-01-02`,
+  `2024-01-02 03:04:05`, `1.25`), the form `peek` already gives a column's min/max in.
 - **The README and docs match what the server serves.** The README's opening line
   said 21 sources where `list_sources` lists 23 (a test now pins every count in the
   README to the catalog). `docs/reference.md` named the Claude Code prompt commands

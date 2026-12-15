@@ -74,19 +74,47 @@ def _source_size(url: str) -> int | None:
     return sourceio.size(url)
 
 
+_JSON_KEYS = (str, int, float, bool, type(None))  # the dict keys json.dumps accepts
+
+
+def _json_safe(value: object) -> object:
+    """``value`` with every part JSON has no form for given its ``str()``.
+
+    The engines hand back the date, datetime, Decimal and bytes objects of a file's
+    typed columns, and a MAP column as a dict keyed by them; the tool layer encodes the
+    result with plain ``json.dumps``, which refuses all of these (a key even with
+    ``default=``). ``str()`` is the text the byte cap below always measured a row by, and
+    the form peek gives a column's min/max in.
+    """
+    if isinstance(value, dict):
+        return {
+            (k if isinstance(k, _JSON_KEYS) else str(k)): _json_safe(v) for k, v in value.items()
+        }
+    if isinstance(value, list | tuple):
+        return [_json_safe(v) for v in value]
+    if isinstance(value, _JSON_KEYS):
+        return value
+    return str(value)
+
+
 def _cap_result_bytes(result: dict) -> dict:
-    """Trim a rows-bearing result so its JSON payload stays under RESULT_BYTE_CAP,
-    setting ``truncated`` when rows are dropped. The row cap bounds count; this
-    bounds total bytes (1000 wide rows can still be large)."""
+    """Make a rows-bearing result's rows JSON-encodable and trim them so their JSON
+    stays under RESULT_BYTE_CAP, setting ``truncated`` when rows are dropped. The row
+    cap bounds count; this bounds total bytes (1000 wide rows can still be large)."""
     import json
 
+    if not result.get("rows"):
+        return result
+    kept: list = []
     total = 0
-    for i, row in enumerate(result.get("rows") or ()):
-        total += len(json.dumps(row, default=str).encode())
+    for row in result["rows"]:
+        safe = _json_safe(row)
+        total += len(json.dumps(safe).encode())
         if total > RESULT_BYTE_CAP:
-            result["rows"] = result["rows"][:i]
             result["truncated"] = True
             break
+        kept.append(safe)
+    result["rows"] = kept
     return result
 
 
