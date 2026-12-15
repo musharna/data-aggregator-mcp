@@ -9,8 +9,9 @@ lives in linked SRA runs.
 
 from __future__ import annotations
 
+import functools
 import logging
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from typing import Any
 
@@ -186,12 +187,20 @@ def _normalize_bioproject(doc: dict[str, Any]) -> DataResource:
     )
 
 
-_NORMALIZERS = {"gds": _normalize_geo, "sra": _normalize_sra, "bioproject": _normalize_bioproject}
+_READERS = {"gds": _normalize_geo, "sra": _normalize_sra, "bioproject": _normalize_bioproject}
 
 
 def _normalize(db: str, doc: dict[str, Any]) -> DataResource:
     with _reading(db, doc):
-        return _NORMALIZERS[db](doc)
+        return _READERS[db](doc)
+
+
+# One normalizer per db for other adapters (PubMed's elinked summaries). Each goes through
+# ``_reading``: the bare readers raise the private ``_Unreadable``, which escaped PubMed's
+# resolve where search and resolve here raise ``UpstreamUnavailableError``.
+_NORMALIZERS: dict[str, Callable[[dict[str, Any]], DataResource]] = {
+    db: functools.partial(_normalize, db) for db in _READERS
+}
 
 
 async def _search_db(

@@ -7,8 +7,11 @@ Each test stubs ``_eutils`` (no network). The live summary shapes come from
 
 from __future__ import annotations
 
-from data_aggregator_mcp import omics
-from tests.test_omics_answers import _GDS
+import pytest
+
+from data_aggregator_mcp import omics, pubmed
+from data_aggregator_mcp.errors import UpstreamUnavailableError
+from tests.test_omics_answers import _BIOPROJECT, _GDS, _SRA
 
 
 class _NCBI:
@@ -71,3 +74,42 @@ async def test_a_summary_dated_in_superscript_digits_reads_without_a_year(monkey
     _NCBI(monkeypatch, {"gds": ["6063"]}, {"6063": _GDS})
     _total, recs = await omics.search_subsource(None, "geo", "q")
     assert [(r.id, r.year) for r in recs] == [("geo:GDS6063", 2016)]
+
+
+# --- _NORMALIZERS, the table PubMed reads -----------------------------------------------
+
+
+def test_every_normalizer_in_the_shared_table_refuses_as_upstream_trouble() -> None:
+    """PubMed normalizes elinked summaries through ``omics._NORMALIZERS``, which held the
+    bare normalizers: an unreadable summary escaped as the private ``_Unreadable``, not
+    the ``UpstreamUnavailableError`` the same summary raises through search and resolve.
+    Positive control: each live summary reads through the table."""
+    bad = {
+        "gds": {**_GDS, "accession": ["GDS6063"]},
+        "sra": {**_SRA, "expxml": "<Summary/>"},
+        "bioproject": {**_BIOPROJECT, "project_acc": ""},
+    }
+    live = {"gds": _GDS, "sra": _SRA, "bioproject": _BIOPROJECT}
+    for db, doc in bad.items():
+        with pytest.raises(UpstreamUnavailableError, match=rf"NCBI esummary \({db}\) answered"):
+            omics._NORMALIZERS[db](doc)
+        assert omics._NORMALIZERS[db](live[db]) == omics._normalize(db, live[db])
+
+
+async def test_pubmed_elink_refuses_an_unreadable_linked_summary_by_name(monkeypatch) -> None:
+    """The caller's view: a paper whose elinked SRA summary cannot be read raised the
+    private ``_Unreadable`` out of ``pubmed._links_via_elink``. Positive control: a
+    readable link becomes the id the omics adapter resolves."""
+    ncbi = _NCBI(monkeypatch, {}, {_SRA["uid"]: _SRA})
+
+    async def sra_only(client, *, dbfrom, db, ids):
+        return [_SRA["uid"]] if db == "sra" else []
+
+    monkeypatch.setattr(pubmed._eutils, "elink", sra_only)
+    monkeypatch.setattr(pubmed._eutils, "esummary", ncbi._esummary)
+    links, cut = await pubmed._links_via_elink(None, "1")
+    assert [link.target_id for link in links] == ["sra:SRX35511800"]
+    assert cut is None
+    ncbi.docs[_SRA["uid"]] = {**_SRA, "expxml": "<Summary/>"}
+    with pytest.raises(UpstreamUnavailableError, match=r"uid '47143239': expxml names no"):
+        await pubmed._links_via_elink(None, "1")

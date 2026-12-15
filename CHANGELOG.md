@@ -56,6 +56,10 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   "digits" (`str.isdigit`), which includes `²⁰²⁶`, then could not convert them, so
   such a date escaped as a bare `ValueError`. It now reads decimal digits only; the
   record is listed without a year.
+- **A PubMed resolve whose linked GEO/SRA/BioProject summary cannot be read reports
+  NCBI trouble.** It raised the omics adapter's private `_Unreadable` exception
+  instead of the `UpstreamUnavailableError` (naming the db and uid) that search and
+  resolve raise for the same summary.
 - **The README and docs match what the server serves.** The README's opening line
   said 21 sources where `list_sources` lists 23 (a test now pins every count in the
   README to the catalog). `docs/reference.md` named the Claude Code prompt commands
