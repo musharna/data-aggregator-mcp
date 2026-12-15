@@ -51,6 +51,13 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **`operate` `schema` and `preview` read a CSV with `\r` line endings.** A file
+  saved with classic-Mac line endings, which `head` and `sql` already read, failed
+  both with "new-line character seen in unquoted field". A header wider than the
+  64 KB read is now flagged `truncated` when a quoted name in it holds a line break
+  (it was listed cut, unflagged, and preview named its last column with a stray
+  `_`), and no longer flagged when the read ends between the `\r` and `\n` of the
+  header's own line break.
 - **The README and docs match what the server serves.** The README's opening line
   said 21 sources where `list_sources` lists 23 (a test now pins every count in the
   README to the catalog). `docs/reference.md` named the Claude Code prompt commands

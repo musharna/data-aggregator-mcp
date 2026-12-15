@@ -62,16 +62,37 @@ def _read_head_text(url: str, n: int) -> tuple[str, bool]:
     return raw[:n].decode(sourceio.text_encoding(raw), "replace"), len(raw) > n
 
 
+def _lines(text: str) -> io.StringIO:
+    """``text`` for a ``csv`` reader. ``newline=""`` splits on ``\\r``, ``\\n`` and
+    ``\\r\\n`` and keeps each, as the csv module requires: split on ``\\n`` alone, a
+    file with classic-Mac ``\\r`` line endings was one line the reader refused."""
+    return io.StringIO(text, newline="")
+
+
+def _header(head: str, capped: bool, delimiter: str) -> tuple[list[str], bool]:
+    """The window's header names, and whether the window ends inside the header.
+
+    Decided by parsing, not by looking for a line break: ``\\r`` ends a record too,
+    and a line break inside a quoted name does not. The cut mark (see
+    ``_preview_csv``) appended to a cut window joins the header when the header runs
+    to the window's end, and is a record of its own after a whole one."""
+    names = next(csv.reader(_lines(head), delimiter=delimiter), [])
+    if not capped:
+        return names, False
+    marked = csv.reader(_lines(head + _CUT_MARK), delimiter=delimiter)
+    next(marked)
+    return names, next(marked, None) is None
+
+
 def _schema_csv(url: str, file: str) -> dict:
     head, capped = _read_head_text(url, _CSV_SNIFF_BYTES)
-    reader = csv.reader(io.StringIO(head), delimiter=_delimiter(file))
-    header = next(reader, [])
+    header, header_cut = _header(head, capped, _delimiter(file))
     out: dict = {
         "format": _format(file),
         "columns": [{"name": h, "type": "string"} for h in header],
         "row_estimate": None,
     }
-    if capped and "\n" not in head:
+    if header_cut:
         out["truncated"] = True  # the header itself is wider than the sniff window
     return out
 
@@ -99,18 +120,21 @@ def _preview_parquet(url: str, n: int) -> dict:
 
 def _preview_csv(url: str, file: str, n: int) -> dict:
     head, capped = _read_head_text(url, _CSV_SNIFF_BYTES)
-    # A cut window's last record is half a row: cut mid-line, or at a line break inside
-    # a quoted field, which does not end a row. A mark appended after the cut becomes a
-    # record of its own when the window happens to end a row, joins the half row when
-    # it does not: either way the last record is no row. Without a line break the
-    # window is all header, and the mark would join a column name.
-    cut = capped and "\n" in head
-    text = head + _CUT_MARK if cut else head
-    reader = csv.DictReader(io.StringIO(text), delimiter=_delimiter(file))
-    rows = [dict(row) for row in itertools.islice(reader, n)]
-    if cut and next(reader, None) is None:
-        rows = rows[:-1]
-    cols = [{"name": h, "type": "string"} for h in (reader.fieldnames or [])]
+    delimiter = _delimiter(file)
+    header, header_cut = _header(head, capped, delimiter)
+    rows: list[dict] = []
+    if not header_cut:
+        # A cut window's last record is half a row: cut mid-line, or at a line break
+        # inside a quoted field, which does not end a row. A mark appended after the
+        # cut becomes a record of its own when the window happens to end a row, joins
+        # the half row when it does not: either way the last record is no row. A
+        # window cut inside the header has no rows, and the mark would join a name.
+        text = head + _CUT_MARK if capped else head
+        reader = csv.DictReader(_lines(text), delimiter=delimiter)
+        rows = [dict(row) for row in itertools.islice(reader, n)]
+        if capped and next(reader, None) is None:
+            rows = rows[:-1]
+    cols = [{"name": h, "type": "string"} for h in header]
     out: dict = {"format": _format(file), "columns": cols, "rows": rows, "row_estimate": None}
     if capped and len(rows) < n:
         # The sniff window ran out before `n` rows: say so rather than let a short
