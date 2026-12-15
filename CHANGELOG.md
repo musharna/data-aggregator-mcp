@@ -403,6 +403,10 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - A search run with `provenance=true` left a failed DataCite or Zenodo deposits stream
   out of the Run Crate's failed sources, so the crate named the run as complete for that
   source.
+- A search run with `provenance=true` also left out a failed GEO, SRA or BioProject
+  plurals stream (`omics/geo/plurals`, the records only a word's plural adds), so a
+  database whose plurals query failed and whose own query found nothing was missing from
+  the crate's `sources_queried`. The failure was still listed under `errors`.
 
 ## [0.72.0] - 2026-10-15
 

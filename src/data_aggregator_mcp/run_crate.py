@@ -99,7 +99,9 @@ def _failed_source(key: str) -> str | None:
     adapter, ``<adapter>/<sub>`` (``omics/sra``, whose records say ``sra``), or, for a
     stream the router splits off one adapter's search, ``<adapter>/<split>`` (``title``
     for a ``TITLE_FIELD``, ``deposits`` for a ``DEPOSIT_CLAUSE``, ``any`` for an
-    ``ANY_WORD_FILL``), with ``#v<n>``
+    ``ANY_WORD_FILL``), or, for what the plurals add to a sub-source of an adapter
+    declaring ``PLURAL_STREAM``, ``<adapter>/<sub>/plurals`` (``omics/geo/plurals``, whose
+    records say ``geo``), with ``#v<n>``
     appended for a multi-query variant (``router._source_streams``). Every
     other key is a note about the run (``filters``, ``semantic``, ``query_syntax``,
     ``understand``, ``multi_query``) or a failed ontology lookup (``taxonomy``,
@@ -113,6 +115,9 @@ def _failed_source(key: str) -> str | None:
         return None
     if not sub_mark or (sub in _SPLITS and getattr(adapter, _SPLITS[sub], None)):
         return name
+    sub, plural_mark, plural = sub.partition("/")
+    if plural_mark and (plural != "plurals" or not getattr(adapter, "PLURAL_STREAM", None)):
+        return None
     return sub if sub in getattr(adapter, "SUBSOURCES", ()) else None
 
 

@@ -300,10 +300,12 @@ def test_failed_source_reads_only_stream_keys(key: str, source: str | None) -> N
     assert run_crate._failed_source(key) == source
 
 
+@pytest.mark.parametrize("plural_streams", [False, True])
 @pytest.mark.parametrize("vi", [None, 3])
-def test_failed_source_names_every_real_router_stream(vi: int | None) -> None:
+def test_failed_source_names_every_real_router_stream(vi: int | None, plural_streams: bool) -> None:
     """Drift guard: the keys come from the router's own stream builder, so a change in
-    how it labels a failed stream fails here instead of silently dropping the source."""
+    how it labels a failed stream fails here instead of silently dropping the source.
+    A fresh search builds its streams with ``plural_streams`` on, so both are covered."""
     streams = router._source_streams(
         None,  # type: ignore[arg-type]  # the calls are only built, never awaited
         sources.ADAPTERS,
@@ -314,7 +316,7 @@ def test_failed_source_names_every_real_router_stream(vi: int | None) -> None:
         plurals=True,
         title_tier=True,
         deposit_tier=True,
-        plural_streams=False,
+        plural_streams=plural_streams,
         any_words=True,
         vi=vi,
     )
@@ -329,6 +331,11 @@ def test_failed_source_names_every_real_router_stream(vi: int | None) -> None:
         assert named["datacite/any"] == "datacite"
     assert named[f"omics/sra{suffix}"] == "sra"
     assert named[f"literature/openaire{suffix}"] == "openaire"
+    # What the plurals add for a sub-database is that sub-database, not "no source".
+    assert (f"omics/sra/plurals{suffix}" in named) is plural_streams
+    if plural_streams:
+        assert named[f"omics/sra/plurals{suffix}"] == "sra"
+        assert named[f"omics/geo/plurals{suffix}"] == "geo"
     # every stream the router can fail is named as a source
     assert None not in named.values()
     assert len(named) == len(streams)
@@ -365,6 +372,37 @@ def test_sources_queried_lists_sources_not_run_notes() -> None:
     g = _graph(run_crate.render(sr, now=NOW))
     disclosed = {g[ref["@id"]]["name"]: g[ref["@id"]]["value"] for ref in action["error"]}
     assert disclosed == sr.errors
+
+
+@pytest.mark.parametrize(
+    ("key", "source"),
+    [
+        ("omics/geo/plurals", "geo"),
+        ("omics/bioproject/plurals#v2", "bioproject"),
+        # only a sub-database of an adapter that splits its plurals off has such a stream
+        ("literature/pubmed/plurals", None),
+        ("omics/nope/plurals", None),
+        ("omics//plurals", None),
+        ("omics/geo/other", None),
+        ("omics/geo/plurals/plurals", None),
+        ("omics/geo/plurals#vx", None),
+        ("zenodo/plurals", None),
+        ("zenodo/title/plurals", None),
+    ],
+)
+def test_failed_source_reads_a_plurals_stream_key(key: str, source: str | None) -> None:
+    assert run_crate._failed_source(key) == source
+
+
+def test_a_failed_plurals_stream_names_its_database_as_queried() -> None:
+    """A search whose GEO plurals stream failed, and whose GEO query returned nothing,
+    still had GEO take part: the crate names it, beside the hit sources."""
+    sr = _search_result(errors={"omics/geo/plurals": "ReadTimeout: slow"})
+    action = _graph(run_crate.render(sr, now=NOW))["#search-action"]
+    assert action["sources_queried"] == ["datacite", "geo", "zenodo"]
+    # control: without the failure GEO took no observable part, so it is not named
+    clean = _graph(run_crate.render(_search_result(), now=NOW))["#search-action"]
+    assert clean["sources_queried"] == ["datacite", "zenodo"]
 
 
 def test_sources_queried_from_failures_alone() -> None:
