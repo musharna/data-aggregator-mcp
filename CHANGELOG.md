@@ -113,6 +113,14 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `ValidationError`. Each is now retried, then reported as `UpstreamUnavailableError`
   naming the CELLxGENE call. Search still drops a row that is not an object or names
   no collection.
+- **One odd Hugging Face record no longer breaks the search page or the resolve.** A
+  file name holding a lone surrogate (JSON `"\ud800"`), which no URL can carry, and a
+  `createdAt` starting with non-ASCII digits (`²⁰²²`) each escaped as a bare
+  `UnicodeEncodeError` or `ValueError` that lost every other hit. The file is now
+  left out and named in the record's `truncated.files`; the year is left empty. An
+  empty licence (a `license:` tag, or `""` first in the card's list) no longer hides
+  the licence after it, and a download or like count of `true` or `false` is no
+  longer read as 1 or 0.
 
 ### Security
 

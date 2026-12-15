@@ -19,6 +19,9 @@ PREFIXES = {"hf"}
 # A dataset id is [owner/]name of ASCII letters, digits, "_", "." and "-", each part
 # starting alphanumeric; the Hub forbids "..". It goes into the URL path.
 _DATASET_ID_RE = re.compile(r"[A-Za-z0-9][\w.-]*(?:/[A-Za-z0-9][\w.-]*)?", re.ASCII)
+# The year of an ISO ``createdAt``. ``str.isdigit`` also passes Unicode digits ("²⁰²²")
+# that ``int`` rejects, so the four characters are matched as ASCII digits.
+_YEAR_RE = re.compile(r"[0-9]{4}")
 DEFAULT_SIZE = 10
 MAX_SIZE = 50
 # search serves page 1 only (``if offset`` below), so list_sources omits ``cursor``.
@@ -74,21 +77,27 @@ def _check_datasets(body: list) -> None:
 
 def _license(tags: list[str], card: dict | None) -> str | None:
     for t in tags:
-        if t.startswith("license:"):
-            return t.split(":", 1)[1] or None
+        if t.startswith("license:") and (value := t.split(":", 1)[1]):
+            return value
     # The card is the uploader's YAML: a licence id or a list of them (live,
     # priyank-m/SROIE_2019_text_recognition: `license: []`). The Hub tags each listed
-    # licence, so the loop above answers for any list that is not empty.
+    # licence, so the loop above answers for any list that is not empty. An empty value,
+    # in a tag or the list, names no licence and does not hide the next one.
     lic = (card or {}).get("license")
-    if isinstance(lic, list):
-        lic = lic[0] if lic else None
-    return lic if isinstance(lic, str) and lic else None
+    listed = lic if isinstance(lic, list) else [lic]
+    return next((x for x in listed if isinstance(x, str) and x), None)
+
+
+def _count(v: object) -> int | None:
+    """A count the Hub reports, or None. ``bool`` subclasses ``int``, so ``true`` passes
+    the type check in ``_FIELDS``; it is no number of downloads or likes."""
+    return v if isinstance(v, int) and not isinstance(v, bool) else None
 
 
 def _metrics(d: dict[str, Any]) -> Metrics | None:
     """Pull HF's downloads/likes. Returns None when neither is present so the
     field stays absent rather than a zero-filled object."""
-    dls, likes = d.get("downloads"), d.get("likes")
+    dls, likes = _count(d.get("downloads")), _count(d.get("likes"))
     if dls is None and likes is None:
         return None
     return Metrics(downloads=dls, likes=likes)
@@ -98,17 +107,15 @@ def _normalize(d: dict[str, Any]) -> DataResource:
     ds_id = d["id"]
     tags = d.get("tags") or []
     created = d.get("createdAt")
-    year = int(created[:4]) if created and created[:4].isdigit() else None
+    m = _YEAR_RE.match(created) if created else None
+    year = int(m.group()) if m else None
     author = d.get("author")
-    # The file path is escaped as huggingface_hub's own hf_hub_url escapes it: a space
-    # made the URL invalid, and '#', '?' or '%' in a name requested a different file.
-    files = [
-        FileEntry(
-            name=s["rfilename"], url=f"{FILE_BASE}/{ds_id}/resolve/main/{quote(s['rfilename'])}"
-        )
-        for s in (d.get("siblings") or [])
-        if s.get("rfilename") and s["rfilename"] != ".gitattributes"
-    ]
+    files, unnamed = _files(ds_id, d.get("siblings") or [])
+    truncated = (
+        {"files": f"{len(unnamed)} file(s) left out, their names not UTF-8: {unnamed!a:.200}"}
+        if unnamed
+        else {}
+    )
     return DataResource(
         id=f"hf:{ds_id}",
         source="huggingface",
@@ -122,7 +129,28 @@ def _normalize(d: dict[str, Any]) -> DataResource:
         metrics=_metrics(d),
         last_updated=d.get("lastModified"),
         files=files,
+        truncated=truncated,
     )
+
+
+def _files(ds_id: str, siblings: list[dict[str, Any]]) -> tuple[list[FileEntry], list[str]]:
+    """The listed files, and the names no URL can carry. The path is escaped as
+    huggingface_hub's own hf_hub_url escapes it: a space made the URL invalid, and '#',
+    '?' or '%' in a name requested a different file. JSON can escape a lone surrogate
+    ("\\ud800"), which has no UTF-8 form, so that one file is left out, not the record."""
+    files: list[FileEntry] = []
+    unnamed: list[str] = []
+    for s in siblings:
+        name = s.get("rfilename")
+        if not name or name == ".gitattributes":
+            continue
+        try:
+            path = quote(name)
+        except UnicodeEncodeError:
+            unnamed.append(name)
+            continue
+        files.append(FileEntry(name=name, url=f"{FILE_BASE}/{ds_id}/resolve/main/{path}"))
+    return files, unnamed
 
 
 async def search(
