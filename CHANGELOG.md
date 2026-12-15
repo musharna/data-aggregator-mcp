@@ -133,6 +133,13 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `LLM_API_KEY` (or either key) that crossed the 200-character cut, since the LLM
   warning removed the key only after cutting. Each key is now replaced with
   `<EMBEDDING_API_KEY>` or `<LLM_API_KEY>` before the answer is cut.
+- **An NCBI error no longer quotes `NCBI_API_KEY`.** NCBI names the key it was sent
+  back in its refusals (a key it does not accept, its rate-limit answer), and the
+  error an NCBI search, summary or link lookup raised quoted the start of that answer,
+  key and all, into the tool result and the log. The key is now replaced with
+  `<NCBI_API_KEY>` before the answer is cut. The full-record fetch (`efetch`, used for
+  PubMed abstracts and taxonomy) still quotes an error answer unredacted; it runs only
+  after a search or summary has accepted the same key.
 
 ## [0.76.0] - 2026-11-13
 
