@@ -290,6 +290,48 @@ async def test_every_value_reaches_the_caller_as_json() -> None:
     json.loads(json.dumps(out, allow_nan=False))
 
 
+@pytest.mark.parametrize(
+    ("expr", "wire"),
+    [
+        ("1", "INTEGER"),
+        ("'0101'::BIT", "BIT"),
+        ("'a'::ENUM('a', 'b')", "ENUM('a', 'b')"),
+        ("DATE '2024-01-02'", "VARCHAR"),
+        ("1.5::DECIMAL(2,1)", "VARCHAR"),
+        ("[1, 2]", "INTEGER[]"),
+        ("[DATE '2024-01-02']", "VARCHAR[]"),
+        ("[1]::INTEGER[1]", "INTEGER[1]"),
+        ("[DATE '2024-01-02']::DATE[1]", "VARCHAR[1]"),
+        ("MAP {DATE '2024-01-02': [1]}", "MAP(VARCHAR, INTEGER[])"),
+        ("MAP {1: DATE '2024-01-02'}", "MAP(INTEGER, VARCHAR)"),
+        ("{'a': DATE '2024-01-02', 'b c': 1}", 'STRUCT(a VARCHAR, "b c" INTEGER)'),
+        ("1::UNION(i INTEGER, d DATE)", "UNION(i INTEGER, d VARCHAR)"),
+        ("(1, 2)", "STRUCT(INTEGER, INTEGER)"),
+        # An unnamed struct has no names to rebuild it with: the whole value is text.
+        ("(1, DATE '2024-01-02')", "VARCHAR"),
+    ],
+)
+def test_wire_type_casts_each_leaf_json_cannot_hold_and_keeps_the_shape(expr, wire) -> None:
+    [t] = duckdb.sql(f"SELECT {expr}").types
+    assert str(duckquery._wire_type(t)) == wire
+    assert (duckquery._wire_type(t) == t) is (str(t) == wire)
+
+
+async def test_a_union_an_array_and_an_unnamed_struct_reach_the_caller_as_json() -> None:
+    out = await duckquery.run_sql(
+        PARQUET_URL,
+        "sample.parquet",
+        "SELECT 1::UNION(i INT, d DATE) AS u1, DATE '2024-01-02'::UNION(i INT, d DATE) AS u2, "
+        "[DATE '2024-01-02']::DATE[1] AS a, (1, DATE '2024-01-02') AS r, (1, 2) AS p",
+    )
+    assert out["rows"] == [
+        {"u1": 1, "u2": "2024-01-02", "a": ("2024-01-02",), "r": "(1, 2024-01-02)", "p": (1, 2)}
+    ]
+    assert json.loads(json.dumps(out["rows"])) == [
+        {"u1": 1, "u2": "2024-01-02", "a": ["2024-01-02"], "r": "(1, 2024-01-02)", "p": [1, 2]}
+    ]
+
+
 async def test_a_dated_csv_crosses_the_wire(tmp_path, monkeypatch) -> None:
     """End to end through the server's tool call: DuckDB reads an ISO date column of a
     CSV as DATE, and the head of such a file was an error result, not rows."""

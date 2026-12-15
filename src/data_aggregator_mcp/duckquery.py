@@ -265,8 +265,11 @@ def _wire_type(t: Any) -> Any:
         # A union's first child is its tag. An unnamed struct, ``(1, 2)``, has no names
         # to rebuild it with, so it falls through to its text.
         members = t.children[1:] if kind == "union" else t.children
+        wired = [(name, _wire_type(child)) for name, child in members]
+        if all(w == child for (_, w), (_, child) in zip(wired, members, strict=True)):
+            return t
         if all(name for name, _ in members):
-            fields = {name: _wire_type(child) for name, child in members}
+            fields = dict(wired)
             return duckdb.union_type(fields) if kind == "union" else duckdb.struct_type(fields)
     return duckdb.sqltype(_VARCHAR)
 
