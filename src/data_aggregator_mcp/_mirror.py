@@ -21,6 +21,7 @@ element type and shared with multi-db adapters; everything here is specific to
 
 from __future__ import annotations
 
+import hashlib
 import itertools
 import re
 from collections.abc import Callable
@@ -186,10 +187,24 @@ def fingerprint_key(r: DataResource) -> tuple[str, str, int] | None:
     return (title, author, r.year)
 
 
+# The ``algo:hex`` of zero bytes under each algorithm an adapter reports. An empty file (a
+# ``.gitkeep``, an empty README) is in many unrelated deposits, so its checksum is no
+# evidence that two records hold the same data.
+_EMPTY_DIGESTS = frozenset(
+    f"{algo}:{hashlib.new(algo, usedforsecurity=False).hexdigest()}"
+    for algo in ("md5", "sha1", "sha224", "sha256", "sha384", "sha512")
+)
+
+
 def checksums(r: DataResource) -> set[str]:
     """Full ``algo:hex`` checksum strings present on a record's files (byte-level
-    identity signal)."""
-    return {f.checksum for f in r.files if f.checksum}
+    identity signal), leaving out every file that holds no bytes: one declared
+    ``size`` 0 or whose checksum is the empty input's, in either case."""
+    return {
+        f.checksum
+        for f in r.files
+        if f.checksum and f.size != 0 and f.checksum.lower() not in _EMPTY_DIGESTS
+    }
 
 
 def survivor_rank(r: DataResource) -> tuple[bool, bool]:
@@ -214,8 +229,8 @@ def collapse_mirrors(records: list[DataResource]) -> list[DataResource]:
     other members.
 
     A mirror is a copy in ANOTHER repository, so only records of different sources
-    match: two share ANY full ``algo:hex`` file checksum (byte-identical → the same
-    data) OR the same ``fingerprint_key`` (normalized-title + first-author name +
+    match: two share ANY full ``algo:hex`` checksum of a non-empty file
+    (byte-identical → the same data; see ``checksums``) OR the same ``fingerprint_key`` (normalized-title + first-author name +
     year, all present). Title-only or partial matches never match. Matches chain
     (A~B, B~C puts A, B, C in one group).
 

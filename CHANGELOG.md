@@ -58,6 +58,11 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   dropped. Such a link is now ignored and the record is keyed by its own DOI or
   its next link. A DOI written as a resolver URL is now the same deposit as the
   bare DOI.
+- **`collapse_mirrors` no longer folds two datasets that each hold an empty
+  file.** Mirrors are matched on any shared file checksum, and an empty file (a
+  `.gitkeep`, an empty README) has the same checksum in every deposit, so two
+  unrelated datasets from different repositories folded into one hit. A file
+  declared 0 bytes, or whose checksum is that of no bytes, no longer counts.
 - **The README and docs match what the server serves.** The README's opening line
   said 21 sources where `list_sources` lists 23 (a test now pins every count in the
   README to the catalog). `docs/reference.md` named the Claude Code prompt commands

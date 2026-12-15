@@ -3,6 +3,8 @@ bad input beside the legitimate one."""
 
 from __future__ import annotations
 
+import hashlib
+
 import pytest
 
 from data_aggregator_mcp import _mirror
@@ -81,3 +83,37 @@ def test_an_own_doi_naming_nothing_does_not_key_the_record() -> None:
     assert _mirror.deposit_key(own) == _mirror.deposit_key(pointer) == "doi:10.6084/m9.x"
     assert _mirror.dedup_by_deposit([pointer, own]) == [own]
     assert _mirror.dedup_by_doi([own, _rec("zenodo:9", "zenodo", doi="10.6084/m9.x")]) == [own]
+
+
+# --- a checksum of no bytes ------------------------------------------------------------
+
+EMPTY_DIGESTS = [
+    f"{algo}:{hashlib.new(algo, b'').hexdigest()}" for algo in ("md5", "sha1", "sha256", "sha512")
+]
+
+
+@pytest.mark.parametrize("digest", [*EMPTY_DIGESTS, EMPTY_DIGESTS[0].upper()])
+def test_a_shared_empty_file_does_not_make_two_datasets_mirrors(digest: str) -> None:
+    """Two unrelated deposits that each hold an empty file (a ``.gitkeep``, an empty
+    README) shared its checksum, so ``collapse_mirrors`` folded one into the other and
+    the second dataset vanished from the page."""
+    a = _rec("zenodo:1", "zenodo", files=(FileEntry(name=".gitkeep", checksum=digest),))
+    b = _rec("dryad:2", "dryad", files=(FileEntry(name="empty.txt", checksum=digest),))
+    assert _mirror.checksums(a) == set()
+    assert [r.id for r in _mirror.collapse_mirrors([a, b])] == ["zenodo:1", "dryad:2"]
+
+
+def test_a_file_declared_empty_identifies_nothing_but_a_shared_data_file_does() -> None:
+    """A size of 0 says no bytes whatever the checksum reads; a non-empty file shared by
+    two sources is still a mirror (positive control)."""
+    empty = FileEntry(name="x", size=0, checksum="md5:0123456789abcdef0123456789abcdef")
+    data = FileEntry(name="d.csv", size=10, checksum="md5:fedcba9876543210fedcba9876543210")
+    a = _rec("zenodo:1", "zenodo", files=(empty,))
+    b = _rec("dryad:2", "dryad", files=(empty,))
+    assert [r.id for r in _mirror.collapse_mirrors([a, b])] == ["zenodo:1", "dryad:2"]
+    a2 = _rec("zenodo:1", "zenodo", files=(empty, data))
+    b2 = _rec("dryad:2", "dryad", files=(data,))
+    assert _mirror.checksums(a2) == {data.checksum}
+    out = _mirror.collapse_mirrors([a2, b2])
+    assert [r.id for r in out] == ["zenodo:1"]
+    assert [m.id for m in out[0].mirrors] == ["dryad:2"]
