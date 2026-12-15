@@ -628,6 +628,9 @@ def _check_prompt_args(name: str, args: dict[str, str]) -> None:
 
 def prompt_text(name: str, args: dict[str, str]) -> str:
     _check_prompt_args(name, args)
+    # Values render trimmed, so a blank optional argument renders as absent: the reading of
+    # blank that _check_prompt_args gives a required one, applied to every argument.
+    args = {k: v.strip() for k, v in args.items()}
     if name == "find_data":
         topic = args["topic"]
         organism = args.get("organism")

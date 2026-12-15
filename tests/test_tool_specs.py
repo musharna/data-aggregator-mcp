@@ -361,3 +361,21 @@ def test_search_description_says_which_every_word_sources_also_search_some_words
     assert _labels_in(desc.split(" match only records holding every query word")[0], every) == every
     assert _labels_in(also[1], every) == fill
     assert _labels_in(short[1], every) == every - fill
+
+
+def test_a_blank_optional_prompt_argument_is_absent_and_values_render_trimmed():
+    """A blank required argument is refused because it would render "find datasets about: .",
+    but a blank optional one rendered too: organism="   " told the model to pass
+    organism='   ', a filter that matches nothing. And a value's own surrounding whitespace
+    was pasted in, so a topic ending in a newline broke its sentence ("about: maize\\n.").
+    A blank optional argument renders as if absent; every value renders trimmed."""
+    bare = tool_specs.prompt_text("find_data", {"topic": "maize"})
+    assert tool_specs.prompt_text("find_data", {"topic": "maize", "organism": " \t\n"}) == bare
+    assert "organism=" not in bare
+    # Positive control: a real organism is still offered, trimmed.
+    named = tool_specs.prompt_text("find_data", {"topic": " maize\n", "organism": " Zea mays "})
+    assert "find datasets about: maize. Pass organism='Zea mays' to expand" in named
+    paper = tool_specs.prompt_text("data_behind_paper", {"paper": "\t10.1038/x \n"})
+    assert paper.startswith("Find the data behind '10.1038/x'. If it is")
+    need = tool_specs.prompt_text("search_resolve_fetch", {"need": " RNA-seq of maize\n"})
+    assert need.startswith("Goal: RNA-seq of maize. 1) `search`")

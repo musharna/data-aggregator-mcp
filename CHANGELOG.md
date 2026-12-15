@@ -51,6 +51,11 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **A blank optional prompt argument no longer reaches the prompt text.** The
+  `find_data` prompt given `organism="   "` told the model to pass `organism='   '`,
+  a filter that matches nothing; it now renders as if no organism were given. Every
+  prompt argument also renders trimmed, so a topic ending in a newline no longer
+  breaks its sentence.
 - **The README and docs match what the server serves.** The README's opening line
   said 21 sources where `list_sources` lists 23 (a test now pins every count in the
   README to the catalog). `docs/reference.md` named the Claude Code prompt commands
