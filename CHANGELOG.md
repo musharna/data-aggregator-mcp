@@ -71,6 +71,11 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `literature` search reported `literature/openaire` as failed and every
   `openaire:` id failed to resolve. The adapter now calls v2, which serves the
   same records, paging limits and errors.
+- **An OpenAIRE abstract keeps the text beside a `<` or `>`.** Markup was
+  stripped as anything from a `<` to the next `>`, so "p < 0.05 when dose > 2"
+  read as "p 2". Only a real tag (`<` then a letter, `!` or `?`) is stripped
+  now. An abstract of markup alone is no description (was `""`), and an empty
+  first description no longer hides the one written after it.
 - **An OSF registration's DOI resolves again.** OSF now answers a registration's
   component and storage lists only under `/registrations/`, and the 404 from
   `/nodes/` failed the whole `resolve` as "not found" (osf.io/jyrua, 2026-12-10).

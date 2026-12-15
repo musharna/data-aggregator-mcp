@@ -37,7 +37,11 @@ _WINDOW = 10_000
 _GET = "GET"
 _ESCAPE_ALL = ""  # quote(safe=...): an id is one path segment, so even "/" is escaped
 
-_TAG = re.compile(r"<[^>]+>")  # bounded, no nested quantifiers — safe on short strings
+# A tag opens as an HTML tokenizer reads one: "<" then a letter ("<i>", "</jats:p>"), or
+# "<!" / "<?" (a comment, a declaration). "p < 0.05" and "x<0.5" are text: `<[^>]+>` took
+# everything from such a "<" to the next ">" as one tag. The body stops at the next "<"
+# too, so a stray "<" cannot swallow the real tag after it, and each scan ends there.
+_TAG = re.compile(r"<(?:/?[A-Za-z]|[!?])[^<>]*>")
 _WS = re.compile(r"\s+")
 
 # The Graph API's four research-product types, each also a DataResource kind. Search
@@ -152,9 +156,16 @@ def _kind_of(record: dict) -> str:
     return kind if kind in _KINDS else "other"
 
 
+def _description_of(record: dict) -> str | None:
+    """The first description with text once its markup is stripped. A null, empty or
+    markup-only first entry is no description, not "" and not a reason to stop looking."""
+    for text in record.get("descriptions") or []:
+        if text and (stripped := _strip_tags(text)):
+            return stripped
+    return None
+
+
 def _normalize_openaire(record: dict) -> DataResource:
-    descriptions = record.get("descriptions") or []
-    description = _strip_tags(descriptions[0]) if descriptions and descriptions[0] else None
     return DataResource(
         id=f"openaire:{record['id']}",
         source="openaire",
@@ -164,7 +175,7 @@ def _normalize_openaire(record: dict) -> DataResource:
             Creator(name=a["fullName"]) for a in (record.get("authors") or []) if a.get("fullName")
         ],
         year=omics._year_from(record.get("publicationDate")),
-        description=description,
+        description=_description_of(record),
         doi=_doi_of(record),
         subjects=[
             s["subject"]["value"]
