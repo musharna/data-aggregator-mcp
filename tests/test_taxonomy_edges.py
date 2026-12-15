@@ -1,0 +1,106 @@
+"""Edge inputs of ``taxonomy.resolve_taxon`` and ``_parse_taxa`` (review 2026-12-15).
+
+Each test was seen to fail on the code before its fix, for the reason in its docstring,
+and carries a positive control on the path that already worked. No network: NCBI is a
+fake that answers ``_eutils.esearch`` / ``_eutils.efetch`` from a table.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import re
+
+import pytest
+
+from data_aggregator_mcp import taxonomy
+
+# taxid -> (scientific name, own nuccore records, records with descendants, lineage)
+_TAXA = {
+    4577: ("Zea mays", 4_335_445, 4_890_239, "cellular organisms; Eukaryota; Viridiplantae"),
+    381124: (
+        "Zea mays subsp. mays",
+        9_999_999_999,  # more than Zea mays, so only the exact-name rule picks 4577
+        9_999_999_999,
+        "cellular organisms; Eukaryota; Viridiplantae",
+    ),
+    10090: ("Mus musculus", 10_596_556, 11_207_660, "cellular organisms; Eukaryota; Metazoa"),
+    10088: ("Mus", 2_375, 11_349_589, "cellular organisms; Eukaryota; Metazoa"),
+}
+_NAMES = {"zea mays": [381124, 4577], "mouse": [10090, 10088]}
+
+
+class _NCBI:
+    """esearch/efetch from the tables above. ``gate``, when set, holds every taxonomy
+    esearch until it opens, so concurrent callers really overlap."""
+
+    def __init__(self) -> None:
+        self.searched: list[str] = []
+        self.counted: list[str] = []
+        self.fail_next: Exception | None = None
+        self.gate: asyncio.Event | None = None
+        self.started = 0
+
+    async def esearch(self, client, db, term, *, retmax, retstart=0):
+        if db == "nuccore":
+            self.counted.append(term)
+            m = re.fullmatch(r"txid(\d+)\[Organism:(noexp|exp)\]", term)
+            assert m, term
+            _name, own, wide, _lineage = _TAXA[int(m[1])]
+            return (own if m[2] == "noexp" else wide), []
+        assert db == "taxonomy", db
+        self.searched.append(term)
+        self.started += 1
+        if self.gate is not None:
+            await self.gate.wait()
+        if self.fail_next is not None:
+            exc, self.fail_next = self.fail_next, None
+            raise exc
+        names = re.findall(r'"([^"]+)"\[All Names\]', term)
+        assert names, term
+        ids = _NAMES.get(names[0].lower(), [])
+        return len(ids), [str(i) for i in ids[:retmax]]
+
+    async def efetch(self, client, db, ids, retmode="xml"):
+        assert db == "taxonomy"
+        body = "".join(
+            f"<Taxon><TaxId>{i}</TaxId><ScientificName>{_TAXA[int(i)][0]}</ScientificName>"
+            f"<Lineage>{_TAXA[int(i)][3]}</Lineage></Taxon>"
+            for i in ids
+        )
+        return f"<TaxaSet>{body}</TaxaSet>"
+
+
+@pytest.fixture
+def ncbi(monkeypatch) -> _NCBI:
+    fake = _NCBI()
+    monkeypatch.setattr(taxonomy._eutils, "esearch", fake.esearch)
+    monkeypatch.setattr(taxonomy._eutils, "efetch", fake.efetch)
+    taxonomy._CACHE.clear()
+    yield fake
+    taxonomy._CACHE.clear()
+
+
+# --- the name a caller wrote and the name that was searched ---------------------------
+
+
+@pytest.mark.parametrize("written", ["Zea  mays", "Zea\tmays", '"Zea mays"', ' "zea" mays '])
+async def test_a_name_with_extra_spaces_or_quotes_still_matches_its_scientific_name(
+    ncbi: _NCBI, written: str
+) -> None:
+    """The name was searched with its quotes dropped and its spaces collapsed, but judged
+    against the taxa as written (only stripped and lower-cased): ``"zea  mays"`` named no
+    candidate exactly, so the record counts chose the subspecies over *Zea mays*."""
+    info = await taxonomy.resolve_taxon(None, written)
+    assert info is not None and info.taxid == 4577, written
+    assert [term.lower() for term in ncbi.searched] == ['"zea mays"[all names]']
+    assert ncbi.counted == []  # the exact-name rule decided; no records were counted
+
+
+async def test_spellings_of_one_name_share_one_cache_entry(ncbi: _NCBI) -> None:
+    """``Zea  mays`` and ``Zea mays`` are the same esearch; they were two cache keys, so
+    the second spelling cost a second round-trip (and could resolve differently)."""
+    first = await taxonomy.resolve_taxon(None, "Zea mays")  # positive control
+    assert first is not None and first.taxid == 4577
+    again = await taxonomy.resolve_taxon(None, '  "ZEA   MAYS" ')
+    assert again is first
+    assert len(ncbi.searched) == 1

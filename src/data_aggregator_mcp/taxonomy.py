@@ -4,7 +4,8 @@ Internal helper (NOT a router adapter). Backs Phase 5 synonym expansion (search
 input) and organism normalization (result enrichment). One source serves both:
 esearch db=taxonomy resolves a name to a taxid; efetch (XML) yields the canonical
 ScientificName, OtherNames/Synonym list, and the Lineage (for a Viridiplantae
-plant flag). Results are cached in-process keyed by lowercased name.
+plant flag). Results are cached in-process keyed by the name as searched: quotes
+dropped, whitespace collapsed, lowercased.
 
 A name can match several taxa ("Drosophila" is a fly genus, a fly subgenus and a fungus
 genus; "fruit fly" is the common name of five), and esearch lists them by descending
@@ -152,14 +153,17 @@ _CACHE = TTLCache(maxsize=4096, ttl=3600.0)
 async def resolve_taxon(client: httpx.AsyncClient, name: str) -> TaxonInfo | None:
     """Resolve an organism ``name`` to a ``TaxonInfo`` (or None if no match).
 
-    Cached in-process by lowercased name (negative results cached too) so
+    Cached in-process by the name as searched (negative results cached too) so
     repeated organisms in one request cost a single NCBI round-trip. HTTP
     failures propagate (the caller surfaces them); they are NOT cached.
     """
-    key = name.strip().lower()
     words = name.replace('"', " ").split()
     if not words:
         return None
+    # The name as searched (quotes dropped, spaces collapsed), not as written: it is
+    # what ``_best_known`` compares with each scientific name, and one cache entry
+    # serves every spelling of one search.
+    key = " ".join(words).lower()
     cached = _CACHE.get(key)
     if cached is not MISS:
         return None if cached is _NEG else cached

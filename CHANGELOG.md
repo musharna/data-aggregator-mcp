@@ -113,6 +113,12 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `ValidationError`. Each is now retried, then reported as `UpstreamUnavailableError`
   naming the CELLxGENE call. Search still drops a row that is not an object or names
   no collection.
+- **An `organism` written with extra spaces or quotes resolves like the plain name.**
+  `organism="Zea  mays"` (two spaces) or `organism='"Zea mays"'` was searched as
+  `Zea mays` but compared with the candidates as written, so no candidate's
+  scientific name matched it and the record counts chose: a subspecies with more
+  records than *Zea mays* won. Each spelling was also cached on its own. The name is
+  now compared and cached as it was searched.
 
 ### Security
 
