@@ -58,6 +58,13 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   hit on that page lost. Such a record now comes back with `year` unset, as does
   one whose year is not a four-digit `YYYY` (`"20201"`) or is JSON `true`, which was
   read as the year 1.
+- **`resolve` no longer lets a `.` or `..` in a DOI step out of DataCite's DOI
+  lookup.** The DOI is the request path, and the HTTP client collapses those
+  segments: `datacite:../dois/10.5061/x` (or a bare `10.1/../../dois/10.5061/x`)
+  returned the record of a different DOI, and `datacite:`, `../clients` and the like
+  asked another DataCite endpoint and were reported as a DataCite outage. They are
+  now `NotFoundError` ("DataCite has no DOI ...") with no request sent; a DOI whose
+  dots sit inside a segment (`10.1/..a`) is asked as before.
 - **The README and docs match what the server serves.** The README's opening line
   said 21 sources where `list_sources` lists 23 (a test now pins every count in the
   README to the catalog). `docs/reference.md` named the Claude Code prompt commands

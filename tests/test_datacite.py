@@ -6,7 +6,7 @@ import httpx
 import pytest
 from pytest_httpx import HTTPXMock
 
-from data_aggregator_mcp import datacite
+from data_aggregator_mcp import datacite, router
 from data_aggregator_mcp.errors import NotFoundError
 from data_aggregator_mcp.models import Creator, FileEntry, FundingRef
 
@@ -1013,3 +1013,47 @@ async def test_a_record_with_an_unreadable_year_keeps_the_page_and_drops_only_th
         ("10.5061/dryad.98sf7m0wt", year),
         ("10.5061/dryad.good", 2023),  # positive control: the record beside it
     ]
+
+
+@pytest.mark.parametrize(
+    "doi",
+    [
+        "",
+        ".",
+        "..",
+        "../clients",
+        "../dois/10.5061/other",
+        "10.1/../../clients",
+        "10.1/./a",
+        "a/..",
+    ],
+)
+async def test_a_dot_segment_cannot_steer_resolve_off_the_doi(doi) -> None:
+    """The DOI goes into the request path, where the client collapses a ``.`` or ``..``
+    segment: ``../dois/10.5061/other`` resolved 10.5061/other, ``../clients`` asked the
+    client list and ``""`` the DOI list, and both were reported as a DataCite outage.
+    A bare id holding ``/`` reaches here from ``router.resolve`` as a DOI."""
+    seen: list[str] = []
+    other = _item()
+    other["attributes"]["doi"] = "10.5061/other"
+    other["relationships"]["client"]["data"]["id"] = "tdl.tdl"  # no file resolver
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request.url.path)
+        if request.url.path == "/dois/10.5061/other":
+            return httpx.Response(200, json={"data": other})
+        return httpx.Response(404)
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        with pytest.raises(NotFoundError, match="DataCite has no DOI"):
+            await datacite.resolve(client, f"datacite:{doi}")
+        if "/" in doi:  # the router's bare-DOI route
+            with pytest.raises(NotFoundError, match="DataCite has no DOI"):
+                await router.resolve(client, doi)
+        assert seen == []
+        # positive control: a DOI whose dots are not whole segments is asked as written
+        assert (await datacite.resolve(client, "datacite:10.5061/other")).doi == "10.5061/other"
+        for unknown in ("10.1/..a", "10.1/.a./b.."):
+            with pytest.raises(NotFoundError, match="DataCite has no DOI"):
+                await datacite.resolve(client, f"datacite:{unknown}")
+    assert seen == ["/dois/10.5061/other", "/dois/10.1/..a", "/dois/10.1/.a./b.."]

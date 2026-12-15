@@ -158,6 +158,8 @@ _UNLISTED: dict[str, Callable[..., Awaitable[str | None]]] = {"osf": osf.unliste
 _ZENODO_DOI_RE = re.compile(r"10\.5281/zenodo\.(\d+)", re.IGNORECASE)
 # A Zenodo record minted under another prefix ends in zenodo.<record number>.
 _ZENODO_RECID_RE = re.compile(r"zenodo\.(\d+)$")
+# The path segments an HTTP client removes (RFC 3986 §5.2.4) rather than sends.
+_DOT_SEGMENTS = frozenset({".", ".."})
 # MassIVE's DOIs carry its dataset accession only in the title ("MassIVE MSV000101299 -
 # GNPS - Resilience of ..."); read it so the copy is one deposit with the massive source's.
 _MASSIVE_DOI_PREFIX = "10.25345/"
@@ -471,6 +473,11 @@ async def resolve(client: httpx.AsyncClient, resource_id: str) -> DataResource:
     DataCite returns a single record under ``data`` (a dict, not a list).
     """
     doi = local_id(resource_id, "datacite")
+    # The DOI is the request path past /dois/, where the client collapses a "." or ".."
+    # segment: "../dois/10.5061/x" asked for 10.5061/x and "" for the DOI list. Such a
+    # string names no DOI DataCite holds, so it is not one to ask about.
+    if not doi or not _DOT_SEGMENTS.isdisjoint(doi.split("/")):
+        raise NotFoundError(f"DataCite has no DOI {doi!r}: not a DOI it can be asked for")
     native = _ZENODO_DOI_RE.fullmatch(doi)
     if native is not None:  # skip the DataCite round-trip we would only discard
         return await zenodo.resolve(client, f"zenodo:{native.group(1)}")
