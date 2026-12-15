@@ -51,6 +51,13 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **Search no longer drops hits whose identity link names no DOI.** A DataCite
+  record whose `IsVersionOf` or `IsIdenticalTo` relation held a blank identifier
+  or a bare resolver URL (`https://doi.org/`) was keyed as the deposit `doi:`, so
+  every such record on a page was taken for one deposit and all but one were
+  dropped. Such a link is now ignored and the record is keyed by its own DOI or
+  its next link. A DOI written as a resolver URL is now the same deposit as the
+  bare DOI.
 - **The README and docs match what the server serves.** The README's opening line
   said 21 sources where `list_sources` lists 23 (a test now pins every count in the
   README to the catalog). `docs/reference.md` named the Claude Code prompt commands

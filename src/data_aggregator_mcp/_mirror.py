@@ -56,7 +56,7 @@ def dedup_by_doi(resources: list[DataResource]) -> list[DataResource]:
     so the fetchable copy survives regardless of encounter order; ties keep the first seen.
     Records without a DOI are always kept.
     """
-    return _dedup_by(resources, lambda r: r.doi.casefold() if r.doi else None)
+    return _dedup_by(resources, lambda r: _doi_key(r.doi))
 
 
 # A record linked to another DOI by one of these is a copy of that deposit: figshare's
@@ -65,6 +65,18 @@ def dedup_by_doi(resources: list[DataResource]) -> list[DataResource]:
 # collapses less, never two deposits into one.)
 _SAME_DEPOSIT_RELS = ("is_identical_to", "is_version_of")
 _DOI_PREFIX = re.compile(r"^(?:https?://(?:dx\.)?doi\.org/|doi:)", re.IGNORECASE)
+
+
+def _doi_key(doi: str | None) -> str | None:
+    """``"doi:<doi>"`` with the resolver or ``doi:`` prefix and surrounding blanks taken
+    off and the case folded, so one DOI written two ways is one key; None when nothing
+    is left. A blank ``relatedIdentifier`` (DataCite keeps any non-empty one) or a bare
+    resolver URL names no deposit: keyed as ``"doi:"`` it made every such record on a
+    page one deposit, and all but one of them were dropped."""
+    bare = _DOI_PREFIX.sub("", (doi or "").strip()).strip()
+    return "doi:" + bare.casefold() if bare else None
+
+
 # A sequencing run's study accession: SRA, ENA and DDBJ number studies SRP, ERP and DRP.
 _STUDY_ACCESSION = re.compile(r"^[SED]RP\d+$")
 # A Metabolomics Workbench study: the mwb source and OmicsDI's copy of it share no DOI,
@@ -85,12 +97,12 @@ def deposit_key(r: DataResource) -> str | None:
     of 50 hits on runs of one SRA study and 6 on second and third copies of three
     deposits, while three keyed studies waited just past it."""
     for link in r.links:
-        if link.rel in _SAME_DEPOSIT_RELS and link.target_id:
-            return "doi:" + _DOI_PREFIX.sub("", link.target_id.strip()).casefold()
+        if link.rel in _SAME_DEPOSIT_RELS and (key := _doi_key(link.target_id)):
+            return key
     if dataset := next((a for a in r.accessions if _MASSIVE_DATASET.match(a)), None):
         return f"study:{dataset}"
-    if r.doi:
-        return "doi:" + r.doi.casefold()
+    if key := _doi_key(r.doi):
+        return key
     if r.kind == "sequencing_run":
         study = next((a for a in r.accessions if _STUDY_ACCESSION.match(a)), None)
         return f"study:{study}" if study else None
@@ -111,7 +123,7 @@ def _rank(r: DataResource, key: str) -> tuple[int, bool]:
     figshare's unversioned DOI and its ``.v1`` among them, so the copy shown for S29
     changed from one search to the next (nightly live, 2026-10-16). Two versions of a
     deposit whose own DOI is absent still go to the first seen."""
-    return fetch_priority(r), r.doi is not None and "doi:" + r.doi.casefold() == key
+    return fetch_priority(r), _doi_key(r.doi) == key
 
 
 def _dedup_by(
