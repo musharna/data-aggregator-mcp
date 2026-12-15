@@ -52,9 +52,17 @@ def _map_rel(relationship: dict) -> str:
 
 
 def _doi_of(identifiers: list[dict] | None) -> str | None:
+    """The ``ID`` of the first DOI identifier that has one, or None.
+
+    Raises ``UpstreamEnvelopeError`` when that ``ID`` is not a string: Scholix types it
+    as one, and anything else passed on crashed the agency batch and ``Link``. The
+    caller skips that one link, not the page."""
     for ident in identifiers or []:
         if str(ident.get("IDScheme")).lower() == "doi" and ident.get("ID"):
-            return ident["ID"]
+            doi = ident["ID"]
+            if not isinstance(doi, str):
+                raise _http.UpstreamEnvelopeError(f"target DOI {doi!r:.80} is not a string")
+            return doi
     return None
 
 
@@ -124,10 +132,11 @@ async def links_for(client: httpx.AsyncClient, doi: str | None) -> tuple[list[Li
     No DOI → ``[]`` (cannot query without a source PID). Each dataset/software target
     with a DOI becomes a Link: ``datacite:<doi>`` when DataCite registered it, else the
     bare DOI. A failed or off-contract Scholix answer, or a failed agency lookup,
-    degrades (no links / bare DOIs) and is named in the reason: links are enrichment, so
-    an outage must not sink the resolve, and must never read as "this record has no
-    data links". ScholeXplorer answers a PID it has no links for with 200 and an empty
-    ``result``, so a 404 is a failure like any other.
+    degrades (no links / bare DOIs) and is named in the reason, as is a data link
+    skipped because its target DOI is not a string (the page's other links stay): links
+    are enrichment, so an outage must not sink the resolve, and must never read as "this
+    record has no data links". ScholeXplorer answers a PID it has no links for with 200
+    and an empty ``result``, so a 404 is a failure like any other.
 
     Reads only the first Scholix page: callers query publication source DOIs,
     where data targets are sparse (most edges are citations, which we drop), so
@@ -149,15 +158,27 @@ async def links_for(client: httpx.AsyncClient, doi: str | None) -> tuple[list[Li
         logger.warning("ScholeXplorer lookup failed for %r: %s", doi, exc)
         return [], f"ScholeXplorer lookup failed ({type(exc).__name__}: {exc}); data links unknown"
     edges: list[tuple[str, str]] = []
+    skipped = 0
     for rec in payload["result"]:
         target = rec["target"]
         if str(target.get("Type")).lower() not in _DATA_TYPES:
             continue
-        target_doi = _doi_of(target.get("Identifier"))
+        try:
+            target_doi = _doi_of(target.get("Identifier"))
+        except _http.UpstreamEnvelopeError as exc:
+            logger.warning("ScholeXplorer link for %r skipped: %s", doi, exc)
+            skipped += 1
+            continue
         if not target_doi:
             continue
         edges.append((_map_rel(rec.get("RelationshipType") or {}), target_doi))
-    datacite, error = await _datacite_registered(client, [d for _, d in edges])
+    datacite, ra_error = await _datacite_registered(client, [d for _, d in edges])
+    skip_error = (
+        f"ScholeXplorer sent {skipped} data link(s) whose target DOI is not a string; skipped"
+        if skipped
+        else None
+    )
+    error = "; ".join(e for e in (skip_error, ra_error) if e) or None
     return [
         Link(rel=rel, target_id=f"datacite:{d}" if d.lower() in datacite else d) for rel, d in edges
     ], error

@@ -231,3 +231,26 @@ async def test_live_citation_only_paper_yields_no_data_links() -> None:
         assert await scholix.links_for(client, "10.3390/plants13060869") == ([], None)
         pangaea, _ = await scholix.links_for(client, "10.1594/PANGAEA.745671")  # control
     assert pangaea and all(lnk.target_id.startswith("datacite:") for lnk in pangaea)
+
+
+@pytest.mark.parametrize("bad_id", [123, 1.5, True, ["10.5/x"], {"doi": "10.5/x"}])
+async def test_a_target_doi_that_is_not_a_string_skips_that_link_only(
+    httpx_mock: HTTPXMock, bad_id: object
+) -> None:
+    """A data target whose DOI identifier's ``ID`` was not a string reached the agency
+    batch (``"," in``, ``",".join``) and ``Link`` as it came: ``links_for`` raised
+    ``TypeError`` out of ``openaire.resolve``, the outage it promises to degrade. Now that
+    one link is skipped and named in the reason; the page's other links still come back."""
+    bad = _rec("dataset", "10.5/placeholder")
+    bad["target"]["Identifier"][0]["ID"] = bad_id
+    httpx_mock.add_response(
+        url=_URL,
+        json={"result": [_rec("dataset", "10.5/good"), bad, _rec("software", "10.5/sw")]},
+    )
+    _ra_datacite(httpx_mock, "10.5/good", "10.5/sw")
+    async with httpx.AsyncClient() as client:
+        links, error = await scholix.links_for(client, "10.5061/dryad.x")
+    # Positive control: the well-formed links on the same page survive, labelled.
+    assert [lnk.target_id for lnk in links] == ["datacite:10.5/good", "datacite:10.5/sw"]
+    # ...and the skipped one is reported, so the record is not cached as complete.
+    assert error == ("ScholeXplorer sent 1 data link(s) whose target DOI is not a string; skipped")
