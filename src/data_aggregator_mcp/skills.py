@@ -117,8 +117,16 @@ def _plain_scalar(value: str) -> bool:
     )
 
 
+def _utf8(path: Path, data: bytes) -> str:
+    """The file's text: it is served as text, so a non-UTF-8 file is refused, by name."""
+    try:
+        return data.decode("utf-8")
+    except UnicodeDecodeError as exc:
+        raise SkillError(f"{path}: not UTF-8 text ({exc})") from exc
+
+
 def _parse_frontmatter(path: Path, data: bytes) -> dict[str, Any]:
-    text = data.decode("utf-8")
+    text = _utf8(path, data)
     if not text.startswith("---\n"):
         raise SkillError(f"{path}: SKILL.md must start with a '---' frontmatter line")
     # The first "\n---\n" is the closing line, and its "\n" can be the opening
@@ -169,7 +177,7 @@ def _load_one(skill_dir: Path) -> Skill:
         if mime is None:
             raise SkillError(f"{path}: unsupported file type {path.suffix!r}; text files only")
         data = path.read_bytes()
-        data.decode("utf-8")  # served as text; a non-UTF-8 file must fail here
+        _utf8(path, data)
         if len(data) > MAX_FILE_BYTES:
             raise SkillError(f"{path}: {len(data)} bytes > {MAX_FILE_BYTES} per-file limit")
         files.append(SkillFile(uri=f"skill://{name}/{rel}", data=data, mime_type=mime))

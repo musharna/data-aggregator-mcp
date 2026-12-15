@@ -711,3 +711,21 @@ def test_a_trailing_space_python_strips_but_yaml_keeps_is_served_as_yaml_reads_i
     (loaded,) = skills.load_skills(tmp_path)
     assert loaded.frontmatter == _frontmatter(text)
     assert loaded.frontmatter["description"] == "Does a thing." + space
+
+
+@pytest.mark.parametrize("rel", ["SKILL.md", "references/latin1.md"])
+def test_a_file_that_is_not_utf8_is_a_skill_error_naming_it(tmp_path, rel):
+    """It raised a bare UnicodeDecodeError that named no file, unlike every other refusal."""
+    _write_skill(tmp_path / "good", "ok-skill", _GOOD, {"references/utf8.md": "Ünï\n".encode()})
+    (loaded,) = skills.load_skills(tmp_path / "good")
+    assert loaded.files[1].data.decode("utf-8") == "Ünï\n"
+
+    files = {"SKILL.md": _GOOD.encode(), rel: "Caf\xe9\n".encode("latin-1")}
+    root = tmp_path / "bad"
+    _write_skill(root, "ok-skill", None, files)
+    with pytest.raises(skills.SkillError) as refused:
+        skills.load_skills(root)
+    assert str(refused.value) == (
+        f"{root / 'ok-skill' / rel}: not UTF-8 text "
+        "('utf-8' codec can't decode byte 0xe9 in position 3: invalid continuation byte)"
+    )
