@@ -51,6 +51,13 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **An `LLM_API_BASE` with a query or a fragment reaches `/chat/completions`.** The
+  endpoint path was appended to the whole base, so it went into the query (Azure
+  OpenAI's `?api-version=`) or the fragment, and `search(understand=true)` and
+  `multi_query=true` posted to the base path and got no answer. The path now goes on
+  the base's path, the query is kept and the fragment dropped. An empty `LLM_MODEL`
+  now means the documented default, `gpt-4o-mini`, as an empty `LLM_API_BASE`
+  already meant unset; `"model": ""` was sent before.
 - **The README and docs match what the server serves.** The README's opening line
   said 21 sources where `list_sources` lists 23 (a test now pins every count in the
   README to the catalog). `docs/reference.md` named the Claude Code prompt commands

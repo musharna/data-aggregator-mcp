@@ -56,8 +56,20 @@ def _config() -> tuple[str, str | None, str] | None:
     return (
         base.rstrip("/"),
         os.environ.get("LLM_API_KEY"),
-        os.environ.get("LLM_MODEL", _DEFAULT_MODEL),
+        # Set but empty (an `LLM_MODEL=` line) is unset, as for the base: the default.
+        os.environ.get("LLM_MODEL") or _DEFAULT_MODEL,
     )
+
+
+def _endpoint(base: str) -> str:
+    """The ``/chat/completions`` URL under ``base``: the path goes on the base's path, before
+    a query (Azure OpenAI's ``api-version``), and a fragment, never sent, is dropped.
+    Appending to the whole string put the path inside the query or the fragment, and the
+    request went to the base path. Split as a string, not with ``urlsplit``, which deletes
+    tabs and line breaks and so would pass a base ``_is_http_url`` refuses."""
+    head, _, _fragment = base.partition("#")
+    path, sep, query = head.partition("?")
+    return f"{path.rstrip('/')}/chat/completions{sep}{query}"
 
 
 def _is_http_url(url: str) -> bool:
@@ -122,7 +134,7 @@ async def complete_json(
     if cfg is None:
         return None
     base, key, model = cfg
-    url = f"{base}/chat/completions"
+    url = _endpoint(base)
     if not _is_http_url(url):
         logger.warning(_SKIPPED, "LLM_API_BASE is not an http(s) URL")
         return None

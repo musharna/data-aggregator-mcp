@@ -332,7 +332,11 @@ async def test_a_key_that_is_not_a_bearer_token_is_refused_without_quoting_it(
 
 
 class _Chat(http.server.BaseHTTPRequestHandler):
+    # The request target of each POST, as the server read it off the wire.
+    targets: list[str] = []
+
     def do_POST(self):  # noqa: N802 - http.server's name
+        self.targets.append(self.path)
         self.rfile.read(int(self.headers["content-length"]))
         body = json.dumps(_LLAMA).encode()
         self.send_response(200)
@@ -372,6 +376,24 @@ async def test_a_line_broken_key_never_reaches_the_wire(
             assert await llm.complete_json(client, system="s", user="u") is None
     assert configured == []  # no retry backoff
     assert caplog.messages == [f"{_SKIPPED}LLM_API_KEY is not a bearer token"]
+
+
+async def test_a_base_with_a_query_posts_to_the_endpoint_path_over_a_real_socket(
+    local_chat_server, monkeypatch
+):
+    """Over a real socket, the request target a server reads: the endpoint path went on
+    after the base's query, so the server saw ``/v1`` and a mangled ``api-version``.
+    The plain base is the positive control."""
+    _Chat.targets.clear()
+    async with httpx.AsyncClient() as client:
+        monkeypatch.setenv("LLM_API_BASE", local_chat_server)
+        assert await llm.complete_json(client, system="s", user="u") == _LLAMA_OBJECT
+        monkeypatch.setenv("LLM_API_BASE", f"{local_chat_server}/?api-version=2024-02-01#x")
+        assert await llm.complete_json(client, system="s", user="u") == _LLAMA_OBJECT
+    assert _Chat.targets == [
+        "/v1/chat/completions",
+        "/v1/chat/completions?api-version=2024-02-01",
+    ]
 
 
 async def test_an_error_body_echoing_the_key_is_logged_without_it(monkeypatch, caplog):
