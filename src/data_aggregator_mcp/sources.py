@@ -710,9 +710,15 @@ ALIASES: dict[str, tuple[str, ...]] = {
     a: tuple(s.name for s in SOURCES if a in s.aliases)
     for a in sorted({a for s in SOURCES for a in s.aliases})
 }
-if clash := sorted(ALIASES.keys() & _BY_NAME.keys()):
-    # A source name that is also an alias would make ``sources=[name]`` ambiguous.
-    raise ValueError(f"source aliases {clash!r} are also source names")
+
+
+def _check_aliases(aliases: Collection[str], names: Collection[str]) -> None:
+    """A source name that is also an alias would make ``sources=[name]`` ambiguous."""
+    if clash := sorted(set(aliases) & set(names)):
+        raise ValueError(f"source aliases {clash!r} are also source names")
+
+
+_check_aliases(ALIASES, _BY_NAME)
 
 # Sources whose search cannot parse the boolean ontology expansion (see SourceSpec).
 KEYWORD_ONLY: frozenset[str] = frozenset(s.name for s in SOURCES if not s.boolean_query)
@@ -746,12 +752,18 @@ CATALOG_ORDER: tuple[str, ...] = (
     "neurovault",
 )
 
-if set(CATALOG_ORDER) != set(_BY_NAME):  # a new source must be given a catalog position
-    raise RuntimeError(
-        "CATALOG_ORDER does not cover every registered source: "
-        f"missing={sorted(set(_BY_NAME) - set(CATALOG_ORDER))!r} "
-        f"unknown={sorted(set(CATALOG_ORDER) - set(_BY_NAME))!r}"
-    )
+
+def _check_catalog_order(order: Collection[str], names: Collection[str]) -> None:
+    """A new source must be given a catalog position, and a position must name a source."""
+    if set(order) != set(names):
+        raise RuntimeError(
+            "CATALOG_ORDER does not cover every registered source: "
+            f"missing={sorted(set(names) - set(order))!r} "
+            f"unknown={sorted(set(order) - set(names))!r}"
+        )
+
+
+_check_catalog_order(CATALOG_ORDER, _BY_NAME)
 
 # The list_sources payload (re-exported as server._SOURCES).
 CATALOG: list[dict[str, Any]] = [_BY_NAME[name].catalog_entry() for name in CATALOG_ORDER]
