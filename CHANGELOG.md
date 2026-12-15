@@ -113,6 +113,17 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `ValidationError`. Each is now retried, then reported as `UpstreamUnavailableError`
   naming the CELLxGENE call. Search still drops a row that is not an object or names
   no collection.
+- **A Kaggle id whose slug is `.` or `..` is refused, not sent.** httpx resolves dot
+  segments in a path, so `resolve("kaggle:owner/..")` asked Kaggle for
+  `/api/v1/datasets/view` and `kaggle:owner/.` for `/view/owner`: endpoints that are
+  not a dataset. Both are now a "malformed Kaggle dataset id" with no request sent.
+- **A Kaggle version date with no year no longer blanks a dataset's year.** The year
+  is the first version's, and the first was found as the least date string: a version
+  date sorting before the digits (a space, `-`, `/Date(...)/`) was taken as first, had
+  no year, and the record lost the year its other versions give. The year is now the
+  least year any version's date gives.
+- **A Kaggle licence name is read without the space around it.** A blank name was
+  reported as the licence `"   "`, and `" CC0: Public Domain "` missed its SPDX id.
 
 ### Security
 
