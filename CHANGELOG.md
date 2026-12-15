@@ -113,6 +113,18 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `ValidationError`. Each is now retried, then reported as `UpstreamUnavailableError`
   naming the CELLxGENE call. Search still drops a row that is not an object or names
   no collection.
+- **A CELLxGENE id that is not a UUID's own digits is refused, not resolved to
+  another collection.** Python's UUID parser also reads a sign, an underscore,
+  inner whitespace and non-ASCII digits, so `cellxgene:+f893e86-…` fetched and
+  returned collection `0f893e86-…`. Such an id is now "malformed CELLxGENE id";
+  upper-case, hyphenless, braced and `urn:uuid:` spellings resolve as before.
+- **A CELLxGENE record capped at 200 files says so.** `resolve` attached the first
+  200 files of a larger atlas with `truncated` empty, which reads as "every file".
+  It now carries `truncated["files"]`, e.g. "first 200 of 431 files; the
+  collection's CELLxGENE page lists all".
+- **A cut CELLxGENE description keeps its "…" in a search hit.** A description was
+  cut to 500 characters plus "…", and a search hit's 500-character cut then dropped
+  the "…", so a cut description read as whole. It is now cut to 500 with the "…".
 
 ### Security
 

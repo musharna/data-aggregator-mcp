@@ -20,6 +20,8 @@ from __future__ import annotations
 
 import posixpath
 import uuid
+from collections.abc import Iterator
+from itertools import islice
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -47,7 +49,7 @@ MAX_SIZE = 50
 MANIFEST_CAP = (
     200  # max files surfaced on resolve; huge atlas collections are truncated (documented)
 )
-_DESC_CAP = 500  # description truncation
+_DESC_CAP = 500  # description length, the "…" of a cut one included
 DEFAULT_TIMEOUT = 60.0  # the collections list is ~3 MB
 MAX_RETRIES = 2
 # A collection must hold every word of the query, so the router names this source when a
@@ -128,9 +130,11 @@ def _links(collection: dict, cid: str) -> list[Link]:
 
 
 def _truncate(text: str | None) -> str | None:
+    """``text`` cut to ``_DESC_CAP`` characters, "…" included: a search hit is cut again
+    at ``models.SEARCH_DESC_LIMIT`` (500), which dropped a 501st "…"."""
     if not text:
         return None
-    return text if len(text) <= _DESC_CAP else text[:_DESC_CAP].rstrip() + "…"
+    return text if len(text) <= _DESC_CAP else text[: _DESC_CAP - 1].rstrip() + "…"
 
 
 def _normalize(collection: dict) -> DataResource:
@@ -213,20 +217,24 @@ async def search(
     return len(matched), [compact(_normalize(c)) for c in matched[offset : offset + capped]]
 
 
-def _file_manifest(collection: dict) -> list[FileEntry]:
-    out: list[FileEntry] = []
+def _assets(collection: dict) -> Iterator[tuple[dict, dict]]:
+    """Every (dataset, asset) pair whose asset has a download URL, in listing order."""
     for d in collection.get("datasets") or []:
-        title = d.get("title") or d.get("dataset_id") or ""
         for a in d.get("assets") or []:
-            url = a.get("url")
-            if not url:
-                continue
-            ext = (a.get("filetype") or "").lower()
-            name = f"{title}.{ext}" if title and ext else posixpath.basename(urlsplit(url).path)
-            out.append(FileEntry(name=name, size=a.get("filesize"), url=url, source="cellxgene"))
-            if len(out) >= MANIFEST_CAP:
-                return out
-    return out
+            if a.get("url"):
+                yield d, a
+
+
+def _file_entry(d: dict, a: dict) -> FileEntry:
+    url = a["url"]
+    title = d.get("title") or d.get("dataset_id") or ""
+    ext = (a.get("filetype") or "").lower()
+    name = f"{title}.{ext}" if title and ext else posixpath.basename(urlsplit(url).path)
+    return FileEntry(name=name, size=a.get("filesize"), url=url, source="cellxgene")
+
+
+def _file_manifest(collection: dict) -> list[FileEntry]:
+    return [_file_entry(d, a) for d, a in islice(_assets(collection), MANIFEST_CAP)]
 
 
 def _text(v: object) -> bool:
@@ -319,9 +327,15 @@ async def resolve(client: httpx.AsyncClient, resource_id: str) -> DataResource:
     # Every collection id is a UUID. The id goes into the URL path, so anything else
     # (`../collections`, `x?visibility=...`, `a/b`) would reach another endpoint.
     try:
-        cid = str(uuid.UUID(cid))
+        parsed = uuid.UUID(cid)
     except ValueError:
-        raise NotFoundError(f"malformed CELLxGENE id {resource_id!r}") from None
+        parsed = None
+    # uuid.UUID reads its digits with int(..., 16), which also takes a sign, "_", inner
+    # whitespace and non-ASCII digits: "+f893e86-..." was read as 0f893e86-..., another
+    # collection. The id's own digits must be the UUID's.
+    if parsed is None or parsed.hex not in cid.lower().replace("-", ""):
+        raise NotFoundError(f"malformed CELLxGENE id {resource_id!r}")
+    cid = str(parsed)
     collection = await _get_json(
         client,
         f"{API}/collections/{cid}",
@@ -334,4 +348,10 @@ async def resolve(client: httpx.AsyncClient, resource_id: str) -> DataResource:
         raise NotFoundError(f"CELLxGENE has no collection {cid}")
     record = _normalize(collection)
     record.files = _file_manifest(collection)
+    listed = sum(1 for _ in _assets(collection))
+    if listed > len(record.files):
+        # The model reads an empty ``truncated`` as "every list is complete".
+        record.truncated["files"] = (
+            f"first {len(record.files)} of {listed} files; the collection's CELLxGENE page lists all"
+        )
     return record
