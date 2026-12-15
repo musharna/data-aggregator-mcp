@@ -59,6 +59,13 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   serializable". These cells are now sent as the SDK already encodes
   `structuredContent`: dates and times in ISO 8601, a decimal as its exact digits,
   binary as base64; the text block and `structuredContent` agree.
+- **`search` CLI: a note in `errors` no longer reads as an outage.** The CLI
+  exited 1 with "every source failed" whenever a search with no hits had anything
+  in `errors`, but `errors` also carries notes on a search that ran: `search
+  'rice "tapetum'` found nothing on a healthy Zenodo, the router noted the
+  dropped quote, and the CLI reported a total failure. Every entry is still
+  printed on stderr; only a failed source (keyed by its name) makes an empty
+  result exit 1.
 - **The README and docs match what the server serves.** The README's opening line
   said 21 sources where `list_sources` lists 23 (a test now pins every count in the
   README to the catalog). `docs/reference.md` named the Claude Code prompt commands

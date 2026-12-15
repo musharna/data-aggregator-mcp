@@ -23,6 +23,7 @@ import contextlib
 import functools
 import json
 import logging
+import re
 import sys
 from collections.abc import AsyncGenerator
 from datetime import UTC, datetime
@@ -448,6 +449,20 @@ async def _serve() -> None:
         await server.run(read_stream, write_stream, server.create_initialization_options())
 
 
+_SOURCE_NAMES = frozenset(s["name"] for s in _SOURCES)
+
+
+def _is_source_failure(key: str) -> bool:
+    """Whether a search page's ``errors[key]`` reports a source that failed.
+
+    ``errors`` also holds notes on a search that ran (``unbalanced``, ``sources``,
+    ``total``, ``next_page``, an ontology lookup's ``taxonomy``/``mesh``, ...). A failed
+    source is keyed by its stream label: the source's name, then optionally a
+    ``/<stream>`` and a multi-query ``#v<n>``.
+    """
+    return re.split(r"[/#]", key, maxsplit=1)[0] in _SOURCE_NAMES
+
+
 def _run_search_cli(argv: list[str]) -> None:
     parser = argparse.ArgumentParser(prog="data-aggregator-mcp search")
     parser.add_argument("query")
@@ -471,7 +486,7 @@ def _run_search_cli(argv: list[str]) -> None:
     # hits", and a vacuous pass for anything asserting over the list.
     for name, msg in errors.items():
         print(f"data-aggregator-mcp search: {name}: {msg}", file=sys.stderr)
-    if errors and not results:
+    if any(_is_source_failure(key) for key in errors) and not results:
         print("data-aggregator-mcp search: every source failed", file=sys.stderr)
         raise SystemExit(1)
     json.dump(results, sys.stdout)

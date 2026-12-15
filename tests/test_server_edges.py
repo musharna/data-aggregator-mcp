@@ -1,15 +1,18 @@
-"""Edge inputs to ``server``'s wire layer that the other server tests never sent:
-result values JSON has no type for.
+"""Edge inputs to ``server``'s wire layer and search CLI that the other server tests
+never sent: result values JSON has no type for, and a search page whose ``errors``
+holds only notes.
 """
 
 from __future__ import annotations
 
 import json
 
+import httpx
 import pytest
 from mcp.client import Client
 
 from data_aggregator_mcp import server
+from data_aggregator_mcp.models import SearchResult
 
 # --- operate cells that JSON has no type for --------------------------------------------
 
@@ -83,3 +86,88 @@ async def test_operate_rows_of_plain_json_values_are_unchanged(operate_returns) 
     expected = {**plain, "file": "obs.csv", "op": "sql"}
     assert out.structured_content == expected
     assert out.content[0].text == json.dumps(expected, indent=2)
+
+
+# --- search CLI: notes in ``errors`` are not failures ------------------------------------
+
+
+def _zero_hits(request: httpx.Request) -> httpx.Response:
+    return httpx.Response(200, json={"hits": {"total": 0, "hits": []}})
+
+
+@pytest.fixture
+def zenodo_answers_nothing(monkeypatch):
+    """Every request the CLI's search makes answers a well-formed empty Zenodo page; the
+    real router and adapter run, only the socket is replaced. The egress hook resolves
+    the host in DNS, which an offline run cannot, so it is let through."""
+    real = httpx.AsyncClient.__init__
+
+    def init(self, *args, **kwargs):
+        kwargs["transport"] = httpx.MockTransport(_zero_hits)
+        real(self, *args, **kwargs)
+
+    async def allow(request) -> None:
+        return None
+
+    monkeypatch.setattr(httpx.AsyncClient, "__init__", init)
+    monkeypatch.setattr(server.egress, "enforce_on_request", allow)
+
+
+def test_search_cli_exits_0_when_errors_holds_only_a_note(zenodo_answers_nothing, capsys) -> None:
+    """A stray quote is dropped by the router and reported in ``errors['unbalanced']``.
+    The CLI counted every key of ``errors`` as a failed source, so a search that ran and
+    found nothing exited 1 claiming "every source failed"."""
+    server.main(["search", "--sources", "zenodo", 'rice "tapetum'])
+    captured = capsys.readouterr()
+    assert captured.out == "[]\n"
+    assert captured.err.splitlines() == [
+        'data-aggregator-mcp search: unbalanced: dropped an unmatched " that most sources '
+        "cannot parse; searched for: rice tapetum"
+    ]
+
+
+def _page(results: list, errors: dict) -> dict:
+    return SearchResult(
+        query="q", total=len(results), count=len(results), results=results, errors=errors
+    ).model_dump()
+
+
+@pytest.mark.parametrize(
+    "label",
+    ["zenodo", "zenodo/title", "omics/sra", "datacite/deposits#v1", "literature/openaire"],
+)
+def test_search_cli_still_exits_1_when_a_source_failed(monkeypatch, capsys, label) -> None:
+    """Positive control: a failed source is keyed by its stream label (the source, a
+    ``/<stream>`` of it, a ``#v<n>`` query variant) and still fails the run, notes or not."""
+
+    async def failed(name, args):
+        return _page([], {"total": "a note", label: "UpstreamUnavailableError: 503"})
+
+    monkeypatch.setattr(server, "_dispatch", failed)
+    with pytest.raises(SystemExit) as exc:
+        server.main(["search", "rice"])
+    assert exc.value.code == 1
+    assert capsys.readouterr().err.splitlines()[-1] == (
+        "data-aggregator-mcp search: every source failed"
+    )
+
+
+def _note_keys() -> set[str]:
+    """Every literal ``errors["..."]`` key the search path writes, read from its source."""
+    import inspect
+    import re
+
+    from data_aggregator_mcp import _ontology, router
+
+    text = inspect.getsource(router) + inspect.getsource(_ontology)
+    return set(re.findall(r"""errors(?:\[|\.setdefault\()\s*["']([a-z_]+)["']""", text))
+
+
+def test_no_note_the_router_writes_counts_as_a_failed_source() -> None:
+    """A source named like a note (``total``, ``sources``) would make that note fail the
+    CLI again; a note renamed to a source's name would too."""
+    notes = _note_keys()
+    assert {"unbalanced", "sources", "total", "next_page", "taxonomy", "mesh"} <= notes
+    assert [k for k in sorted(notes) if server._is_source_failure(k)] == []
+    # Positive control: every source in the catalog is a failure when keyed by name.
+    assert all(server._is_source_failure(s["name"]) for s in server._SOURCES)
