@@ -36,6 +36,10 @@ MAX_OPERATORS = 4
 _WINDOW = 10_000
 _GET = "GET"
 _ESCAPE_ALL = ""  # quote(safe=...): an id is one path segment, so even "/" is escaped
+# ... but quote() leaves "." alone, and a URL path drops these two segments (RFC 3986
+# 5.2.4; httpx does): "openaire:." asked the search endpoint and "openaire:.." /graph/v2,
+# and their answers failed the record check as an OpenAIRE outage. No record id is one.
+_DOT_SEGMENTS = frozenset({".", ".."})
 
 # A tag opens as an HTML tokenizer reads one: "<" then a letter ("<i>", "</jats:p>"), or
 # "<!" / "<?" (a comment, a declaration). "p < 0.05" and "x<0.5" are text: `<[^>]+>` took
@@ -228,7 +232,7 @@ async def search(
 async def resolve(client: httpx.AsyncClient, resource_id: str) -> DataResource:
     """Resolve ``openaire:<internal id>`` to a full record + Scholix data links."""
     prefix, _, oid = resource_id.partition(":")
-    if prefix != "openaire" or not oid:
+    if prefix != "openaire" or not oid or oid in _DOT_SEGMENTS:
         raise NotFoundError(f"unroutable openaire id {resource_id!r}")
     record = await _http.request_json(
         client,

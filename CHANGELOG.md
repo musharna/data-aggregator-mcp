@@ -79,6 +79,10 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **One OpenAIRE hit with an odd date no longer fails the whole search page.**
   A `publicationDate` in superscript digits ("²⁰¹²") raised a bare
   `ValueError` that sank every hit on the page; that hit now has no year.
+- **`openaire:.` and `openaire:..` are unroutable ids, not an OpenAIRE outage.**
+  The id was sent as a path segment the URL drops, so the request reached
+  another endpoint, failed three times and reported OpenAIRE as unreachable.
+  Nothing is sent now and `resolve` says the id is unroutable.
 - **An OSF registration's DOI resolves again.** OSF now answers a registration's
   component and storage lists only under `/registrations/`, and the 404 from
   `/nodes/` failed the whole `resolve` as "not found" (osf.io/jyrua, 2026-12-10).

@@ -12,6 +12,7 @@ import httpx
 import pytest
 
 from data_aggregator_mcp import _http, fulltext, openaire
+from data_aggregator_mcp.errors import NotFoundError
 from tests.test_openaire_answers import _FULL, _HEADER
 
 
@@ -121,3 +122,26 @@ async def test_one_hit_with_an_unreadable_date_does_not_sink_the_page():
         total, recs = await openaire.search(c, "Phelipanche aegyptiaca")
     assert total == 221
     assert [(r.id, r.year) for r in recs] == [("openaire:oa::0", 2012), ("openaire:oa::odd", None)]
+
+
+# --- resolve: the id is one path segment ----------------------------------------------
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("oid", [".", ".."])
+async def test_a_dot_segment_id_is_unroutable_and_nothing_is_sent(oid, no_enrichment):
+    """``quote`` leaves "." alone and httpx removes dot segments, so ``openaire:.`` asked
+    for the search endpoint and ``openaire:..`` for ``/graph/v2``: the answer failed the
+    record check three times and the bad id read as an OpenAIRE outage."""
+    sent: list[httpx.Request] = []
+    async with _recording(sent, {"header": _HEADER, "results": []}) as c:
+        with pytest.raises(NotFoundError, match=r"unroutable openaire id"):
+            await openaire.resolve(c, f"openaire:{oid}")
+    assert sent == []
+    # Control: an id holding dots that is no dot segment is sent as one segment.
+    for dotted in ("...", "a.b", ".a", "a/.."):
+        async with _recording(sent, {**_FULL, "id": dotted}) as c:
+            r = await openaire.resolve(c, f"openaire:{dotted}")
+        assert r.id == f"openaire:{dotted}"
+        assert sent[-1].url.raw_path.startswith(b"/graph/v2/researchProducts/")
+        assert sent[-1].url.raw_path.count(b"/") == 4
