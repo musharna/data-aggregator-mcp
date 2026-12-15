@@ -51,6 +51,13 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **A Dataverse record whose landing URL is malformed resolves.** A landing URL with
+  a non-numeric port (`https://host:abc/`), or a control character or a broken `xn--`
+  label in its host, failed the whole `resolve` with a bare "Invalid port" or
+  "Invalid A-label"; one with port 0 or 99999, or naming no host (`https://:80/`), was
+  tried three times and reported as an outage. Each is now a malformed landing URL,
+  logged and passed over as a missing one was. A user and password in a landing URL
+  are no longer copied into every listed file URL.
 - **The README and docs match what the server serves.** The README's opening line
   said 21 sources where `list_sources` lists 23 (a test now pins every count in the
   README to the catalog). `docs/reference.md` named the Claude Code prompt commands
