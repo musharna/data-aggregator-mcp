@@ -51,6 +51,10 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **`search(understand=true)` no longer fails on an out-of-range confidence.** A
+  model answering `confidence` as an integer too long for a float (past about
+  1.8e308) raised `OverflowError` out of the rewrite and failed the whole search.
+  It is now clamped to 1 (or 0 when negative) like any other number outside [0, 1].
 - **The README and docs match what the server serves.** The README's opening line
   said 21 sources where `list_sources` lists 23 (a test now pins every count in the
   README to the catalog). `docs/reference.md` named the Claude Code prompt commands

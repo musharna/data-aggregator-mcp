@@ -187,3 +187,28 @@ async def test_rewrite_never_raises_on_non_finite_numbers(monkeypatch) -> None:
     assert query_understanding._clean_int(float("-inf")) is None
     assert query_understanding._clean_float(0.5) == 0.5
     assert query_understanding._clean_float("inf") is None
+
+
+def _answering(body: str) -> httpx.AsyncClient:
+    """A client whose transport plays an LLM endpoint answering ``body`` verbatim as the
+    message content, so the answer goes through the real ``llm.complete_json`` parse."""
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json={"choices": [{"message": {"content": body}}]})
+
+    return httpx.AsyncClient(transport=httpx.MockTransport(handler))
+
+
+async def test_rewrite_never_raises_on_a_confidence_too_large_for_a_float(monkeypatch) -> None:
+    """json.loads reads a long integer literal as an exact int, and float() of an int past
+    ~1.8e308 raises OverflowError, which escaped ``rewrite`` (NEVER raises) and failed the
+    whole search. A finite number past either end clamps like any other. Positive control:
+    an in-range confidence is kept, and the rest of each answer lands."""
+    _enable(monkeypatch)
+    huge = "9" * 400
+    for literal, want in ((huge, 1.0), ("-" + huge, 0.0), ("0.25", 0.25), ("1", 1.0)):
+        body = '{"keyword_core": "rna", "year_min": 2015, "confidence": ' + literal + "}"
+        async with _answering(body) as client:
+            ru = await query_understanding.rewrite(client, "rna since 2015")
+        assert ru is not None, literal[:5]
+        assert (ru.keyword_core, ru.year_min, ru.confidence) == ("rna", 2015, want), literal[:5]

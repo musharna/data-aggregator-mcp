@@ -99,8 +99,12 @@ def _clean_float(value: object) -> float | None:
     advisory, uncalibrated confidence axis — bool and non-numeric strings → None."""
     if isinstance(value, bool):  # bool is an int subclass — reject it
         return None
-    if isinstance(value, (int, float)):
-        f = float(value)
+    if isinstance(value, int):
+        # json.loads reads a long integer literal exactly, and float() of one past ~1.8e308
+        # raises OverflowError: clamp the int itself, then convert.
+        return float(max(0, min(1, value)))
+    if isinstance(value, float):
+        f = value
     elif isinstance(value, str):
         try:
             f = float(value.strip())
