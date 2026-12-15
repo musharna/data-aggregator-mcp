@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 
@@ -120,3 +121,70 @@ async def test_csl_json_without_a_doi_is_built_from_the_record(kind, csl_type) -
     assert json.loads(bare) == head
     assert json.loads(full) == {**head, "author": [{"literal": "Doe, J"}, {"literal": "Roe"}]}
     assert json.loads(dated) == {**head, "issued": {"date-parts": [[2021]]}}
+
+
+class _Doi:
+    """A real HTTP listener on 127.0.0.1 standing in for doi.org: it counts every TCP
+    connection (a request httpx refuses to write still opens one) and answers each request
+    it can read with a plain-text reference."""
+
+    def __init__(self) -> None:
+        self.connections = 0
+        self.requests: list[bytes] = []
+
+    async def handle(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        self.connections += 1
+        head = await reader.readuntil(b"\r\n\r\n") if not reader.at_eof() else b""
+        if head:
+            self.requests.append(head)
+            writer.write(
+                b"HTTP/1.1 200 OK\r\nContent-Type: text/x-bibliography\r\n"
+                b"Content-Length: 9\r\nConnection: close\r\n\r\nDoe, J. T"
+            )
+            await writer.drain()
+        writer.close()
+
+
+async def _closed(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+    writer.close()
+
+
+@pytest.mark.parametrize(
+    "fmt",
+    [
+        "apa\r\nX-Injected: 1",  # a header injection h11 refuses to write
+        "apa\x00",
+        "apa\x7f",  # DEL: h11 writes it, but RFC 9110 has no field value with one
+        "apa\u2028x",  # a Unicode line separator
+        "apa-\u00e9",  # not ASCII: no header value can carry it
+    ],
+)
+async def test_a_malformed_format_is_refused_before_any_connection(
+    fmt, monkeypatch, caplog
+) -> None:
+    """A style name goes into the Accept header as typed. One with CR, LF or NUL was handed
+    to httpx, h11 refused to write it (``LocalProtocolError``, a transport error), ``_http``
+    retried it twice with 1 s and 2 s of backoff and logged doi.org as unreachable: a typo
+    in ``cite`` reported as an outage, after three connections. A non-ASCII one raised
+    ``UnicodeEncodeError`` building the request. Refused by name like a malformed DOI.
+    Positive control: a well-formed style, with the parameter doi.org reads after it, over
+    the same real socket is asked for and read."""
+    caplog.set_level(logging.WARNING, logger="data_aggregator_mcp.citation")
+    doi = _Doi()
+    server = await asyncio.start_server(doi.handle, "127.0.0.1", 0)
+    port = server.sockets[0].getsockname()[1]
+    monkeypatch.setattr(citation, "DOI_BASE", f"http://127.0.0.1:{port}")
+    try:
+        async with httpx.AsyncClient() as client:
+            assert await citation.render(client, _rec(), fmt) is None
+            assert doi.connections == 0
+            assert [r.getMessage() for r in caplog.records] == [
+                f"citation: format {fmt.strip().lower()!r} is malformed; "
+                "nothing was asked for pubmed:1"
+            ]
+            assert await citation.render(client, _rec(), "APA; locale=fr-FR") == "Doe, J. T"
+    finally:
+        server.close()
+        await server.wait_closed()
+    [head] = doi.requests
+    assert b"\r\nAccept: text/x-bibliography; style=apa; locale=fr-fr\r\n" in head

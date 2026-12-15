@@ -113,6 +113,13 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `ValidationError`. Each is now retried, then reported as `UpstreamUnavailableError`
   naming the CELLxGENE call. Search still drops a row that is not an object or names
   no collection.
+- **A `cite` style with a control character is refused at once, not reported as a
+  doi.org outage.** `resolve(cite=...)` puts a style name into the `Accept` header as
+  typed. One holding a line break or NUL was refused by the HTTP client, tried three
+  times with 3 s of backoff and logged as "DOI content negotiation unreachable"; one
+  holding DEL was sent. A non-ASCII style failed while the request was built. Each is
+  now refused before any request, with a warning naming the format; the citation stays
+  null, as it did. Styles with parameters (`apa; locale=fr-FR`) are sent as before.
 
 ### Security
 

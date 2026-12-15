@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 
 import httpx
 
@@ -56,6 +57,13 @@ _STYLE_MEDIA = "text/x-bibliography"
 _STYLE_ANSWERS = frozenset({_STYLE_MEDIA, "text/plain"})
 
 
+# A style name is sent inside the Accept header as typed, so it must be a field value
+# (RFC 9110 §5.5: VCHAR, SP and HTAB) that httpx can encode (ASCII). CR, LF and NUL made h11
+# refuse the request, which ``_http`` retried as a transport error and reported as doi.org
+# unreachable; a non-ASCII name raised while the request was built.
+_FIELD_VALUE = re.compile(r"[\t\x20-\x7e]*")
+
+
 def _accept_for(fmt: str) -> str:
     return _FORMAT_ACCEPT.get(fmt) or f"{_STYLE_MEDIA}; style={fmt}"
 
@@ -95,6 +103,11 @@ async def render(client: httpx.AsyncClient, resource: DataResource, fmt: str) ->
             if fmt == "csl-json":
                 return _csl_json_from_metadata(resource)
             logger.warning("citation: format %r needs a DOI; %s has none", fmt, resource.id)
+            return None
+        if not _FIELD_VALUE.fullmatch(fmt):
+            logger.warning(
+                "citation: format %r is malformed; nothing was asked for %s", fmt, resource.id
+            )
             return None
         if not resource.doi.isprintable():
             # No DOI contains a control character; quoting one would turn a malformed
