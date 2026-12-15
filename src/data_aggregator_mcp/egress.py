@@ -211,7 +211,31 @@ async def assert_public_url(url: str, *, what: str) -> None:
 
     # Cached only after every address passed, so a rejection is never remembered as an
     # approval — and re-checked from scratch once the short TTL lapses.
+    _remember(host, now)
+
+
+def _remember(host: str, now: float) -> None:
+    """Record an approval of *host* at *now* and drop the approvals that have lapsed.
+
+    The record picks the host, so without the drop every distinct name the server was
+    ever sent to stayed in the dict for the life of the process. Popping before the
+    insert moves the host to the end, which keeps the dict in roughly approval order, so
+    the lapsed ones are at the front and the sweep stops at the first live one: the cost
+    is the number dropped, not the number held. ``now`` is taken before the lookup, so
+    concurrent checks can land slightly out of order; an entry behind a live one waits
+    for the next sweep, at most about one window late.
+
+    Single-key dict operations only, never iteration: the sync hook runs this in worker
+    threads alongside the event loop, and iterating a dict another thread resizes raises.
+    """
+    _approved.pop(host, None)
     _approved[host] = now
+    while _approved:
+        oldest = next(iter(_approved))
+        approved_at = _approved.get(oldest)
+        if approved_at is not None and now - approved_at < _APPROVAL_TTL_S:
+            return
+        _approved.pop(oldest, None)
 
 
 async def enforce_on_request(request: Any) -> None:

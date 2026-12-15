@@ -205,6 +205,31 @@ async def test_an_approval_lasts_strictly_less_than_the_window(guard_on, monkeyp
     assert egress._approved == {"8.8.8.8": 1030.0}
 
 
+async def test_a_lapsed_approval_is_dropped_not_kept_forever(guard_on, monkeypatch) -> None:
+    """The cache is keyed by host, and a record (or a redirect it answers with) picks
+    the host. An approval that had lapsed was only ever overwritten by a new check of
+    the same host, never removed, so every distinct name a long-running server was
+    sent to stayed in memory for the life of the process: a thousand hosts approved
+    once were a thousand entries an hour later. Lapsed entries are dropped when the
+    next approval is recorded; live ones stay and are still served from the cache."""
+    loop = asyncio.get_running_loop()
+    clock = [1000.0]
+    monkeypatch.setattr(loop, "time", lambda: clock[0])
+    calls = _spy_resolver(monkeypatch, answer=["8.8.8.8"])
+
+    for i in range(1000):
+        await egress.assert_public_url(f"http://h{i}.example/a.csv", what="probe")
+    assert len(egress._approved) == 1000
+    # Positive control: inside the window an approval is kept and answers from the cache.
+    clock[0] = 1000.0 + egress._APPROVAL_TTL_S - 0.001
+    await egress.assert_public_url("http://h0.example/a.csv", what="probe")
+    assert len(calls) == 1000, "a live approval was not served from the cache"
+
+    clock[0] = 1000.0 + egress._APPROVAL_TTL_S
+    await egress.assert_public_url("http://fresh.example/a.csv", what="probe")
+    assert egress._approved == {"fresh.example": 1030.0}, "lapsed approvals were kept"
+
+
 # --- the request hook ----------------------------------------------------------------
 
 

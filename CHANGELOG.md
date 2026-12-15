@@ -51,6 +51,11 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **The egress guard's approval cache no longer grows for the life of the server.**
+  It remembers a host it judged public for 30 seconds, but a lapsed approval was
+  only ever replaced by a new check of the same host, never removed, so every
+  distinct host a record or a redirect named stayed in memory until the process
+  exited. Lapsed approvals are now dropped when the next one is recorded.
 - **The README and docs match what the server serves.** The README's opening line
   said 21 sources where `list_sources` lists 23 (a test now pins every count in the
   README to the catalog). `docs/reference.md` named the Claude Code prompt commands
