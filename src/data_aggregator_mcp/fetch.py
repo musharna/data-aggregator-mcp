@@ -31,14 +31,29 @@ _MAX_CONCURRENCY = 4  # bounded parallel downloads per resource
 
 _log = logging.getLogger(__name__)
 
+#: The provenance sidecar's name in the record dir. Reserved in ``_plan_paths``, so a
+#: manifest entry of the same name cannot be downloaded to it and then overwritten.
+_SIDECAR = ".dataresource.json"
+
+#: Bytes one path component may hold. ext4, XFS and Btrfs count 255 bytes; APFS and NTFS
+#: count 255 characters / UTF-16 units, so bytes is the bound that holds on all of them.
+_NAME_MAX = 255
+
 # Declared mimes whose body must NOT be HTML (the classic "paywall/login page
 # served in place of the file" failure for unverified downloads).
 _BINARY_MIMES = ("application/pdf", "application/xml", "text/xml")
 
 
+def _media_type(mime: str | None) -> str:
+    """``mime`` without its parameters, lower-cased: a media type is case-insensitive and
+    ``application/pdf; charset=binary`` is ``application/pdf`` (RFC 2045 5.1). data.gov
+    passes a publisher's ``mediaType`` through as written."""
+    return (mime or "").partition(";")[0].strip().lower()
+
+
 def _looks_like_html(head: bytes) -> bool:
     """``head`` is the body's first ``_SNIFF`` bytes (fewer if the body is shorter)."""
-    sniff = head.lstrip().lower()
+    sniff = head.removeprefix(b"\xef\xbb\xbf").lstrip().lower()
     return sniff.startswith((b"<!doctype html", b"<html"))
 
 
@@ -54,6 +69,17 @@ def _target_dir(resource: DataResource, dest: str | None) -> Path:
     return base / safe
 
 
+def _fs_cut(s: str, room: int) -> str:
+    """The longest prefix of ``s`` that fits in ``room`` path bytes, never splitting a
+    character."""
+    used = 0
+    for i, ch in enumerate(s):
+        used += len(os.fsencode(ch))
+        if used > room:
+            return s[:i]
+    return s
+
+
 def _relative_path(name: str) -> PurePosixPath | None:
     """The file's path relative to the record dir, with every component that could
     climb out of it (``..``, ``.``, empty / absolute roots, backslash separators)
@@ -61,19 +87,32 @@ def _relative_path(name: str) -> PurePosixPath | None:
 
     Keeping the directories is the point: the name used to be cut to its basename, so
     ``cola/train.parquet`` and ``sst2/train.parquet`` wrote ONE file (the survivor
-    picked by completion order). ``name`` is uploader-controlled, hence the scrub."""
+    picked by completion order). ``name`` is uploader-controlled, hence the scrub.
+
+    A name holding a NUL byte is unusable as a whole: no path can hold one, and it used
+    to reach ``os.replace`` as a bare ``ValueError`` that cancelled every other file."""
+    if "\x00" in name:
+        return None
     parts = [p for p in name.replace("\\", "/").split("/") if p not in ("", ".", "..")]
     return PurePosixPath(*parts) if parts else None
 
 
 def _renamed(name: str, basis: str | None, n: int) -> str:
     """``name`` with ``~<hash8>`` before its suffix. The hash of ``basis|n`` keeps the
-    choice stable across runs, so a resumed fetch finds the file it wrote before."""
+    choice stable across runs, so a resumed fetch finds the file it wrote before.
+
+    The stem is cut so the result fits in ``_NAME_MAX`` bytes, never splitting a
+    character; a suffix too long to keep beside the tag is cut along with the stem."""
     data = f"{basis}|{n}".encode()
     # usedforsecurity only declares intent (it matters on FIPS builds), not the digest.
     digest = hashlib.sha1(data, usedforsecurity=False)  # pragma: no mutate
+    tag = f"~{digest.hexdigest()[:8]}"
     p = PurePosixPath(name)
-    return f"{p.stem}~{digest.hexdigest()[:8]}{p.suffix}"
+    stem, suffix = p.stem, p.suffix
+    if len(os.fsencode(suffix)) > _NAME_MAX // 2:
+        stem, suffix = name, ""
+    room = _NAME_MAX - len(tag) - len(os.fsencode(suffix))
+    return f"{_fs_cut(stem, room)}{tag}{suffix}"
 
 
 def _plan_paths(selected: list[FileEntry]) -> list[PurePosixPath | None]:
@@ -85,8 +124,12 @@ def _plan_paths(selected: list[FileEntry]) -> list[PurePosixPath | None]:
     url so the choice is stable across runs (resume keeps working). A directory that
     would sit where a file is already planned is renamed the same way, the hash taken
     from the directory's path so its files stay together. Compared case-insensitively:
-    the cache may live on a case-insensitive filesystem."""
-    files_taken: set[str] = set()
+    the cache may live on a case-insensitive filesystem.
+
+    A component over ``_NAME_MAX`` bytes is shortened the same way (n=0), since no
+    filesystem would create it; and the sidecar's name at the top is taken before any
+    file is placed, so the sidecar never overwrites a file of the deposit's."""
+    files_taken: set[str] = {_SIDECAR.lower()}
     dirs_taken: set[str] = set()
     planned: list[PurePosixPath | None] = []
     for f in selected:
@@ -103,6 +146,8 @@ def _plan_paths(selected: list[FileEntry]) -> list[PurePosixPath | None]:
         for i, part in enumerate(rel.parts):
             basis = f.url if i == leaf else "/".join(rel.parts[: i + 1])
             name, n = part, 0
+            if len(os.fsencode(part)) > _NAME_MAX:
+                name = _renamed(part, basis, n)
             while (key := "/".join([*parts, name]).lower()) in files_taken or (
                 i == leaf and key in dirs_taken
             ):
@@ -126,12 +171,18 @@ def _split_checksum(checksum: str) -> tuple[str, str]:
 
 
 def _hasher(checksum: str | None):
+    """A fresh hasher for ``checksum``'s algorithm, or None when we cannot compute it.
+
+    ``shake_128`` / ``shake_256`` are available but have no fixed digest: their
+    ``hexdigest()`` needs a length and raised a bare ``TypeError`` after the download.
+    They are reported unverifiable like any algorithm hashlib lacks."""
     if not checksum or ":" not in checksum:
         return None
     algo, _ = _split_checksum(checksum)
     for name in (algo, algo.replace("-", "")):
         if name in hashlib.algorithms_available:
-            return hashlib.new(name)
+            h = hashlib.new(name)
+            return h if h.digest_size else None
     return None
 
 
@@ -308,11 +359,18 @@ async def _download_one(
             raise UpstreamUnavailableError(
                 f"fetch {f.name} transport failure: {exc!r}", down=True
             ) from exc
+        except httpx.RequestError as exc:
+            # The rest of RequestError: a body that is not the Content-Encoding it
+            # declares (DecodingError), a redirect loop (TooManyRedirects). The host
+            # answered, so it is not down; the answer was unusable.
+            raise UpstreamUnavailableError(
+                f"fetch {f.name} → unusable response ({f.url}): {exc!r}"
+            ) from exc
         if h is not None and f.checksum:
             expected = _split_checksum(f.checksum)[1]
             if h.hexdigest() != expected:
                 raise UpstreamUnavailableError(f"checksum mismatch for {f.name}")
-        if h is None and f.mime in _BINARY_MIMES and _looks_like_html(head):
+        if h is None and _media_type(f.mime) in _BINARY_MIMES and _looks_like_html(head):
             raise UpstreamUnavailableError(
                 f"fetch {f.name}: body is HTML, not the declared {f.mime} "
                 "(the URL likely served a login/paywall/error page)"
@@ -461,7 +519,9 @@ async def fetch_files(
     resumed.sort()
     unverified.sort()
 
-    (target / ".dataresource.json").write_text(resource.model_dump_json(indent=2))
+    # JSON is UTF-8 (RFC 8259); the locale's encoding failed on a non-ASCII title under
+    # an ASCII locale or a Windows code page, after every file had downloaded.
+    (target / _SIDECAR).write_text(resource.model_dump_json(indent=2), encoding="utf-8")
     return FetchResult(
         paths=paths,
         bytes=written_total,
