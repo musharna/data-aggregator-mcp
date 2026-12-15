@@ -1721,3 +1721,24 @@ def test_a_whitespace_only_licence_takes_the_source_default(raw: str) -> None:
     # Positive control: a licence the record does state, however odd, still wins.
     stated = lc.check(" Public ", "commercial", source_default="CC0-1.0", source_policy="p")
     assert (stated.verdict, stated.spdx_id, stated.license_raw) == ("REVIEW", None, " Public ")
+
+
+def test_a_token_urlsplit_refuses_or_finds_no_host_in_is_skipped_not_fatal(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """No token the scanner yields makes ``urlsplit`` raise or lose the host today, so the
+    handler is reached only by forcing it. Its contract: that token is skipped, and the
+    scan goes on to the next one rather than failing the licence."""
+    real = lc.urlsplit
+
+    def refusing(url: str) -> object:
+        if "bad.example.org" in url:
+            raise ValueError("refused")
+        if "nohost.example.org" in url:
+            return real("/no/host")
+        return real(url)
+
+    monkeypatch.setattr(lc, "urlsplit", refusing)
+    text = "bad.example.org nohost.example.org https://creativecommons.org/licenses/by/4.0/"
+    assert lc.url_hosts(text) == ["creativecommons.org"]
+    assert lc.normalize_spdx(text) == "CC-BY-4.0"

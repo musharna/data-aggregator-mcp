@@ -669,10 +669,10 @@ def _urls(text: str) -> list[tuple[str, str]]:
             parts = urlsplit(candidate)
             host = parts.hostname
         except ValueError:  # malformed IPv6 literal, bad port, etc.
-            # pragma: no mutate below: no _URLISH_RE token makes urlsplit raise today (a directed
-            # check of every host character, 2026-09-29), so continue/break cannot be told apart;
-            # the handler stays so a future regex change degrades to "no host", not a crash.
-            continue  # pragma: no mutate
+            # No _URLISH_RE token makes urlsplit raise today (a directed check of every host
+            # character, 2026-09-29); the handler stays so a future regex change degrades to
+            # "no host", not a crash. A test forces the refusal and checks the scan goes on.
+            continue
         if host:
             urls.append((host.lower(), parts.path))
     return urls
