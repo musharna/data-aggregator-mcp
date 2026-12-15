@@ -51,6 +51,15 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **One malformed RCSB PDB search hit no longer fails the whole `pdb` page.** A hit
+  with no `identifier`, or one that is not a PDB id (a quote or newline in it), raised
+  a bare `KeyError`/`TypeError` or broke the GraphQL query that fetches every hit's
+  record; it is now skipped and the hits beside it are returned.
+- **`resolve` refuses a non-ASCII PDB id instead of resolving a different entry.**
+  The id was upper-cased before it was checked, and upper-casing turns some non-ASCII
+  letters into ASCII ones, so `pdb:1ßA` returned entry 1SSA. It now fails as a
+  malformed id.
+- **A PDB source organism with a boolean taxid is skipped**, not read as taxon 1.
 - **The README and docs match what the server serves.** The README's opening line
   said 21 sources where `list_sources` lists 23 (a test now pins every count in the
   README to the catalog). `docs/reference.md` named the Claude Code prompt commands
