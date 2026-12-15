@@ -33,6 +33,7 @@ import jsonschema
 from mcp import types
 from mcp.server import Server, ServerRequestContext
 from mcp.server.stdio import stdio_server
+from pydantic_core import to_jsonable_python
 
 from data_aggregator_mcp import (
     __version__,
@@ -367,6 +368,20 @@ def _error_result(text: str) -> types.CallToolResult:
     return types.CallToolResult(content=[types.TextContent(text=text)], is_error=True)
 
 
+def _jsonable(result: dict[str, Any]) -> dict[str, Any]:
+    """``result`` with every value one JSON has a type for, so the text block and
+    ``structuredContent`` carry the same thing.
+
+    ``operate`` returns DuckDB's cells as Python objects (``date``, ``datetime``,
+    ``Decimal``, ``UUID``, ``bytes``), and ``json.dumps`` raised on the first, failing
+    the whole call over one cell. These are encoded as pydantic encodes them, which is
+    how the SDK puts ``structuredContent`` on the wire: ISO 8601 dates and times, a
+    ``Decimal`` as its exact digits, binary as base64. A type pydantic has no encoding
+    for becomes its ``str`` rather than failing the page. Floats pass as they are.
+    """
+    return to_jsonable_python(result, fallback=str, bytes_mode="base64")
+
+
 async def _call_tool(
     ctx: ServerRequestContext, params: types.CallToolRequestParams
 ) -> types.CallToolResult:
@@ -396,14 +411,15 @@ async def _call_tool(
         result = await _dispatch(name, arguments, ctx)
         if not isinstance(result, dict):
             return _error_result(f"Unexpected return type from tool: {type(result).__name__}")
+        payload = _jsonable(result)
         if tool.output_schema is not None:
             try:
-                jsonschema.validate(instance=result, schema=tool.output_schema)
+                jsonschema.validate(instance=payload, schema=tool.output_schema)
             except jsonschema.ValidationError as e:
                 return _error_result(f"Output validation error: {e.message}")
         return types.CallToolResult(
-            content=[types.TextContent(text=json.dumps(result, indent=2))],
-            structured_content=result,
+            content=[types.TextContent(text=json.dumps(payload, indent=2))],
+            structured_content=payload,
         )
     except Exception as exc:  # noqa: BLE001 - the wire contract: every failure reaches the model as text
         logger.warning("tool %s failed: %s: %s", name, type(exc).__name__, exc)

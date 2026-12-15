@@ -51,6 +51,14 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **`operate` answers for tables with date, timestamp, decimal, UUID or binary
+  columns.** `head` and `sql` return DuckDB's cells as they come, and the tool
+  layer encoded the result with `json.dumps`, which raised on the first such cell:
+  `head` of any CSV with an ISO date column, or `sql` with a decimal literal such
+  as `SELECT 0.5`, failed the whole call with "Object of type date is not JSON
+  serializable". These cells are now sent as the SDK already encodes
+  `structuredContent`: dates and times in ISO 8601, a decimal as its exact digits,
+  binary as base64; the text block and `structuredContent` agree.
 - **The README and docs match what the server serves.** The README's opening line
   said 21 sources where `list_sources` lists 23 (a test now pins every count in the
   README to the catalog). `docs/reference.md` named the Claude Code prompt commands
