@@ -212,3 +212,35 @@ async def test_each_unreadable_json_body_is_a_data_aggregator_error(waits: list[
         async with c:
             with pytest.raises(DataAggregatorError):
                 await _http.request_json(c, "GET", _URL, service="t", expect=object)
+
+
+# --- a DOI whose segments are dot segments ----------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("doi", "path"),
+    [
+        ("10.1234/../../admin", "/dois/10.1234/%2E%2E/%2E%2E/admin"),
+        ("10.1234/./x", "/dois/10.1234/%2E/x"),
+        ("10.1234/..", "/dois/10.1234/%2E%2E"),
+        # Positive controls: dots inside a segment are ordinary DOI characters.
+        ("10.5281/zenodo.123", "/dois/10.5281/zenodo.123"),
+        ("10.1234/a..b/.c/d.", "/dois/10.1234/a..b/.c/d."),
+        ("10.1234/...", "/dois/10.1234/..."),
+    ],
+)
+async def test_a_dot_segment_in_a_doi_reaches_the_server_as_written(doi: str, path: str) -> None:
+    """``quote`` leaves ``.`` alone, and httpx removes ``.`` and ``..`` path segments
+    (RFC 3986 §5.2.4) before it sends, so ``/dois/10.1234/../../admin`` was sent as
+    ``/admin``: the upstream was asked about a different resource, the class
+    ``doi_path`` exists to stop. Driven at a real server to see what goes on the wire."""
+    with listener() as srv:
+        async with httpx.AsyncClient() as c:
+            await _http.request_with_retry(
+                c,
+                "GET",
+                srv.url("/dois/" + _http.doi_path(doi)),
+                service="t",
+                not_found_returns=None,
+            )
+    assert [hit[1] for hit in srv.hits] == [path]

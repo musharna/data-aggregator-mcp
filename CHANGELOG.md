@@ -51,6 +51,11 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **A DOI with a `.` or `..` segment is asked for as written.** The DOI is
+  percent-encoded into the request path, but `.` is left as it is, and httpx removes
+  dot segments before sending: `10.1234/../../admin` asked DataCite, Crossref,
+  doi.org or Unpaywall for `/admin`, not for the DOI. Those segments are now sent as
+  `%2E` and `%2E%2E`.
 - **A JSON answer nested too deeply to parse is reported as that source's error.**
   Nesting past Python's recursion limit raised `RecursionError` out of the HTTP
   layer, which no source's error handling caught; it is now retried, then reported

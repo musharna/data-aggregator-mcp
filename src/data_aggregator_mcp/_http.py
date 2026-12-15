@@ -30,8 +30,16 @@ def doi_path(doi: str) -> str:
     DOIs may legally contain ``#``, ``?``, ``;`` and ``<>`` (SICI DOIs do). Interpolated
     raw into a URL, ``#`` ends the path as a fragment and ``?`` starts a query, so the
     upstream is asked about a DIFFERENT DOI. Every DOI-in-path request goes through here.
+
+    A segment that is exactly ``.`` or ``..`` is percent-encoded too (``%2E``): httpx
+    removes dot segments before it sends (RFC 3986 §5.2.4), so ``10.1234/../x`` sent raw
+    asks for ``x`` beside ``/dois``, not for the DOI.
     """
-    return quote(doi)  # quote() keeps "/" and nothing else reserved by default
+    # quote() keeps "/" and "." and nothing else reserved by default.
+    return "/".join(_DOT_SEGMENTS.get(s, s) for s in quote(doi).split("/"))
+
+
+_DOT_SEGMENTS = {".": "%2E", "..": "%2E%2E"}
 
 
 _RETRY_AFTER_CAP = 60.0
