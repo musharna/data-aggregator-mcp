@@ -51,6 +51,21 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **DataONE applies the organism, disease, tissue, chemical and assay filters.** The
+  router sends DataONE the expanded query `(q) AND ("a" OR "b")`, but the adapter
+  escaped every parenthesis and quote in it, so Solr read the synonyms as loose words
+  outside any group: a record naming only one synonym could be missed, and a quoted
+  phrase was searched as separate words. Parentheses and phrases now reach Solr when
+  they form one balanced group; every other Lucene character is still escaped, and a
+  query that would close the search's own group (and so drop its latest-metadata-only
+  filter) is still escaped whole.
+- **A DataONE package whose locator fails stops its other locators.** One data object
+  whose CN resolve failed raised at once, while up to 999 other resolves of the same
+  package kept running in the background. They are now cancelled before the error is
+  raised.
+- **DataONE reads the author when `origin` holds only blank names**, and passes over a
+  blank `<url>` to the next replica in a CN object-location list, where the file was
+  dropped from the manifest before.
 - **The README and docs match what the server serves.** The README's opening line
   said 21 sources where `list_sources` lists 23 (a test now pins every count in the
   README to the catalog). `docs/reference.md` named the Claude Code prompt commands
