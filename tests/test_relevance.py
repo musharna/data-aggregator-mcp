@@ -123,3 +123,23 @@ def test_a_hit_without_a_description_is_read_from_its_other_fields_alone() -> No
     # Control: a description is read between the title and the subjects.
     hit = _rec("Soil moisture", description="Sahel plots", subjects=["drought"])
     assert _text(hit) == " soil moisture sahel plots drought "
+
+
+def test_a_word_with_a_combining_accent_is_one_word_in_either_unicode_form() -> None:
+    """A "Müller" written as ``u`` + U+0308 (NFD, as macOS file names and some exports
+    write it) is the same word as the precomposed "Müller" (NFC) a query is typed in.
+    Read with the accent as a word break, the NFD title was the words "mu" and "ller":
+    the query named nothing in it, and "ller" named it as a whole word."""
+    nfd = "Müller lab field notes"
+    nfc = "Müller lab field notes"
+    assert MatchTiers("Müller", []).score(_rec(nfd)) == (0, 1, 1, 1)
+    assert MatchTiers("Müller", []).score(_rec(nfc)) == (0, 1, 1, 1)
+    assert MatchTiers("ller", []).score(_rec(nfd)) == (0, 0, 0, 0)
+    # A mark with no precomposed form (the dot casefolding leaves on Turkish "İ") is part
+    # of its word too: "stanbul" is not a word of "İstanbul".
+    assert MatchTiers("stanbul", []).score(_rec("İstanbul")) == (0, 0, 0, 0)
+    assert MatchTiers("İSTANBUL", []).score(_rec("İstanbul")) == (0, 1, 1, 1)
+    # Positive controls: punctuation still breaks words, and the same form still matches.
+    assert MatchTiers("Müller", []).score(_rec("(Müller), lab")) == (0, 1, 1, 1)
+    assert MatchTiers("lab", []).score(_rec(nfd)) == (0, 1, 1, 1)
+    assert query_terms("Müller") == query_terms("Müller") == ["müller"]

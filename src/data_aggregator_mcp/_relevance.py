@@ -25,8 +25,10 @@ query word also matches its plural with "s".
 
 from __future__ import annotations
 
+import itertools
 import math
 import re
+import unicodedata
 from collections import Counter
 from collections.abc import Callable, Iterable, Sequence
 from typing import TYPE_CHECKING, TypeVar
@@ -37,7 +39,29 @@ if TYPE_CHECKING:  # _ontology imports taxonomy, which imports this module
     from data_aggregator_mcp._ontology import FacetGroup
 
 _T = TypeVar("_T")
-_NON_WORD = re.compile(r"[\W_]+")
+
+
+def _mark_class() -> str:
+    """Every combining mark (Unicode category M), as the body of a character class. They
+    lie in planes 0 and 1 and the variation selectors of plane 14; scanning those, not
+    all 1.1M code points, keeps the import at milliseconds."""
+    marks = [
+        c
+        for c in itertools.chain(range(0x20000), range(0xE0000, 0xE1000))
+        if unicodedata.category(chr(c)).startswith("M")
+    ]
+    runs: list[list[int]] = []
+    for c in marks:
+        if runs and runs[-1][1] == c - 1:
+            runs[-1][1] = c
+        else:
+            runs.append([c, c])
+    return "".join(f"{chr(a)}-{chr(b)}" for a, b in runs)
+
+
+# Anything but a letter, digit or combining mark, and the underscore ``\w`` lets in. A mark
+# is part of its letter: read as a break, "Müller" was the words "mu" and "ller".
+_NON_WORD = re.compile(rf"(?:[^\w{_mark_class()}]|_)+")
 # A double-quoted phrase or a run of non-space characters; neither nests a quantifier.
 _PHRASE_OR_WORD = re.compile(r'"([^"]*)"|(\S+)')
 _OPERATORS = frozenset({"AND", "OR", "NOT"})
@@ -50,8 +74,10 @@ _STOP_WORDS = frozenset(
 
 def _normalize(text: str) -> str:
     """Case-folded words joined by single spaces, padded so ``f" {term} "`` tests a
-    whole-word match."""
-    words = _NON_WORD.sub(" ", text.casefold()).split()
+    whole-word match. Folded as Unicode's canonical caseless match (decompose, fold,
+    compose), so an accent written precomposed or as a combining mark reads the same."""
+    folded = unicodedata.normalize("NFC", unicodedata.normalize("NFD", text).casefold())
+    words = _NON_WORD.sub(" ", folded).split()
     return f" {' '.join(words)} "
 
 

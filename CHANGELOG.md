@@ -51,6 +51,12 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **An accented word matches however its accent is encoded.** The default ranking,
+  `unshown_terms` and the word matching of CELLxGENE, MassIVE and Metabolomics
+  Workbench read a combining accent as a word break, so a record writing "Müller" as
+  "u" plus a combining diaeresis was the words "mu" and "ller": a query for "Müller"
+  did not name it, and "ller" did. Text is now compared as Unicode's canonical
+  caseless match, with a combining mark part of its word.
 - **The README and docs match what the server serves.** The README's opening line
   said 21 sources where `list_sources` lists 23 (a test now pins every count in the
   README to the catalog). `docs/reference.md` named the Claude Code prompt commands
