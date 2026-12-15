@@ -178,7 +178,8 @@ _NOT_DOI_PATH = re.compile(r'[\s\x00-\x1f\x7f"<>\\^`{|}#?]')
 
 
 def _encode(pattern: re.Pattern[str], text: str) -> str:
-    return pattern.sub(lambda m: quote(m.group(), safe="", errors="surrogatepass"), text)
+    # Neither pattern matches "/" or a surrogate, so quote's defaults encode each match.
+    return pattern.sub(lambda m: quote(m.group()), text)
 
 
 def _doi_url(doi: str) -> str:
