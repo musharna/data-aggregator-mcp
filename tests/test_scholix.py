@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import json
 import os
+import re
+from urllib.parse import unquote
 
 import httpx
 import pytest
@@ -277,3 +279,37 @@ async def test_a_target_doi_utf8_cannot_carry_skips_that_link_only(httpx_mock: H
     assert error == (
         "ScholeXplorer sent 1 data link(s) whose target DOI is not a UTF-8 string; skipped"
     )
+
+
+def _ra_datacite_for_whatever_is_asked(httpx_mock: HTTPXMock) -> list[str]:
+    """doi.org answering DataCite for every DOI the request's path names, as it reads
+    the path; returns the batches it was asked for."""
+    asked: list[str] = []
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        batch = unquote(request.url.raw_path.decode("ascii").removeprefix("/ra/"))
+        asked.append(batch)
+        return httpx.Response(200, json=[{"DOI": d, "RA": "DataCite"} for d in batch.split(",")])
+
+    httpx_mock.add_callback(answer, url=re.compile(r"https://doi\.org/ra/.*"))
+    return asked
+
+
+@pytest.mark.parametrize("dotted", ["10.5/../b", "10.5/./b", "10.5/b/..", "10.5/b/."])
+async def test_a_doi_with_a_dot_segment_stays_out_of_the_agency_batch(
+    httpx_mock: HTTPXMock, dotted: str
+) -> None:
+    """The batch is a URL path, and httpx removes its ``.`` and ``..`` segments: with
+    ``10.5/a,10.5/../b`` doi.org was asked for ``10.5/b`` alone, so the DataCite
+    dataset ``10.5/a`` lost its ``datacite:`` label with no reason given. A DOI with a
+    dot segment cannot be batched, like one with a comma: it stays a bare DOI."""
+    httpx_mock.add_response(
+        url=_URL, json={"result": [_rec("dataset", "10.5/a"), _rec("dataset", dotted)]}
+    )
+    asked = _ra_datacite_for_whatever_is_asked(httpx_mock)
+    async with httpx.AsyncClient() as client:
+        links, error = await scholix.links_for(client, "10.5061/dryad.x")
+    # Positive control: the neighbour is asked for, and labelled, as it is.
+    assert [lnk.target_id for lnk in links] == ["datacite:10.5/a", dotted]
+    assert asked == ["10.5/a"]
+    assert error is None

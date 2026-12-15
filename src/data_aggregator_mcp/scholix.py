@@ -98,18 +98,27 @@ def _check_result(body: dict) -> None:
         raise _http.UpstreamEnvelopeError(f"no result list of link objects in {body!r:.200}")
 
 
+def _batchable(doi: str) -> bool:
+    """Whether ``doi`` reads back as itself from the batch's URL path. Not when it holds
+    a comma (the API splits on commas), nor a ``.`` or ``..`` path segment, which the
+    HTTP client removes, taking the segment before it with it: ``10.5/a,10.5/../b`` was
+    sent as ``10.5/b``. Each comma-joined neighbour's segment holds a comma, so only a
+    DOI's own segments can be dot segments."""
+    return "," not in doi and not {".", ".."} & set(doi.split("/"))
+
+
 async def _datacite_registered(
     client: httpx.AsyncClient, dois: list[str]
 ) -> tuple[set[str], str | None]:
     """The (lower-cased) subset of ``dois`` whose registration agency is DataCite, and
     the lookup's failure reason (None when it answered).
 
-    One batched doi.org RA lookup. A DOI containing a comma cannot be batched (the API
-    splits on commas), so it is left out and stays a bare DOI. The lookup only decides
-    the label: if it fails, every DOI stays bare (claiming no agency) and the links are
-    still returned — a labelling outage must not sink the resolve they enrich — with the
-    reason, so the record can say its labels are unchecked."""
-    batch = [d for d in dict.fromkeys(dois) if "," not in d]
+    One batched doi.org RA lookup. A DOI that cannot be batched (``_batchable``) is left
+    out and stays a bare DOI. The lookup only decides the label: if it fails, every DOI
+    stays bare (claiming no agency) and the links are still returned — a labelling
+    outage must not sink the resolve they enrich — with the reason, so the record can
+    say its labels are unchecked."""
+    batch = [d for d in dict.fromkeys(dois) if _batchable(d)]
     if not batch:
         return set(), None
     try:
