@@ -51,6 +51,13 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **One unreadable linked record no longer fails a PubMed resolve.** `resolve`
+  of `pubmed:<PMID>` read each GEO, SRA and BioProject record the paper links to
+  with the omics reader unwrapped, so one such summary missing its accession
+  failed the whole paper with a bare, untagged error (`no accession`). The
+  record is now left out of `links` and named in `errors["links"]`; the paper's
+  other links, abstract and full text resolve as before, and the record is not
+  cached while the error stands.
 - **The README and docs match what the server serves.** The README's opening line
   said 21 sources where `list_sources` lists 23 (a test now pins every count in the
   README to the catalog). `docs/reference.md` named the Claude Code prompt commands

@@ -509,3 +509,112 @@ async def test_live_ncbi_reads_a_pmid_as_a_list_and_we_do_not_send_one() -> None
         for pmid in ("34320281,1", "abc"):
             with pytest.raises(NotFoundError, match="a PMID is a decimal number"):
                 await pubmed.resolve(client, f"pubmed:{pmid}")
+
+
+async def test_an_unreadable_linked_summary_is_named_and_the_rest_of_the_paper_resolves() -> None:
+    """``_links_via_elink`` ran each linked summary through the raw omics normalizer, so a
+    GEO summary with no ``accession`` raised the private ``omics._Unreadable``: a bare
+    error outside the ``DataAggregatorError`` hierarchy, and the whole paper failed to
+    resolve over one of its linked records. The bad record is now left out and named in
+    ``errors["links"]``, which also keeps the degraded record out of the resolve cache."""
+    sent: list[httpx.Request] = []
+    links = {"sra": [], "gds": ["200001", "200002", "200003"], "bioproject": ["30000"]}
+    ncbi = _linking_ncbi(links, sent)
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        response = ncbi(request)
+        params = request.url.params
+        if _endpoint(request) == "esummary.fcgi" and params["db"] == "gds":
+            body = response.json()
+            del body["result"]["200002"]["accession"]
+            return httpx.Response(200, json=body)
+        return response
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(answer)) as client:
+        r = await pubmed.resolve(client, "pubmed:42802988")
+    assert [lnk.target_id for lnk in r.links] == [
+        "geo:GSE200001",
+        "geo:GSE200003",
+        "bioproject:PRJNA30000",
+    ]
+    assert r.errors == {
+        "links": "NCBI esummary (gds) answered an unreadable summary for uid '200002': no accession"
+    }
+    assert r.model_dump(exclude={"links", "errors"}) == EXPECTED.model_dump(
+        exclude={"links", "errors"}
+    )
+    # Positive control: every linked summary readable, every link and no error.
+    async with httpx.AsyncClient(transport=httpx.MockTransport(ncbi)) as client:
+        whole = await pubmed.resolve(client, "pubmed:42802988")
+    assert [lnk.target_id for lnk in whole.links] == [
+        "geo:GSE200001",
+        "geo:GSE200002",
+        "geo:GSE200003",
+        "bioproject:PRJNA30000",
+    ]
+    assert whole.errors == {}
+
+
+async def test_an_unreadable_linked_summary_and_a_failed_text_mining_are_both_named(
+    monkeypatch,
+) -> None:
+    async def _failed_mining(client, *, pmid=None, pmcid=None):
+        return [], None, "Europe PMC text-mined accessions failed: boom"
+
+    monkeypatch.setattr(europepmc, "mined_links", _failed_mining)
+    sent: list[httpx.Request] = []
+    ncbi = _linking_ncbi({"sra": ["1", "2"], "gds": [], "bioproject": []}, sent)
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        if _endpoint(request) == "esummary.fcgi" and request.url.params["db"] == "sra":
+            uids = request.url.params["id"].split(",")
+            docs = {u: {"uid": u, "expxml": "<Experiment/>", "runs": ""} for u in uids}
+            docs["2"]["expxml"] = '<Experiment acc="SRX2"/>'
+            return httpx.Response(200, json={"result": {"uids": uids, **docs}})
+        return ncbi(request)
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(answer)) as client:
+        r = await pubmed.resolve(client, "pubmed:42802988")
+    assert [lnk.target_id for lnk in r.links] == ["sra:SRX2"]
+    assert r.errors == {
+        "links": "NCBI esummary (sra) answered an unreadable summary for uid '1': expxml "
+        "names no Experiment accession; Europe PMC text-mined accessions failed: boom"
+    }
+
+
+async def test_an_unreadable_linked_summary_keeps_the_paper_out_of_the_resolve_cache() -> None:
+    from data_aggregator_mcp import router
+
+    sent: list[httpx.Request] = []
+    ncbi = _linking_ncbi({"sra": [], "gds": ["200001", "200002"], "bioproject": []}, sent)
+    unreadable = {"on": True}
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        response = ncbi(request)
+        if (
+            unreadable["on"]
+            and _endpoint(request) == "esummary.fcgi"
+            and request.url.params["db"] == "gds"
+        ):
+            body = response.json()
+            body["result"]["200002"]["accession"] = 7
+            return httpx.Response(200, json=body)
+        return response
+
+    def pubmed_summaries() -> int:
+        return sum(_endpoint(r) == "esummary.fcgi" and r.url.params["db"] == "pubmed" for r in sent)
+
+    router._RESOLVE_CACHE.clear()
+    async with httpx.AsyncClient(transport=httpx.MockTransport(answer)) as client:
+        first = await router.resolve(client, "pubmed:42802988")
+        await router.resolve(client, "pubmed:42802988")
+        assert "uid '200002': accession is int, not text" in first.errors["links"]
+        assert pubmed_summaries() == 2  # not cached: the second resolve asked again
+        # Positive control: once every linked summary reads, the record is cached.
+        unreadable["on"] = False
+        router._RESOLVE_CACHE.clear()
+        sent.clear()
+        whole = await router.resolve(client, "pubmed:42802988")
+        await router.resolve(client, "pubmed:42802988")
+    router._RESOLVE_CACHE.clear()
+    assert whole.errors == {} and pubmed_summaries() == 1
