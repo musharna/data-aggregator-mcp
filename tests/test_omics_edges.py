@@ -11,6 +11,7 @@ import pytest
 
 from data_aggregator_mcp import omics, pubmed
 from data_aggregator_mcp.errors import NotFoundError, UpstreamUnavailableError
+from data_aggregator_mcp.models import FileEntry
 from tests.test_omics_answers import _BIOPROJECT, _GDS, _SRA
 
 
@@ -212,3 +213,24 @@ async def test_every_linked_run_unreadable_names_the_count_and_the_first(monkeyp
         "NCBI esummary (sra) answered an unreadable summary for uid '0': "
         "expxml names no Experiment accession (and 4 more)"
     )
+
+
+# --- resolve geo: the suppl/ listing ----------------------------------------------------
+
+
+async def test_resolve_geo_attaches_the_listing_of_its_own_ftplink(monkeypatch) -> None:
+    """The record's ``ftplink`` is what is listed, and the listing becomes ``files``.
+    Positive control: an empty listing leaves ``files`` empty."""
+    listed: list[str] = []
+    suppl = [FileEntry(name="GDS6063_full.soft.gz", url=f"{_GDS['ftplink']}soft/x", size=9)]
+
+    async def listing(client, link):
+        listed.append(link)
+        return suppl if link else []
+
+    monkeypatch.setattr(omics.geo, "supplementary_files", listing)
+    _NCBI(monkeypatch, {"gds": ["6063"]}, {"6063": _GDS})
+    got = await omics.resolve(None, "geo:GDS6063")
+    assert (got.id, got.files, listed) == ("geo:GDS6063", suppl, [_GDS["ftplink"]])
+    _NCBI(monkeypatch, {"gds": ["6063"]}, {"6063": {**_GDS, "ftplink": ""}})
+    assert (await omics.resolve(None, "geo:GDS6063")).files == []
