@@ -618,3 +618,68 @@ async def test_an_unreadable_linked_summary_keeps_the_paper_out_of_the_resolve_c
         await router.resolve(client, "pubmed:42802988")
     router._RESOLVE_CACHE.clear()
     assert whole.errors == {} and pubmed_summaries() == 1
+
+
+def _article(*abstracts: str) -> str:
+    return (
+        "<PubmedArticleSet><PubmedArticle><MedlineCitation>"
+        f"<Article><ArticleTitle>T</ArticleTitle>{abstracts[0]}</Article>"
+        f"{''.join(abstracts[1:])}"
+        "</MedlineCitation></PubmedArticle></PubmedArticleSet>"
+    )
+
+
+_ENGLISH = (
+    '<Abstract><AbstractText Label="OBJECTIVE">To measure.</AbstractText>'
+    '<AbstractText Label="RESULTS">It rose.</AbstractText></Abstract>'
+)
+_PORTUGUESE = (
+    '<OtherAbstract Type="Publisher" Language="por">'
+    "<AbstractText>Medir.</AbstractText></OtherAbstract>"
+)
+_SUMMARY = (
+    '<OtherAbstract Type="plain-language-summary" Language="eng">'
+    "<AbstractText>In short.</AbstractText></OtherAbstract>"
+)
+
+
+@pytest.mark.parametrize(
+    ("body", "expected"),
+    [
+        # An OtherAbstract (a translation, a plain-language summary; MedlineCitation's
+        # OtherAbstract* in the PubMed DTD) holds AbstractText too: it was appended to
+        # the article's own abstract, so the description read on in another language.
+        (_article(_ENGLISH, _PORTUGUESE), "To measure. It rose."),
+        (_article(_ENGLISH, _SUMMARY, _PORTUGUESE), "To measure. It rose."),
+        # Positive controls: the article's own abstract alone is read whole, and a
+        # record whose only abstract is an OtherAbstract keeps a description: the first.
+        (_article(_ENGLISH), "To measure. It rose."),
+        (_article("", _PORTUGUESE), "Medir."),
+        (_article("", _SUMMARY, _PORTUGUESE), "In short."),
+        (_article(""), None),
+    ],
+)
+async def test_the_abstract_is_the_articles_own_not_its_other_abstracts(
+    body: str, expected: str | None
+) -> None:
+    def answer(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, text=body)
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(answer)) as client:
+        assert await pubmed._abstract_for(client, "42") == (expected, None)
+
+
+async def test_a_book_documents_abstract_is_read() -> None:
+    # efetch serves a Bookshelf record (the GeneReviews book above) as a
+    # PubmedBookArticle, its Abstract under BookDocument.
+    body = (
+        "<PubmedArticleSet><PubmedBookArticle><BookDocument>"
+        "<Abstract><AbstractText>A book.</AbstractText></Abstract>"
+        "</BookDocument></PubmedBookArticle></PubmedArticleSet>"
+    )
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, text=body)
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(answer)) as client:
+        assert await pubmed._abstract_for(client, "20301295") == ("A book.", None)

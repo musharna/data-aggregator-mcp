@@ -13,6 +13,8 @@ from __future__ import annotations
 
 import logging
 import re
+from collections.abc import Iterable
+from typing import Any
 
 import httpx
 from defusedxml import ElementTree as ET  # remote XML: entity-expansion safe
@@ -110,10 +112,22 @@ async def _abstract_for(client: httpx.AsyncClient, pmid: str) -> tuple[str | Non
     except Exception as exc:  # noqa: BLE001 — enrichment: never raise (spec §8)
         logger.warning("pubmed abstract fetch failed for %r: %r", pmid, exc)
         return None, f"NCBI efetch (abstract) failed: {type(exc).__name__}: {exc}"
+    # The article's own ``Abstract`` (under ``Article`` or a book's ``BookDocument``).
+    # An ``OtherAbstract`` (a translation, a plain-language summary) holds AbstractText
+    # too; it is read only when the record has no abstract of its own, and then only the
+    # first, so the description is one abstract in one language.
+    own = _abstract_text(root.iter("Abstract"))
+    return own or _abstract_text(list(root.iter("OtherAbstract"))[:1]), None
+
+
+def _abstract_text(abstracts: Iterable[Any]) -> str | None:
+    """Every non-blank AbstractText of ``abstracts``, stripped and joined by one space."""
     parts = [
-        t.strip() for t in ("".join(el.itertext()) for el in root.iter("AbstractText")) if t.strip()
+        t.strip()
+        for t in ("".join(el.itertext()) for a in abstracts for el in a.iter("AbstractText"))
+        if t.strip()
     ]
-    return " ".join(parts) or None, None
+    return " ".join(parts) or None
 
 
 async def search(

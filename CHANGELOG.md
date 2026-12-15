@@ -58,6 +58,11 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   record is now left out of `links` and named in `errors["links"]`; the paper's
   other links, abstract and full text resolve as before, and the record is not
   cached while the error stands.
+- **A PubMed description is the paper's own abstract.** The abstract read every
+  `AbstractText` in the efetch XML, including those of `OtherAbstract`
+  (a translation, a plain-language summary), so the description ran on into a
+  second abstract, often in another language. It is now the article's own
+  `Abstract`; a record with none falls back to its first `OtherAbstract`.
 - **The README and docs match what the server serves.** The README's opening line
   said 21 sources where `list_sources` lists 23 (a test now pins every count in the
   README to the catalog). `docs/reference.md` named the Claude Code prompt commands
