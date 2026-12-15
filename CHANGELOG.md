@@ -51,6 +51,16 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **data.gov: three ways one input broke a search or a resolve.**
+  `resolve("datagov:..")` was sent as `GET /api` and `datagov:.` as `/api/dataset`
+  (`quote()` keeps a dot segment, and the URL layer resolves it), so an answer from
+  either path could be read as a dataset; a dot segment or an empty id is now "not
+  found" and nothing is sent. A licence URL naming opendefinition.org on a host
+  `urlsplit` cannot read (`http://[x]/...`) failed the whole search page with a bare
+  `ValueError`; the licence id is now read as text, and the rest of the page is
+  returned. A search cursor upstream answers twice made the cursor walk send it
+  forever (until the router's 20 s stream deadline reported data.gov down); the walk
+  now ends there, keeps what it read and logs the repeat.
 - **The README and docs match what the server serves.** The README's opening line
   said 21 sources where `list_sources` lists 23 (a test now pins every count in the
   README to the catalog). `docs/reference.md` named the Claude Code prompt commands
