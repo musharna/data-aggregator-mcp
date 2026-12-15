@@ -274,3 +274,29 @@ async def test_expand_drops_variants_with_no_letter_or_digit(monkeypatch) -> Non
     assert out == ["maize drought", "Zea mays water stress"]
     async with _answering(json.dumps({"variants": ["*", '"']})) as client:
         assert await query_understanding.expand(client, "q", n=4) is None
+
+
+async def test_expand_none_when_unconfigured_or_the_endpoint_fails(monkeypatch) -> None:
+    """Fail-soft like ``rewrite``: no endpoint makes no call, and an endpoint that fails
+    or answers no ``variants`` list gives None, never an error. Positive control: the same
+    endpoint answering a list gives its variants."""
+    monkeypatch.delenv("LLM_API_BASE", raising=False)
+    called = AsyncMock()
+    monkeypatch.setattr(llm, "complete_json", called)
+    async with httpx.AsyncClient() as client:
+        assert await query_understanding.expand(client, "q", n=4) is None
+    called.assert_not_awaited()
+    monkeypatch.undo()
+
+    _enable(monkeypatch)
+
+    def failing(req: httpx.Request) -> httpx.Response:
+        return httpx.Response(400, json={"error": "bad request"})
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(failing)) as client:
+        assert await query_understanding.expand(client, "q", n=4) is None
+    for answer in ({"variants": "maize"}, {"variants": None}, {"other": ["maize"]}):
+        async with _answering(json.dumps(answer)) as client:
+            assert await query_understanding.expand(client, "q", n=4) is None, answer
+    async with _answering(json.dumps({"variants": ["maize"]})) as client:
+        assert await query_understanding.expand(client, "q", n=4) == ["maize"]
