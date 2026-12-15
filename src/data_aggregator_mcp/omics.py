@@ -112,7 +112,9 @@ def _reading(db: str, doc: dict[str, Any]) -> Iterator[None]:
 
 
 def _year_from(text: str | None) -> int | None:
-    if text and len(text) >= 4 and text[:4].isdigit():
+    # isdecimal, not isdigit: superscript and circled digits are "digits" that ``int``
+    # refuses, so "²⁰²⁶/01/01" escaped every caller as a bare ValueError.
+    if text and len(text) >= 4 and text[:4].isdecimal():
         return int(text[:4])
     return None
 

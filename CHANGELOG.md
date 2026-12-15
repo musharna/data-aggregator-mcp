@@ -51,6 +51,11 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **A date that starts with superscript digits no longer fails the record.** The
+  year reader shared by the omics, PubMed and OpenAIRE adapters took any four
+  "digits" (`str.isdigit`), which includes `²⁰²⁶`, then could not convert them, so
+  such a date escaped as a bare `ValueError`. It now reads decimal digits only; the
+  record is listed without a year.
 - **The README and docs match what the server serves.** The README's opening line
   said 21 sources where `list_sources` lists 23 (a test now pins every count in the
   README to the catalog). `docs/reference.md` named the Claude Code prompt commands
