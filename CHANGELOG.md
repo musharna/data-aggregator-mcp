@@ -51,6 +51,16 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **`resolve(trust=true)` reads a paper DOI in every common spelling.** A
+  `described_in` paper written as `http://dx.doi.org/…`, `doi.org/…` or
+  `dx.doi.org/…` without a scheme, `https://www.doi.org/…`, `info:doi/…` or
+  `doi: …` with a space was not recognised as a DOI, so it was never checked: a
+  record built on a retracted paper was reported as not retracted. The record's own
+  DOI was sent to Crossref as written, so one written as a resolver URL, `doi:` or
+  with surrounding whitespace was looked up under a string that is not the DOI. Its
+  verdict was "unknown". A retraction notice whose DOI is not a string also turned a
+  retraction into "unknown". It is now reported as retracted, with no
+  `retraction_doi`.
 - **The README and docs match what the server serves.** The README's opening line
   said 21 sources where `list_sources` lists 23 (a test now pins every count in the
   README to the catalog). `docs/reference.md` named the Claude Code prompt commands
