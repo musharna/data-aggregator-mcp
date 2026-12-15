@@ -285,6 +285,71 @@ async def test_a_refused_url_is_never_connected_to(guard_on, monkeypatch) -> Non
         srv.shutdown()
 
 
+# --- the sync hook (operate's worker threads) ----------------------------------------
+
+
+async def test_the_sync_hook_checks_every_request_through_a_sync_client(
+    guard_on, monkeypatch
+) -> None:
+    """Real execution: ``sourceio`` reads operate's source through an ``httpx.Client`` in
+    a worker thread, with ``enforce_on_request_sync`` as its hook. Through such a client
+    a request to a listener on 127.0.0.1 is refused with the guard's text and the
+    listener sees nothing; with the operator opt-out the same request reaches it."""
+    hits: list[str] = []
+
+    class _Target(BaseHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+
+        def do_GET(self):
+            hits.append(self.path)
+            self.send_response(200)
+            self.send_header("Content-Length", "4")
+            self.end_headers()
+            self.wfile.write(b"a,b\n")
+
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), _Target)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    url = f"http://127.0.0.1:{srv.server_address[1]}/secret.csv"
+
+    def get(target: str) -> httpx.Response:
+        with httpx.Client(event_hooks={"request": [egress.enforce_on_request_sync]}) as client:
+            return client.get(target)
+
+    try:
+        with pytest.raises(ValidationError) as exc:
+            await asyncio.to_thread(get, url)
+        assert str(exc.value) == _refusal("request", "127.0.0.1", "127.0.0.1", url)
+        assert hits == [], "a refused URL was connected to"
+        # The hook passes a public address, judged on the worker's own loop.
+        await asyncio.to_thread(
+            egress.enforce_on_request_sync, httpx.Request("GET", "http://8.8.8.8/")
+        )
+        assert "8.8.8.8" in egress._approved
+
+        monkeypatch.setenv(egress.ALLOW_PRIVATE_ENV, "1")
+        resp = await asyncio.to_thread(get, url)
+        assert resp.status_code == 200 and resp.content == b"a,b\n"
+        assert hits == ["/secret.csv"]
+    finally:
+        srv.shutdown()
+        srv.server_close()
+
+
+async def test_the_sync_hook_on_a_running_loop_raises_rather_than_skip(guard_on) -> None:
+    """On a thread that runs a loop the sync hook cannot start its own, and skipping the
+    check there would pass a private URL; it raises instead, naming the async hook."""
+    private = httpx.Request("GET", "http://127.0.0.1:9/a.csv")
+    with pytest.raises(RuntimeError) as exc:
+        egress.enforce_on_request_sync(private)
+    assert str(exc.value) == (
+        "enforce_on_request_sync called on a running event loop; hook an async client"
+    )
+    # Control: off the loop, the same request reaches the guard and is refused by it.
+    with pytest.raises(ValidationError, match="non-public address 127.0.0.1"):
+        await asyncio.to_thread(egress.enforce_on_request_sync, private)
+
+
 # --- live: real public DNS -----------------------------------------------------------
 
 
