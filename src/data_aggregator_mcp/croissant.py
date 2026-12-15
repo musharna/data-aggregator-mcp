@@ -93,13 +93,52 @@ _SOURCE_DISPLAY = {
 }
 
 
+def _file_id(name: str) -> str:
+    """The @id for a file named ``name``: its percent-encoded name.
+
+    A file name is not an IRI (spaces, `#`, `?`); mlcroissant refuses an @id with
+    whitespace, which failed the whole manifest. ``/`` is kept (``data/train.parquet``)
+    unless the name holds a ``.`` or ``..`` segment or an empty one (``a//b``): those
+    resolve away against the manifest's base (``./a.csv`` is ``a.csv``), so such a
+    name has its ``/`` and its dot-only segments encoded too. A clean name's @id never
+    holds ``%2F`` or ``%2E`` (``quote`` encodes neither ``/`` nor ``.``), so the two
+    forms cannot collide. A lone surrogate (from a ``\\ud800`` JSON escape) is encoded
+    as its bytes rather than raising.
+    """
+    iri = quote(name, errors="surrogatepass")
+    if "//" in iri or any(segment in (".", "..") for segment in iri.split("/")):
+        iri = quote(name, safe="", errors="surrogatepass")
+        if iri in (".", ".."):
+            iri = "%2E" * len(iri)
+    return iri
+
+
+def _file_ids(names: list[str]) -> list[str]:
+    """One distinct @id per file, in order. JSON-LD merges nodes sharing an @id
+    (mlcroissant loaded two files named ``a.csv`` as one, dropping a file), and an
+    empty @id is the manifest itself. So a file whose @id is empty or already taken
+    gets ``#<its 1-based position>`` appended: no :func:`_file_id` holds a ``#``
+    (``quote`` encodes it), and positions are distinct."""
+    ids: list[str] = []
+    seen: set[str] = set()
+    for position, name in enumerate(names, 1):
+        file_id = _file_id(name)
+        if not file_id or file_id in seen:
+            file_id = f"{file_id}#{position}"
+        seen.add(file_id)
+        ids.append(file_id)
+    return ids
+
+
 def _file_object(
-    name: str, url: str | None, mime: str | None, size: int | None, checksum: str | None
+    file_id: str,
+    name: str,
+    url: str | None,
+    mime: str | None,
+    size: int | None,
+    checksum: str | None,
 ) -> dict[str, Any]:
-    # A file name is not an IRI (spaces, `#`, `?`); the @id is the percent-encoded
-    # name, which keeps distinct names distinct. mlcroissant refuses an @id with
-    # whitespace, which failed the whole manifest.
-    obj: dict[str, Any] = {"@type": "cr:FileObject", "@id": quote(name), "name": name}
+    obj: dict[str, Any] = {"@type": "cr:FileObject", "@id": file_id, "name": name}
     if url:
         obj["contentUrl"] = url
     if mime:
@@ -177,5 +216,8 @@ def render(r: DataResource) -> dict[str, Any]:
     # never renders one here); a CSL-text citation is not a citeAs and is omitted.
     if r.citation and r.citation.startswith("@"):
         out["citeAs"] = r.citation
-    out["distribution"] = [_file_object(f.name, f.url, f.mime, f.size, f.checksum) for f in r.files]
+    out["distribution"] = [
+        _file_object(file_id, f.name, f.url, f.mime, f.size, f.checksum)
+        for file_id, f in zip(_file_ids([f.name for f in r.files]), r.files, strict=True)
+    ]
     return out

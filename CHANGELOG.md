@@ -113,6 +113,14 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `ValidationError`. Each is now retried, then reported as `UpstreamUnavailableError`
   naming the CELLxGENE call. Search still drops a row that is not an object or names
   no collection.
+- **Every file in a `resolve(format="croissant")` manifest is its own FileObject.** Two
+  files with the same name (Figshare and DataONE list them) shared an `@id`, so
+  mlcroissant loaded them as one and a file vanished; the second now gets
+  `<name>#<position>`. A file with no name (Dryad lists them), a name with a `.` or
+  `..` segment (`./a.csv`) or an empty one (`a//b.csv`) failed the whole manifest in
+  mlcroissant, and a name holding a lone surrogate raised `UnicodeEncodeError`; each
+  now gets an `@id` of its own. A file whose name had none of these keeps the `@id` it
+  had.
 
 ### Security
 
