@@ -72,6 +72,17 @@ _XREF_TYPES = {"geo", "ena", "arrayexpress", "pride", "biostudies", "sra", "biop
 #: Attribute names carrying a publication DOI, lowercased for lookup.
 _DOI_KEYS = {"doi"}
 
+# ASCII digits only: ``str.isdigit`` also passes superscripts ("²⁰²⁰", which ``int``
+# refuses) and other scripts' digits ("١٢٣٤", which ``int`` reads as 1234).
+_YEAR_RE = re.compile(r"[0-9]{4}")
+_PMID_RE = re.compile(r"[0-9]+")
+
+
+def _year(date: str) -> int | None:
+    """The year an ISO date starts with (four ASCII digits), or None."""
+    m = _YEAR_RE.match(date)
+    return int(m.group()) if m else None
+
 
 def _attrs(node: dict[str, Any]) -> dict[str, str]:
     """Flatten an ``attributes`` list into a name->value dict (last wins)."""
@@ -171,7 +182,7 @@ def _publication(section: dict[str, Any]) -> tuple[str | None, str | None]:
                 pmid = val
         # The Publication subsection's own accno is often the PMID.
         accno = node.get("accno")
-        if not pmid and accno and str(accno).isdigit():
+        if not pmid and accno and _PMID_RE.fullmatch(str(accno)):
             pmid = str(accno)
     return doi, pmid
 
@@ -283,7 +294,7 @@ def _normalize_hit(hit: dict[str, Any]) -> DataResource:
     """Build a compact record from a search hit (no detail call)."""
     acc = str(hit.get("accession") or "")
     release = str(hit.get("release_date") or "")
-    year = int(release[:4]) if release[:4].isdigit() else None
+    year = _year(release)
     views = hit.get("views")
     return DataResource(
         id=f"biostudies:{acc}",
@@ -308,7 +319,7 @@ def _normalize_study(body: dict[str, Any], listed: list[Any] | None = None) -> D
 
     title = sec.get("Title") or top.get("Title") or acc
     release = top.get("ReleaseDate") or ""
-    year = int(release[:4]) if release[:4].isdigit() else None
+    year = _year(release)
     organism = [o for o in [sec.get("Organism")] if o]
     collection = top.get("AttachTo")
     study_type = sec.get("Study type")

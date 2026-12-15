@@ -106,6 +106,12 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `UpstreamUnavailableError` naming the BioStudies call. Items of a list that are not
   objects are still skipped, as before. A hit or study with no accession, which was
   read as the record `biostudies:` (it neither resolves nor cites), is an outage too.
+- **A BioStudies date with no ASCII year no longer fails the page.** A hit or study
+  whose release date began with superscript digits (`²⁰²⁰`) raised `ValueError`,
+  which failed the whole BioStudies search page or the `resolve`; one in another
+  script's digits (`١٢٣٤`) or shorter than four digits (`12`) was read as a year.
+  Each now reads with no year, and the rest of the page as before. A Publication's
+  `accno` in such digits is no longer taken as its PMID.
 - **A malformed CELLxGENE collection is an outage, not a bare Python error.** A
   collection whose description, DOI or label was a number, whose consortia, datasets
   or links held `null`, or whose publisher metadata or asset URL was not of the type
