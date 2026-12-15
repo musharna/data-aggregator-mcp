@@ -51,6 +51,15 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **OpenAIRE's shortened expansion no longer spends a name on a case variant.** When an
+  expansion is cut to OpenAIRE's four AND/OR/NOT words, a term differing from one
+  already kept only in case or spacing (EDAM lists ChIP-seq as both `ChIP-sequencing`
+  and `Chip-sequencing`), or made only of quotes, took a slot: `assay="chip-sequencing"`
+  with an organism searched OpenAIRE for both spellings and left out `ChIP-seq`
+  itself. Such terms now take no slot, and the next distinct name is kept. They are
+  still listed in `errors["operator_limit"]`, after the names left out. The name you
+  typed is also found among the terms when it differs from one only in case, spacing
+  or quotes. Other sources, and an expansion that already fits, are unchanged.
 - **The README and docs match what the server serves.** The README's opening line
   said 21 sources where `list_sources` lists 23 (a test now pins every count in the
   README to the catalog). `docs/reference.md` named the Claude Code prompt commands
