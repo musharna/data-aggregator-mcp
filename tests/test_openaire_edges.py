@@ -201,3 +201,14 @@ async def test_a_negative_hit_count_is_an_outage_not_a_total():
     # Control: zero hits is an answer.
     async with _recording(sent, {"header": {**_HEADER, "numFound": 0}, "results": []}) as c:
         assert await openaire.search(c, "q") == (0, [])
+
+
+@pytest.mark.parametrize("raw", ["<?<?>>", "<!<!-- c -->>", "a <? b"])
+def test_stripping_reaches_a_fixed_point(raw):
+    """Found by the Hypothesis property: "<?<?>>" stripped to "<? >", itself a tag, so a
+    second strip changed it again. "<!" and "<?" open a tag only before a non-space."""
+    once = openaire._strip_tags(raw)
+    assert openaire._TAG.search(once) is None
+    assert openaire._strip_tags(once) == once
+    # Control: a comment and a processing instruction are still markup.
+    assert openaire._strip_tags("a<!-- c -->b<?xml version='1.0'?>c") == "a b c"

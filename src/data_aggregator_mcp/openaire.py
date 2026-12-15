@@ -42,10 +42,12 @@ _ESCAPE_ALL = ""  # quote(safe=...): an id is one path segment, so even "/" is e
 _DOT_SEGMENTS = frozenset({".", ".."})
 
 # A tag opens as an HTML tokenizer reads one: "<" then a letter ("<i>", "</jats:p>"), or
-# "<!" / "<?" (a comment, a declaration). "p < 0.05" and "x<0.5" are text: `<[^>]+>` took
-# everything from such a "<" to the next ">" as one tag. The body stops at the next "<"
-# too, so a stray "<" cannot swallow the real tag after it, and each scan ends there.
-_TAG = re.compile(r"<(?:/?[A-Za-z]|[!?])[^<>]*>")
+# "<!" / "<?" then a non-space (a comment, a declaration). "p < 0.05" and "x<0.5" are
+# text: `<[^>]+>` took everything from such a "<" to the next ">" as one tag. The body
+# stops at the next "<" too, so a stray "<" cannot swallow the real tag after it, and each
+# scan ends there. A stripped tag leaves a space, which opens no tag after a "<", "</",
+# "<!" or "<?" before it, so stripping twice changes nothing ("<?<?>>" stays as it is).
+_TAG = re.compile(r"<(?:/?[A-Za-z]|[!?][^\s<>])[^<>]*>")
 _WS = re.compile(r"\s+")
 
 # The Graph API's four research-product types, each also a DataResource kind. Search
