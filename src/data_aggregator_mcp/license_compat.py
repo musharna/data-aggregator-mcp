@@ -541,16 +541,24 @@ def _cc_elements_from_prose(collapsed: str) -> list[str]:
     Defined once so the versioned path (``normalize_spdx``) and the versionless one
     (``identify_cc_family``) cannot disagree about what "cc by-nc" contains — the same
     single-definition reasoning as ``_CC_VERSION_ALT`` above.
+
+    A spelled-out element is matched with every separator removed, so "NonCommercial",
+    "Non-Commercial", "Non Commercial" and "Non‑Commercial" (U+2011) are one word. The
+    spellings used to be listed one by one, and "Non Commercial", "No Derivatives" and
+    "Share Alike" were not on the list: the restriction was dropped and the licence read as
+    plain CC-BY, an ALLOW for a commercial use of NonCommercial data. A missed restriction
+    widens the grant, so the match errs toward finding one.
     """
     tokens = re.split(r"[\s-]+", collapsed)
+    words = re.sub(r"[\W_]+", "", collapsed)
     elements: list[str] = []
     if "attribution" in collapsed or "by" in tokens:
         elements.append("by")
-    if "noncommercial" in collapsed or "non-commercial" in collapsed or "nc" in tokens:
+    if "noncommercial" in words or "nc" in tokens:
         elements.append("nc")
-    if "noderiv" in collapsed or "nd" in tokens:  # NoDerivatives (4.0) and NoDerivs (earlier)
+    if "noderiv" in words or "nd" in tokens:  # NoDerivatives (4.0) and NoDerivs (earlier)
         elements.append("nd")
-    if "sharealike" in collapsed or "share-alike" in collapsed or "sa" in tokens:
+    if "sharealike" in words or "sa" in tokens:
         elements.append("sa")
     return elements
 

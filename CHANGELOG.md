@@ -51,6 +51,12 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **A Creative Commons restriction written as two words is no longer dropped.**
+  "Creative Commons Attribution Non Commercial 4.0", "… No Derivatives 4.0" and
+  "… Share Alike 4.0" were read as plain `CC-BY-4.0`, so `resolve(use="commercial")`
+  answered `ALLOW` for NonCommercial data, `modify` answered `ALLOW` for NoDerivatives
+  data, and `redistribute` missed the ShareAlike obligation. Each element is now
+  recognized however its words are joined (a space, a hyphen, U+2011, or nothing).
 - **The README and docs match what the server serves.** The README's opening line
   said 21 sources where `list_sources` lists 23 (a test now pins every count in the
   README to the catalog). `docs/reference.md` named the Claude Code prompt commands

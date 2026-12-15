@@ -1619,3 +1619,53 @@ def test_a_licence_url_names_its_licence_by_its_path(licence: str, expected: str
 def test_a_licence_url_on_its_own_host_is_still_read(licence: str, expected: str) -> None:
     """Positive control for the two tests above, kept beside them."""
     assert lc.normalize_spdx(licence) == expected
+
+
+# --- a CC element spelled as two words is still read -----------------------------------
+
+
+@pytest.mark.parametrize(
+    ("licence", "expected"),
+    [
+        ("Creative Commons Attribution Non Commercial 4.0 International", "CC-BY-NC-4.0"),
+        ("Creative Commons Attribution Non‑Commercial 4.0", "CC-BY-NC-4.0"),
+        ("Creative Commons Attribution No Derivatives 4.0", "CC-BY-ND-4.0"),
+        ("Creative Commons Attribution-No-Derivatives 4.0", "CC-BY-ND-4.0"),
+        ("Creative Commons Attribution No Derivs 3.0", "CC-BY-ND-3.0"),
+        ("Creative Commons Attribution Share Alike 4.0", "CC-BY-SA-4.0"),
+        ("Creative Commons Attribution Non Commercial Share Alike 4.0", "CC-BY-NC-SA-4.0"),
+        ("Creative Commons Attribution-NonCommercial-No Derivatives 4.0", "CC-BY-NC-ND-4.0"),
+    ],
+)
+def test_a_restriction_spelled_as_two_words_is_not_dropped(licence: str, expected: str) -> None:
+    """The element checks looked for "noncommercial", "noderiv" and "sharealike" as one word
+    (or with one hyphen for two of them), so "Non Commercial", "No Derivatives" and
+    "Share Alike" were not seen, and the licence came back as plain CC-BY: an ``ALLOW`` for
+    a commercial use of NonCommercial data. A restriction that is missed widens the grant;
+    it never fails safe."""
+    assert lc.normalize_spdx(licence) == expected
+    if "NC" in expected:
+        assert lc.check(licence, "commercial").verdict == "DENY"
+    if "ND" in expected:
+        assert lc.check(licence, "modify").verdict == "DENY"
+    if "SA" in expected:
+        assert lc.check(licence, "redistribute").verdict == "REVIEW"
+    # Positive control: the plain attribution licence is still plain, and allowed.
+    plain = "Creative Commons Attribution 4.0 International"
+    assert lc.normalize_spdx(plain) == "CC-BY-4.0"
+    assert lc.check(plain, "commercial").verdict == "ALLOW"
+
+
+@pytest.mark.parametrize(
+    ("licence", "family"),
+    [
+        ("Creative Commons Attribution Non Commercial", "CC-BY-NC"),
+        ("Creative Commons Attribution No Derivatives", "CC-BY-ND"),
+        ("Creative Commons Attribution Share Alike", "CC-BY-SA"),
+        ("Creative Commons Attribution", "CC-BY"),
+    ],
+)
+def test_a_versionless_restriction_spelled_as_two_words_names_its_family(
+    licence: str, family: str
+) -> None:
+    assert lc.identify_cc_family(licence) == family
