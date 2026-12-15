@@ -34,7 +34,13 @@ _GET = "GET"  # a constant: httpx upper-cases a mutated "get", so the literal wo
 _CREATED_TYPES = ("CREATE", "PRODUCTION")
 
 # An open-content licence URL embedded in the free-text UseConstraints, if any.
-_OPEN_URL_RE = re.compile(r"https?://(?:creativecommons\.org|www\.opendefinition\.org)/\S+")
+_OPEN_URL_RE = re.compile(
+    r"https?://(?:(?:www\.)?creativecommons\.org|www\.opendefinition\.org)/\S+"
+)
+# The schemes a DOI is written with: "doi:10.x", "doi: 10.x", "https://doi.org/10.x",
+# "http://dx.doi.org/10.x", "info:doi/10.x". The record's DOI is the cross-source dedup
+# key, so it must be the bare DOI whichever spelling CMR holds.
+_DOI_SCHEME_RE = re.compile(r"^(?:doi:|info:doi/|https?://(?:dx\.)?doi\.org/)", re.IGNORECASE)
 # A collection concept id: "C", digits, "-", the provider id. CMR answers any other
 # shape with HTTP 400 ("Concept-id [x] is not valid."), and a granule or service id
 # (G…/S…) is not a collection.
@@ -94,11 +100,12 @@ def _check_page(body: dict) -> None:
 
 
 def _strip_doi(raw: str | None) -> str | None:
-    """CMR reports DOIs both bare ('10.5067/x') and prefixed ('doi:10.16904/x')."""
+    """CMR reports DOIs both bare ('10.5067/x') and prefixed ('doi:10.16904/x',
+    'https://doi.org/10.x'); each is reduced to the bare DOI, with the space a prefix may
+    leave stripped too."""
     if not raw:
         return None
-    v = raw.strip()
-    stripped = v[4:] if v.lower().startswith("doi:") else v
+    stripped = _DOI_SCHEME_RE.sub("", raw.strip()).strip()  # anchored: at most one match
     return stripped or None  # a prefix-only "doi:" must yield None, not ""
 
 
@@ -132,8 +139,10 @@ def _subjects(umm: dict) -> list[str]:
 
 def _license_and_access(umm: dict) -> tuple[str | None, str | None]:
     """CMR UseConstraints is free text (often null); pull an embedded CC / public-domain
-    URL when present. access='open' only on that positive evidence — NASA data is broadly
-    open but licensing varies, so it is never guessed."""
+    URL when present: the first, in LicenseURL then Description then LicenseText order,
+    that names a licence (a CC page that names none, such as /about/, is passed over).
+    access='open' only on that positive evidence — NASA data is broadly open but licensing
+    varies, so it is never guessed."""
     uc = umm.get("UseConstraints")
     if not isinstance(uc, dict):
         return None, None
@@ -145,10 +154,11 @@ def _license_and_access(umm: dict) -> tuple[str | None, str | None]:
     ):
         # A non-string leaf (schema violation) is skipped, not searched. normalize_spdx
         # reads past the ")." that prose puts after a URL.
-        m = _OPEN_URL_RE.search(text) if isinstance(text, str) else None
-        if m:
-            spdx = normalize_spdx(m.group(0))
-            return spdx, ("open" if spdx else None)
+        if not isinstance(text, str):
+            continue
+        for m in _OPEN_URL_RE.finditer(text):
+            if spdx := normalize_spdx(m.group(0)):
+                return spdx, "open"
     return None, None
 
 
