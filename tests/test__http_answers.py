@@ -9,16 +9,18 @@ stream or a redirect loop is a property of httpx, which a fixture cannot vouch f
 from __future__ import annotations
 
 import gzip
+import json
 from http.server import BaseHTTPRequestHandler
 
 import httpx
 import pytest
 
 from data_aggregator_mcp import _http
-from data_aggregator_mcp.errors import UpstreamUnavailableError
+from data_aggregator_mcp.errors import DataAggregatorError, UpstreamUnavailableError
 from tests._listeners import listener
 
 _URL = "https://x.test/r"
+_KEY = "sk-live-0123456789abcdef"
 
 
 @pytest.fixture
@@ -133,3 +135,80 @@ async def test_follow_redirects_false_never_meets_the_loop() -> None:
         resp = await _http.request_with_retry(c, "GET", _URL, service="t", follow_redirects=False)
     assert resp.status_code == 302
     assert len(seen) == 1
+
+
+# --- a JSON body the parser cannot read -------------------------------------------------
+
+
+async def test_a_body_that_is_not_utf8_is_quoted_by_position_not_whole(
+    waits: list[float],
+) -> None:
+    """A 200 body that is neither UTF-8 nor labelled with a charset raised
+    ``UnicodeDecodeError``, and `_http` quoted its ``repr``, which holds EVERY byte of
+    the body: an endpoint echoing the API key put the key, unredacted, into the error
+    the model endpoints log, along with the rest of a body of any length."""
+    body = b'{"echo": "\xe9 ' + _KEY.encode() + b'", "pad": "' + b"y" * 5000 + b'"}'
+    c, seen = _answering(httpx.Response(200, content=body))
+    async with c:
+        with pytest.raises(UpstreamUnavailableError) as err:
+            await _http.request_json(
+                c, "GET", _URL, service="llm", expect=dict, redact={_KEY: "<KEY>"}
+            )
+    message = str(err.value)
+    assert _KEY not in message
+    assert "yyyy" not in message
+    assert message == (
+        "[UpstreamUnavailableError] llm returned an unparseable 200 body after 3 tries:"
+        " ValueError(\"body is not UTF-8 and names no charset: 'utf-8' codec can't decode"
+        ' byte 0xe9 in position 10: invalid continuation byte")'
+    )
+    assert len(seen) == 3
+    # Positive control: the same bytes, labelled with the charset they are in, are read.
+    c, _ = _answering(
+        httpx.Response(200, content=body, headers={"Content-Type": "text/json; charset=latin-1"})
+    )
+    async with c:
+        got = await _http.request_json(c, "GET", _URL, service="llm", expect=dict)
+    assert got["echo"] == f"é {_KEY}"
+
+
+@pytest.mark.parametrize("opener", ["[", '{"a":'])
+async def test_json_nested_past_the_parser_is_a_malformed_body(
+    waits: list[float], opener: str
+) -> None:
+    """JSON nested deeper than Python's recursion limit raised ``RecursionError`` out of
+    `_http`: not a ``DataAggregatorError``, so no caller's fail-soft catch saw it, and
+    the model endpoints' "skip on any upstream failure" sank the search instead."""
+    closer = "]" if opener == "[" else "}"
+    deep = (opener * 100_000 + "1" + closer * 100_000).encode()
+    c, seen = _answering(httpx.Response(200, content=deep))
+    async with c:
+        with pytest.raises(UpstreamUnavailableError) as err:
+            await _http.request_json(c, "GET", _URL, service="t", expect=object)
+    assert "t returned an unparseable 200 body after 3 tries: UnexpectedShapeError(" in str(
+        err.value
+    )
+    assert "nested deeper than the JSON parser reads" in str(err.value)
+    assert len(str(err.value)) < 400
+    assert len(seen) == 3
+    # Positive control: deep but readable nesting is returned as it is.
+    ok = (opener * 50 + "1" + closer * 50).encode()
+    c, _ = _answering(httpx.Response(200, content=ok))
+    async with c:
+        got = await _http.request_json(c, "GET", _URL, service="t", expect=object)
+    assert json.dumps(got, separators=(",", ":")) == ok.decode()
+
+
+async def test_each_unreadable_json_body_is_a_data_aggregator_error(waits: list[float]) -> None:
+    """Each is caught by ``except DataAggregatorError`` (what the enrichments and model
+    endpoints catch), so one bad answer is one source's error, not an exception out of
+    the whole call: bytes in no encoding, and an array that never closes."""
+    bad = [
+        httpx.Response(200, content=b"\xff\xfe\xfa"),
+        httpx.Response(200, content=b"[" * 100_000),
+    ]
+    for answer in bad:
+        c, _ = _answering(answer)
+        async with c:
+            with pytest.raises(DataAggregatorError):
+                await _http.request_json(c, "GET", _URL, service="t", expect=object)

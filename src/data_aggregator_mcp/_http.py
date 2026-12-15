@@ -305,13 +305,22 @@ def _json_body(resp: httpx.Response) -> Any:
     response declares, and MassIVE's servlets declare and send ISO-8859-1 ("café" is the
     byte 0xE9). A body that is not UTF-8 is read in the charset it declares; UTF-8 under
     a Latin-1 label (a servlet default) is still read as UTF-8, and a body that is not
-    UTF-8 and declares nothing stays malformed."""
+    UTF-8 and declares nothing stays malformed.
+
+    Each failure is a ``ValueError`` that quotes no byte of the body: a
+    ``UnicodeDecodeError``'s ``repr`` holds the whole body, which `_retrying` quotes, so
+    an endpoint echoing an API key put it in the error unredacted; it is reported by its
+    position instead. JSON nested past the recursion limit raised ``RecursionError``,
+    which no caller's ``except DataAggregatorError`` catches; it is a malformed body."""
     try:
-        return resp.json()
-    except UnicodeDecodeError:
-        if resp.charset_encoding is None:
-            raise
-        return json.loads(resp.text)
+        try:
+            return resp.json()
+        except UnicodeDecodeError as exc:
+            if resp.charset_encoding is None:
+                raise ValueError(f"body is not UTF-8 and names no charset: {exc}") from None
+            return json.loads(resp.text)
+    except RecursionError:
+        raise UnexpectedShapeError("JSON nested deeper than the JSON parser reads") from None
 
 
 def _json_parser(

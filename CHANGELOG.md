@@ -51,6 +51,10 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **A JSON answer nested too deeply to parse is reported as that source's error.**
+  Nesting past Python's recursion limit raised `RecursionError` out of the HTTP
+  layer, which no source's error handling caught; it is now retried, then reported
+  as `UpstreamUnavailableError`, like any other unparseable answer.
 - **A corrupt compressed answer or a redirect loop is reported as that source's
   error.** httpx raises `DecodingError` for a body its `Content-Encoding` cannot
   decode and `TooManyRedirects` for a redirect loop; neither is a network error, so
@@ -123,6 +127,12 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Security
 
+- **An LLM or embedding answer in no declared charset is no longer quoted whole.**
+  A 200 answer that was not UTF-8 and named no charset was reported with the
+  decoder's own error, which carries every byte of the answer: the warning logged
+  for it held an echoed `LLM_API_KEY` or `EMBEDDING_API_KEY` unredacted, beside the
+  rest of an answer of any length. The error now names the byte and its position
+  only.
 - **`operate`'s `head`, `sql` and `peek` stop downloading a source at the 100 MB
   ceiling.** The ceiling was checked against the size the server declares, and the
   download that followed had no limit, so a source that declared no size, or whose
