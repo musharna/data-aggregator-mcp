@@ -91,6 +91,11 @@ def _person_id(c: Creator, i: int) -> str:
     return f"{ORCID_BASE}{c.orcid}" if c.orcid else f"#author-{i}"
 
 
+def _stated(text: str | None) -> bool:
+    """Whether ``text`` says anything: not None, not empty, not only whitespace."""
+    return bool(text and text.strip())
+
+
 def _date_published(year: int | None, created: datetime) -> str:
     """The root's ``datePublished``: the record's year as ISO 8601 writes it, four digits
     (999 is ``"0999"``; RO-Crate 1.1's validator refuses ``"999"``), else the crate's UTC
@@ -104,8 +109,9 @@ def _date_published(year: int | None, created: datetime) -> str:
 def _license_entity(r: DataResource) -> dict[str, Any]:
     """The root's licence as the contextual entity RO-Crate 1.1 asks it to link to. A
     licence that maps to SPDX is that licence's SPDX page; one that does not is the text
-    as stated; a record with none says so, never naming a licence the source did not."""
-    if not r.license:
+    as stated; a record with none says so, never naming a licence the source did not.
+    Blank text is none: ``license_compat.check`` reads it as "licence not stated" too."""
+    if not _stated(r.license):
         return {
             "@id": "#license",
             "@type": "CreativeWork",
@@ -128,7 +134,11 @@ def render(r: DataResource, *, created: datetime) -> dict[str, Any]:
     """The crate for ``r``, made at ``created``. RO-Crate 1.1 requires the root's
     description, licence and datePublished: a record without a description gets one
     naming its source and id, and one without a usable year is dated by the crate."""
-    description = r.description or f"{r.source} record {r.id}; the source gives no description."
+    description = (
+        r.description
+        if _stated(r.description)
+        else f"{r.source} record {r.id}; the source gives no description."
+    )
     license_entity = _license_entity(r)
     root: dict[str, Any] = {
         "@id": "./",

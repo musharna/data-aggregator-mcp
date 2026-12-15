@@ -120,6 +120,12 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   now written `"0999"` or `"0001"`, in `resolve(format="ro-crate")` and in the
   `format="provenance"` dossier built on it. A year no four digits can hold (0, a
   negative year, one past 9999) is treated as no year: the crate's own date stands in.
+- **An RO-Crate never names a blank licence.** A record whose licence was only
+  whitespace got a licence entity named `"  "` and described as "Licence as zenodo
+  states it", while the licence verdict of the same `resolve` called it "licence not
+  stated". It now gets "No licence stated", as a record with no licence does. A blank
+  description likewise gets the stand-in that names the source and id. A licence or
+  description with text is kept exactly as stated.
 
 ### Security
 

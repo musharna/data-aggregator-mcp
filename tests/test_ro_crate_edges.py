@@ -1,4 +1,5 @@
-"""RO-Crate export on edge records: years ISO 8601 cannot write as given.
+"""RO-Crate export on edge records: years ISO 8601 cannot write as given, and blank
+text that states nothing.
 
 Found by a correctness review of ``ro_crate.py`` (2026-12-15). Each test sets the
 defect beside the valid input that must still render as before.
@@ -34,6 +35,11 @@ def _record(**fields: Any) -> DataResource:
 def _root(crate: dict[str, Any]) -> dict[str, Any]:
     [root] = [e for e in crate["@graph"] if e["@id"] == "./"]
     return root
+
+
+def _entity(crate: dict[str, Any], eid: str) -> dict[str, Any]:
+    [ent] = [e for e in crate["@graph"] if e["@id"] == eid]
+    return ent
 
 
 # --- datePublished: a year is four digits ----------------------------------------
@@ -116,3 +122,40 @@ def test_the_validator_takes_the_date_of_a_record_from_year_one(tmp_path: Path) 
         },
     )
     assert _validator_failures(bad, tmp_path / "c") == ["ro-crate-1.1_8.4"]
+
+
+# --- blank text states nothing ----------------------------------------------------
+# _license_entity's docstring: "a record with none says so, never naming a licence the
+# source did not". A licence of "  " was named as the licence "  ", "as zenodo states
+# it", while license_compat.check, in the same resolve, called it "licence not stated".
+
+
+@pytest.mark.parametrize("blank", ["", " ", "\t\n", "  "])
+def test_a_blank_licence_is_no_licence(blank: str) -> None:
+    crate = ro_crate.render(_record(license=blank), created=NOW)
+    assert _root(crate)["license"] == {"@id": "#license"}
+    assert _entity(crate, "#license") == {
+        "@id": "#license",
+        "@type": "CreativeWork",
+        "name": "No licence stated",
+        "description": "zenodo states no licence for this record; ask the source before reuse.",
+    }
+
+
+def test_a_stated_licence_is_kept_verbatim_with_its_spaces() -> None:
+    """Positive control: text around a licence is the licence as stated."""
+    crate = ro_crate.render(_record(license="  Custom terms v2 "), created=NOW)
+    assert _entity(crate, "#license")["name"] == "  Custom terms v2 "
+    crate = ro_crate.render(_record(license=" CC-BY-4.0 "), created=NOW)
+    assert _root(crate)["license"] == {"@id": "https://spdx.org/licenses/CC-BY-4.0"}
+
+
+@pytest.mark.parametrize("blank", ["", "   ", "\n\t", "　"])
+def test_a_blank_description_gets_the_stand_in(blank: str) -> None:
+    root = _root(ro_crate.render(_record(description=blank), created=NOW))
+    assert root["description"] == "zenodo record zenodo:1; the source gives no description."
+
+
+def test_a_description_is_kept_verbatim() -> None:
+    root = _root(ro_crate.render(_record(description=" Rice. "), created=NOW))
+    assert root["description"] == " Rice. "
