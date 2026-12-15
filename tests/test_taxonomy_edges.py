@@ -13,6 +13,7 @@ import re
 import pytest
 
 from data_aggregator_mcp import taxonomy
+from data_aggregator_mcp.errors import UpstreamUnavailableError
 
 # taxid -> (scientific name, own nuccore records, records with descendants, lineage)
 _TAXA = {
@@ -122,3 +123,33 @@ def test_viridiplantae_itself_is_a_plant() -> None:
     # positive control: its sibling kingdom under the same lineage is not a plant
     animals = taxonomy._parse_taxon(xml.format(id=33208, name="Metazoa"))
     assert animals is not None and animals.is_plant is False
+
+
+# --- TaxId ------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "taxid",
+    [
+        "9_606",  # int() reads 9606
+        "+9606",
+        "-5",
+        "0",  # NCBI refuses id 0; the root is 1
+        "٩٦٠٦",  # Arabic-Indic digits: int() reads 9606
+        "９６０６",  # fullwidth digits: int() reads 9606
+    ],
+)
+def test_a_taxid_int_reads_but_ncbi_never_writes_is_an_upstream_error(taxid: str) -> None:
+    """``int()`` accepts underscores, signs and any Unicode decimal digits, so a TaxId
+    NCBI never writes became a taxon id (``9_606`` became 9606, ``-5`` a negative id)
+    and was cached for an hour. A TaxId is a positive integer in ASCII digits."""
+    xml = (
+        f"<TaxaSet><Taxon><TaxId>{taxid}</TaxId><ScientificName>Homo sapiens"
+        "</ScientificName></Taxon></TaxaSet>"
+    )
+    with pytest.raises(UpstreamUnavailableError, match=r"TaxId .* not a positive integer$") as exc:
+        taxonomy._parse_taxon(xml)
+    assert repr(taxid) in str(exc.value)
+    # positive control: the same document with NCBI's own TaxId parses
+    info = taxonomy._parse_taxon(xml.replace(f"<TaxId>{taxid}<", "<TaxId>9606<"))
+    assert info is not None and info.taxid == 9606

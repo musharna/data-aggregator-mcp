@@ -122,6 +122,10 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **Viridiplantae itself is a plant.** NCBI lists a taxon's ancestors in its lineage,
   not the taxon, so the green-plant kingdom (taxid 33090) was flagged not a plant and
   a record of it got no `plant-genomics:taxid:` link. The taxon's own name now counts.
+- **A TaxId NCBI never writes is an outage, not a taxon id.** A taxonomy answer whose
+  TaxId was `9_606`, `+9606`, `-5`, `0` or written in non-ASCII digits was read by
+  Python's `int()` as a number and cached for an hour as that taxon. It is now
+  reported as `UpstreamUnavailableError`, like a TaxId of letters already was.
 
 ### Security
 

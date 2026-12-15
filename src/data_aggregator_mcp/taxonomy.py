@@ -17,6 +17,7 @@ best-known, by the nucleotide records NCBI annotates to it. The others are kept 
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, replace
 
 import httpx
@@ -71,6 +72,10 @@ def _parse_taxa(xml_text: str) -> list[TaxonInfo]:
     return [_taxon(taxon) for taxon in root.findall("Taxon")]
 
 
+# A TaxId as NCBI writes it: a positive integer in ASCII digits (the root is 1).
+_TAXID = re.compile(r"[1-9][0-9]*")
+
+
 def _taxon(taxon: ET.Element) -> TaxonInfo:
     taxid_text = taxon.findtext("TaxId")
     canonical = taxon.findtext("ScientificName")
@@ -80,15 +85,14 @@ def _taxon(taxon: ET.Element) -> TaxonInfo:
             f"(TaxId={taxid_text!r}, ScientificName={canonical!r})"
         )
     synonyms = tuple(s.text for s in taxon.findall("OtherNames/Synonym") if s.text)
-    try:
-        taxid = int(taxid_text)
-    except ValueError:
+    if not _TAXID.fullmatch(taxid_text.strip()):
         # Off-contract NCBI answer. Raised as an upstream failure (like the HTTP failures
         # resolve_taxon already propagates, and uncached), not int()'s bare ValueError.
-        # (Not str.isdigit(): it accepts "²", which int() rejects.)
+        # Not int() alone: it also reads "9_606", "+9606", "-5" and non-ASCII digits.
         raise UpstreamUnavailableError(
-            f"NCBI taxonomy answered a non-numeric TaxId {taxid_text!r} for {canonical!r}"
-        ) from None
+            f"NCBI taxonomy answered TaxId {taxid_text!r} for {canonical!r}, not a positive integer"
+        )
+    taxid = int(taxid_text)
     # <Lineage> lists the taxon's ancestors, not the taxon: Viridiplantae (33090) has
     # "cellular organisms; Eukaryota", so the taxon's own name is checked beside them.
     lineage = taxon.findtext("Lineage") or ""
