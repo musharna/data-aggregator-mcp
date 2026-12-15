@@ -40,7 +40,7 @@ import math
 import re
 from collections import deque
 from collections.abc import Awaitable, Callable
-from typing import TypeVar
+from typing import TypeGuard, TypeVar
 
 import httpx
 
@@ -384,17 +384,22 @@ def _license(rights: list[tuple[str | None, str | None]]) -> str | None:
         if spdx := (url and normalize_spdx(url)) or (name and normalize_spdx(name)):
             return spdx
     for _url, name in rights:
-        if name and name.strip().lower() not in _NOT_A_LICENSE:
+        if _has_text(name) and name.strip().lower() not in _NOT_A_LICENSE:
             return name
     return None
 
 
+def _has_text(value: object) -> TypeGuard[str]:
+    """A str with more than whitespace in it: a blank name, licence or subject is none."""
+    return isinstance(value, str) and bool(value.strip())
+
+
 def _unique(items: list[str]) -> list[str]:
-    return list(dict.fromkeys(i for i in items if i))
+    return list(dict.fromkeys(i for i in items if _has_text(i)))
 
 
 def _card_creator(agent: dict) -> Creator | None:
-    names = _values(agent.get("name"))
+    names = [n for n in _values(agent.get("name")) if _has_text(n)]
     orcid = next(
         (m.group(1) for v in _values(agent.get("identifier")) if (m := _ORCID_URL.fullmatch(v))),
         None,
@@ -537,8 +542,15 @@ def _normalize_node(guid: str, body: dict) -> DataResource:
         if not c["attributes"]["bibliographic"]:
             continue
         user = _dig(c, "embeds", "users", "data", "attributes")
-        name = _dig(user, "full_name") or c["attributes"].get("unregistered_contributor")
-        if isinstance(name, str) and name:
+        name = next(
+            (
+                n
+                for n in (_dig(user, "full_name"), c["attributes"].get("unregistered_contributor"))
+                if _has_text(n)
+            ),
+            None,
+        )
+        if name is not None:
             orcid = _dig(user, "external_identity", "ORCID", "id")
             creators.append(Creator(name=name, orcid=orcid if isinstance(orcid, str) else None))
     shown, total = len(creators), contributors["links"]["meta"]["total_bibliographic"]

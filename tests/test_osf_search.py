@@ -1033,3 +1033,70 @@ async def test_a_failed_file_listing_stops_the_other_listing_before_resolve_rais
             ]
         finally:
             await _settle(gate)
+
+
+# --- blank text is no value -------------------------------------------------------------
+# An empty name was already no creator on a node and no licence; a name of whitespace
+# only was read as one: a creator " ", a licence "   ", a subject "\t". On a card even an
+# empty name was a creator.
+
+_BLANKS = ["", " ", "\t\n", " ", "  "]
+
+
+@pytest.mark.parametrize("blank", _BLANKS)
+def test_a_blank_licence_name_names_no_licence(blank) -> None:
+    card = _card("p3ahn")
+    assert osf._normalize_card(card).license == "CC-BY-4.0"  # positive control: as served
+    # A name with text is kept as written, padding and all.
+    kept = {**card, "rights": [{"name": [{"@value": " My Licence "}]}]}
+    assert osf._normalize_card(kept).license == " My Licence "
+    alone = {**card, "rights": [{"name": [{"@value": blank}]}]}
+    assert osf._normalize_card(alone).license is None
+    first = {**card, "rights": [{"name": [{"@value": blank}]}, {"name": _CC0_NAME}]}
+    assert osf._normalize_card(first).license == "CC0 1.0 Universal"
+
+
+@pytest.mark.parametrize("blank", _BLANKS)
+def test_a_card_creator_with_a_blank_name_is_left_out(blank) -> None:
+    card = _card("mne2u")
+    assert osf._normalize_card(card) == _WHOLE_CARDS["mne2u"]  # positive control
+    agents = [
+        {"name": [{"@value": blank}]},
+        {"name": [{"@value": "Ada Lovelace"}]},
+        {"name": [{"@value": blank}, {"@value": "Grace Hopper"}]},  # the first named one
+    ]
+    assert osf._normalize_card({**card, "creator": agents}) == _WHOLE_CARDS["mne2u"].model_copy(
+        update={"creators": [Creator(name="Ada Lovelace"), Creator(name="Grace Hopper")]}
+    )
+
+
+@pytest.mark.parametrize("blank", _BLANKS)
+def test_a_contributor_with_a_blank_name_is_named_by_the_next_name_else_left_out(blank) -> None:
+    body = _with_contributors(
+        [
+            _contributor("Ada Lovelace", None),  # positive control: a named user
+            _contributor(blank, "Grace Hopper"),  # a blank user name: the name on the node
+            _contributor(None, blank),
+            _contributor(blank, blank),
+        ],
+        total=4,
+    )
+    assert osf._normalize_node("p3ahn", body) == _P3AHN.model_copy(
+        update={
+            "creators": [Creator(name="Ada Lovelace"), Creator(name="Grace Hopper")],
+            "truncated": {"creators": "the first 2 of 4 contributors"},
+        }
+    )
+
+
+@pytest.mark.parametrize("blank", _BLANKS)
+def test_a_blank_keyword_subject_or_tag_is_no_subject(blank) -> None:
+    card = _card("mne2u")
+    subjects = _WHOLE_CARDS["mne2u"].subjects
+    blanked = {**card, "keyword": [{"@value": blank}, *card["keyword"]]}
+    blanked["subject"] = [{"prefLabel": [{"@value": blank}]}]
+    assert osf._normalize_card(card).subjects == subjects  # positive control
+    assert osf._normalize_card(blanked).subjects == subjects
+    body = _with(_load("osf_node_p3ahn"), ("data", "attributes", "tags"), [blank, "b", blank, "a"])
+    osf._check_node(body)
+    assert osf._normalize_node("p3ahn", body).subjects == ["b", "a"]

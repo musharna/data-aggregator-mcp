@@ -118,6 +118,12 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   outage, a list OSF does not have), the error reached the caller while the others ran
   on, and their requests and retries went on after it. They are now cancelled before the
   error is raised.
+- **A blank OSF name is no creator, licence or subject.** An OSF search hit took an
+  empty or whitespace-only contributor name as a creator, and both search and resolve
+  took a whitespace-only licence name as the licence and a whitespace-only keyword or
+  tag as a subject. They are now left out, as an empty name on a resolved record
+  already was; a contributor whose user name is blank is named by the name given on
+  the project, as with an empty one.
 
 ### Security
 
