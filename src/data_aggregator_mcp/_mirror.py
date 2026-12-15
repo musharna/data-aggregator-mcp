@@ -24,6 +24,7 @@ from __future__ import annotations
 import hashlib
 import itertools
 import re
+import unicodedata
 from collections.abc import Callable
 
 from data_aggregator_mcp import sources
@@ -147,16 +148,21 @@ def _dedup_by(
     return [by_key[k] for k in order] + keyless
 
 
-_PUNCT_RE = re.compile(r"[^\w\s]", re.UNICODE)
-_WS_RE = re.compile(r"\s+")
+def _in_word(ch: str) -> bool:
+    """A letter, digit or ``_`` (what ``\\w`` matches), or a combining mark. A mark
+    belongs to the letter it sits on: ``\\w`` does not match it, and read as
+    punctuation it split "é" written decomposed into "e" and a space, and erased the
+    vowel signs that tell Hindi "दिल" from "दाल" (both read "द ल")."""
+    return ch.isalnum() or ch == "_" or unicodedata.category(ch).startswith("M")
 
 
 def normalize_title(title: str) -> str:
-    """Lowercase, drop punctuation, collapse whitespace. Compared for EXACT
-    normalized equality (never substring, never fuzzy) — the conservative
-    content-dedup title key."""
-    lowered = _PUNCT_RE.sub(" ", title.lower())
-    return _WS_RE.sub(" ", lowered).strip()
+    """Lowercase, compose (NFC), drop punctuation, collapse whitespace. Compared for
+    EXACT normalized equality (never substring, never fuzzy) — the conservative
+    content-dedup title key. Composing makes one text written with precomposed or
+    combining accents one key."""
+    text = unicodedata.normalize("NFC", title.lower())
+    return " ".join("".join(ch if _in_word(ch) else " " for ch in text).split())
 
 
 def first_author_name_key(r: DataResource) -> str | None:

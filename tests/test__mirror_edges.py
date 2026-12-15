@@ -1,9 +1,11 @@
-"""Edge inputs to record identity that once gave a wrong answer. Each test holds the
-bad input beside the legitimate one."""
+"""Edge inputs to record identity that once gave a wrong answer: an identity link that
+names no DOI, a file whose checksum is that of no bytes, and a title whose letters
+carry combining marks. Each test holds the bad input beside the legitimate one."""
 
 from __future__ import annotations
 
 import hashlib
+import unicodedata
 
 import pytest
 
@@ -117,3 +119,47 @@ def test_a_file_declared_empty_identifies_nothing_but_a_shared_data_file_does() 
     out = _mirror.collapse_mirrors([a2, b2])
     assert [r.id for r in out] == ["zenodo:1"]
     assert [m.id for m in out[0].mirrors] == ["dryad:2"]
+
+
+# --- combining marks are letters, not punctuation ---------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("a", "b"),
+    [
+        ("दिल", "दाल"),  # Hindi "heart" and "lentil": the vowel signs differ
+        ("कील", "किल"),
+        ("ปู", "ปี"),  # Thai "crab" and "year"
+    ],
+)
+def test_words_differing_only_in_a_combining_mark_are_different_titles(a: str, b: str) -> None:
+    """``[^\\w\\s]`` treats a combining mark (a Devanagari or Thai vowel sign) as
+    punctuation, so these distinct words normalized to the same key and two datasets
+    with the same author and year folded as mirrors."""
+    assert _mirror.normalize_title(a) != _mirror.normalize_title(b)
+    x = _rec("zenodo:1", "zenodo", title=a, author="Ada Lovelace", year=2020)
+    y = _rec("dryad:2", "dryad", title=b, author="Ada Lovelace", year=2020)
+    assert [r.id for r in _mirror.collapse_mirrors([x, y])] == ["zenodo:1", "dryad:2"]
+    # Positive control: the same title in both sources folds.
+    y_same = y.model_copy(update={"title": a})
+    assert [r.id for r in _mirror.collapse_mirrors([x, y_same])] == ["zenodo:1"]
+
+
+def test_one_title_in_composed_and_decomposed_form_is_one_title() -> None:
+    """NFD splits "é" into "e" and a combining accent; the accent was dropped as
+    punctuation, so "Données" read as two words and the same deposit, served composed by
+    one repository and decomposed by another, did not fold."""
+    title, author = "Données café — Île-de-France", "Éloïse Müller"
+    nfd = unicodedata.normalize("NFD", title)
+    assert nfd != title
+    assert (
+        _mirror.normalize_title(nfd)
+        == _mirror.normalize_title(title)
+        == ("données café île de france")
+    )
+    x = _rec("zenodo:1", "zenodo", title=title, author=author, year=2021)
+    y = _rec("dryad:2", "dryad", title=nfd, author=unicodedata.normalize("NFD", author), year=2021)
+    out = _mirror.collapse_mirrors([x, y])
+    assert [r.id for r in out] == ["zenodo:1"]
+    # Punctuation is still dropped and case still folded.
+    assert _mirror.normalize_title("  The  RNA-seq (v2): data!  ") == "the rna seq v2 data"

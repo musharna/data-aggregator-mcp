@@ -63,6 +63,12 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `.gitkeep`, an empty README) has the same checksum in every deposit, so two
   unrelated datasets from different repositories folded into one hit. A file
   declared 0 bytes, or whose checksum is that of no bytes, no longer counts.
+- **`collapse_mirrors` reads accents and vowel signs as part of a word.** The
+  title and author comparison dropped combining marks as punctuation, so distinct
+  Hindi or Thai titles that differ only in a vowel sign ("दिल" and "दाल") matched
+  and folded, while one title written with precomposed accents by one
+  repository and combining accents by another ("Données") did not. Titles and
+  names are now composed (NFC) and their marks kept.
 - **The README and docs match what the server serves.** The README's opening line
   said 21 sources where `list_sources` lists 23 (a test now pins every count in the
   README to the catalog). `docs/reference.md` named the Claude Code prompt commands
