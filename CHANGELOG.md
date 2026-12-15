@@ -113,6 +113,12 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `ValidationError`. Each is now retried, then reported as `UpstreamUnavailableError`
   naming the CELLxGENE call. Search still drops a row that is not an object or names
   no collection.
+- **A MetaboLights hash entry that is not a sha256 no longer fails its file's
+  download.** Any non-empty string in a study's `HASHES/metadata_sha256.json` became
+  the file's `sha256:` checksum: a placeholder, another algorithm's digest, a padded
+  or already-prefixed one. No bytes match such a checksum, so `fetch` refused a good
+  file with "checksum mismatch". Only a 64-hex-digit entry is a checksum now; a file
+  whose entry is anything else downloads unverified, as one with no entry does.
 
 ### Security
 

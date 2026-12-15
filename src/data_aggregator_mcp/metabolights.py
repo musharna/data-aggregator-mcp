@@ -9,7 +9,8 @@ same mirror we download from, so its names are guaranteed to resolve.
 
 Top-level files only (raw data lives under the ``FILES/`` subdir, not descended).
 Each carries the sha256 the study publishes in ``HASHES/metadata_sha256.json``; a
-study without that file, or a file it omits, stays unverified. No size.
+study without that file, a file it omits, or one whose entry is not a sha256 digest
+stays unverified. No size.
 """
 
 from __future__ import annotations
@@ -47,6 +48,11 @@ _HREF = re.compile(r'href="([^"?/][^"]*)"')
 # file name holds.
 _ENTRY = re.compile(r"(?:\./)?([^/?#]+)(/?)")
 
+# A sha256 is 64 hex digits (fetch compares them case-insensitively). Anything else in a
+# hash slot (a placeholder, another algorithm's digest, a prefixed or padded one) is the
+# sha256 of no file, so published as one it would fail every download of a good file.
+_SHA256 = re.compile(r"[0-9A-Fa-f]{64}")
+
 
 def _listing_files(page: str, acc: str) -> list[str]:
     """File names from the Apache autoindex page of study ``acc``, unescaped, in
@@ -73,7 +79,8 @@ def _listing_files(page: str, acc: str) -> list[str]:
 async def _published_sha256(client: httpx.AsyncClient, base: str) -> dict[str, str]:
     """``{filename: sha256}`` from the study's ``HASHES/metadata_sha256.json``. A 404 is
     a study that publishes none (its files stay unverified); any other failure raises —
-    the hashes sit on the same mirror as the files, so hiding it would only defer it."""
+    the hashes sit on the same mirror as the files, so hiding it would only defer it. An
+    entry that is not a sha256 digest is dropped, so only its own file stays unverified."""
     body = await _http.request_json(
         client,
         _GET,
@@ -83,7 +90,7 @@ async def _published_sha256(client: httpx.AsyncClient, base: str) -> dict[str, s
         not_found_returns={},
         expect=dict,
     )
-    return {k: v for k, v in body.items() if isinstance(v, str) and v}
+    return {k: v for k, v in body.items() if isinstance(v, str) and _SHA256.fullmatch(v)}
 
 
 async def files(client: httpx.AsyncClient, accession: str) -> list[FileEntry]:
