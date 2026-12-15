@@ -123,6 +123,34 @@ def test_pick_uberon_empty_docs_returns_none() -> None:
     assert anatomy._pick_uberon([], "liver") is None
 
 
+@pytest.mark.parametrize(
+    "bad",
+    [
+        None,
+        "UBERON:0002107",
+        ["liver"],
+        _doc(label=None),
+        {**_doc(), "label": 42},
+        _doc(obo_id=None),
+        {**_doc(), "obo_id": 2107},
+        _doc(obo_id="uberon:0002107"),
+        _doc(is_obsolete=True),
+    ],
+)
+def test_pick_uberon_skips_a_malformed_doc_and_keeps_the_good_one_beside_it(bad: object) -> None:
+    good = _doc(obo_id="UBERON:0000948", label="Liver", synonym=["iecur"])
+    assert anatomy._pick_uberon([bad], "liver") is None
+    # positive control: the bad doc does not stop the good one, on either side of it
+    for docs in ([bad, good], [good, bad]):
+        info = anatomy._pick_uberon(docs, "liver")
+        assert info is not None
+        assert (info.uberon_id, info.canonical, info.alternatives) == (
+            "UBERON:0000948",
+            "Liver",
+            (),
+        )
+
+
 def test_pick_uberon_never_lists_the_chosen_term_or_a_term_twice_as_an_alternative() -> None:
     # ``ontology=uberon`` does not hard-restrict (the module docstring), so one UBERON
     # term can come back twice: once as UBERON defines it and once as a copy another
