@@ -63,7 +63,9 @@ _GET = "GET"
 # files at OSF's 10 per page. Tripping it raises; a partial manifest is never returned.
 _MAX_REQUESTS = 2000
 # An OSF guid is lower-case alphanumeric; anything else must not reach the URL path.
-_GUID = re.compile(r"[a-z0-9]+")
+# Matched before it is lower-cased: ``str.lower`` maps some non-ASCII letters to ASCII
+# ones (KELVIN SIGN to "k"), which would make another guid of them.
+_GUID = re.compile(r"[A-Za-z0-9]+")
 # A node's OSF storage holds its own files only. Its components (child nodes, each with
 # storage of its own) and its add-on storage (GitHub, Dropbox… linked by its owner) are
 # other listings: osf.io/ezcuj lists 1 file of its own beside 49 components, osf.io/sxpe8
@@ -72,9 +74,13 @@ _COMPONENTS_NAMED = 10
 _OWN_STORAGE = "osfstorage"
 
 
+def _as_guid(text: str) -> str | None:
+    """``text`` as an OSF guid (lower-cased), or None when it is not one in any case."""
+    return text.lower() if _GUID.fullmatch(text) else None
+
+
 def _guid(doi: str) -> str | None:
-    guid = doi.rpartition("/")[2].lower()
-    return guid if _GUID.fullmatch(guid) else None
+    return _as_guid(doi.rpartition("/")[2])
 
 
 def _dig(value: object, *keys: str) -> object:
@@ -608,8 +614,8 @@ async def _record(client: httpx.AsyncClient, guid: str) -> object:
 
 async def resolve(client: httpx.AsyncClient, resource_id: str) -> DataResource:
     """``osf:<guid>``: the project, component or registration, with its files."""
-    guid = local_id(resource_id, "osf", strip=True).lower()
-    if not _GUID.fullmatch(guid):
+    guid = _as_guid(local_id(resource_id, "osf", strip=True))
+    if guid is None:
         raise NotFoundError(f"malformed OSF id {resource_id!r}")
     body = await _record(client, guid)
     if body is _MISSING:

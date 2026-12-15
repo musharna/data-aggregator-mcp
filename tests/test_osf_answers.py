@@ -259,6 +259,8 @@ def test_the_check_refuses_with_a_message_naming_osf():
         "10.17605/osf.io/..",  # was sent as /v2/files/osfstorage/
         "10.17605/osf.io/sv3%2f",
         "10.17605/osf.io/sv 3qh",
+        # The Kelvin sign lower-cases to an ASCII "k": was sent as /nodes/sv3qk/files/...
+        "10.17605/OSF.IO/SV3Q\u212a",
         "10.17605/osf.io/",
         "",
     ],
@@ -282,6 +284,10 @@ def test_guid_is_the_lower_cased_last_segment():
     assert osf._guid("10.17605/OSF.IO/SV3QH") == "sv3qh"
     assert osf._guid("10.17605/c97pd") == "c97pd"  # 3 live cos.osf DOIs have no "osf.io/"
     assert osf._guid("10.17605/osf.io/sv3qh?x") is None
+    # Only ASCII letters are lower-cased into a guid; a letter that lower-cases to one
+    # (KELVIN SIGN to "k") names no OSF guid.
+    assert osf._guid("10.17605/OSF.IO/SV3QK") == "sv3qk"
+    assert osf._guid("10.17605/OSF.IO/SV3Q\u212a") is None
 
 
 LIVE = os.environ.get("DATA_AGGREGATOR_MCP_LIVE") == "1"

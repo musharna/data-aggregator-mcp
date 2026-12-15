@@ -124,6 +124,10 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   tag as a subject. They are now left out, as an empty name on a resolved record
   already was; a contributor whose user name is blank is named by the name given on
   the project, as with an empty one.
+- **An OSF id holding a non-ASCII letter is malformed.** `osf:` ids and OSF DOIs were
+  lower-cased before they were checked, and Python lower-cases the Kelvin sign (U+212A)
+  to an ASCII `k`, so an id written with that sign where a `K` belongs resolved the
+  project with a `k` there. Only ASCII letters and digits now make a guid.
 
 ### Security
 

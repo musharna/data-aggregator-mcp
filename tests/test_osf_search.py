@@ -1100,3 +1100,21 @@ def test_a_blank_keyword_subject_or_tag_is_no_subject(blank) -> None:
     body = _with(_load("osf_node_p3ahn"), ("data", "attributes", "tags"), [blank, "b", blank, "a"])
     osf._check_node(body)
     assert osf._normalize_node("p3ahn", body).subjects == ["b", "a"]
+
+
+async def test_an_id_with_a_letter_that_lower_cases_to_ascii_is_malformed() -> None:
+    """``str.lower`` maps KELVIN SIGN (U+212A) to ASCII "k", so ``osf:Kbcde`` was
+    resolved as the different guid ``kbcde``."""
+    seen: list[str] = []
+    async with _osf_api({}, seen) as c:
+        # Positive control: an ASCII capital is lower-cased and asked for.
+        with pytest.raises(NotFoundError, match=r"^\[NotFoundError\] OSF has no .* kbcde$"):
+            await osf.resolve(c, "osf:Kbcde")
+        assert seen == ["/v2/nodes/kbcde/", "/v2/registrations/kbcde/"]
+        seen.clear()
+        with pytest.raises(
+            NotFoundError,
+            match=r"^" + re.escape("[NotFoundError] malformed OSF id 'osf:Kbcde'") + r"$",
+        ):
+            await osf.resolve(c, "osf:Kbcde")
+    assert seen == []
