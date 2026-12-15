@@ -113,6 +113,14 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `ValidationError`. Each is now retried, then reported as `UpstreamUnavailableError`
   naming the CELLxGENE call. Search still drops a row that is not an object or names
   no collection.
+- **A PRIDE file listing that repeats a file is not taken as complete.** The page
+  walk for an `omicsdi:pride:` dataset was checked only against PRIDE's file count,
+  so a walk that served a file twice met the count with another file never listed:
+  PRIDE ignoring `page` (every page is page 0), or a file listed ahead of the
+  cursor between two page reads. `resolve` and `fetch` then returned the repeat and
+  silently left the missing file out. Such a walk is now reported as
+  `UpstreamUnavailableError` naming the repeated file, as a walk short of the count
+  already was.
 
 ### Security
 
