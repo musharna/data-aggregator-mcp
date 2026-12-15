@@ -71,6 +71,11 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `literature` search reported `literature/openaire` as failed and every
   `openaire:` id failed to resolve. The adapter now calls v2, which serves the
   same records, paging limits and errors.
+- **`literature.search` and `literature.search_subsource` refuse bad input with
+  `ValidationError`.** Called directly (the MCP `search` tool never sends these), a
+  negative `size` or `offset` went to PubMed and OpenAIRE as `retmax=-1`,
+  `pageSize=-1` or `retstart=-1`, and `search` answered a total with no records;
+  a sub-source other than `pubmed`/`openaire` raised a bare `KeyError`.
 - **An OSF registration's DOI resolves again.** OSF now answers a registration's
   component and storage lists only under `/registrations/`, and the 404 from
   `/nodes/` failed the whole `resolve` as "not found" (osf.io/jyrua, 2026-12-10).
