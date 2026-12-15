@@ -6,11 +6,13 @@ Record shapes are the live captures in ``test_openaire_answers.py``.
 
 from __future__ import annotations
 
+import copy
+
 import httpx
 import pytest
 
 from data_aggregator_mcp import _http, fulltext, openaire
-from tests.test_openaire_answers import _FULL
+from tests.test_openaire_answers import _FULL, _HEADER
 
 
 @pytest.fixture(autouse=True)
@@ -95,3 +97,27 @@ def test_the_first_description_with_text_is_read():
     # Control: a written first description still wins over a later one.
     assert _described("First.", "Second.") == "First."
     assert _described() is None
+
+
+# --- year -----------------------------------------------------------------------------
+
+
+def test_a_date_in_non_ascii_digits_is_no_year():
+    # "²⁰¹²".isdigit() is True and int("²⁰¹²") raises: a bare ValueError from the reader.
+    assert openaire._normalize_openaire({**_FULL, "publicationDate": "²⁰¹²-03-30"}).year is None
+    # Control: the live date reads; digits int() accepts read as the same year.
+    assert openaire._normalize_openaire(_FULL).year == 2012
+    assert openaire._normalize_openaire({**_FULL, "publicationDate": "٢٠١٢-03-30"}).year == 2012
+    for no_year in ("", "201", "20x2-01-01", None):
+        assert openaire._normalize_openaire({**_FULL, "publicationDate": no_year}).year is None
+
+
+@pytest.mark.asyncio
+async def test_one_hit_with_an_unreadable_date_does_not_sink_the_page():
+    odd = {**copy.deepcopy(_FULL), "id": "oa::odd", "publicationDate": "²⁰¹²"}
+    page = {"header": _HEADER, "results": [{**_FULL, "id": "oa::0"}, odd]}
+    sent: list[httpx.Request] = []
+    async with _recording(sent, page) as c:
+        total, recs = await openaire.search(c, "Phelipanche aegyptiaca")
+    assert total == 221
+    assert [(r.id, r.year) for r in recs] == [("openaire:oa::0", 2012), ("openaire:oa::odd", None)]

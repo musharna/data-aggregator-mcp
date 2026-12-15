@@ -16,7 +16,7 @@ from collections.abc import Mapping
 
 import httpx
 
-from data_aggregator_mcp import _http, europepmc, fulltext, idconv, omics, scholix
+from data_aggregator_mcp import _http, europepmc, fulltext, idconv, scholix
 from data_aggregator_mcp.errors import NotFoundError, ValidationError
 from data_aggregator_mcp.models import Creator, DataResource, normalize_access
 
@@ -156,6 +156,14 @@ def _kind_of(record: dict) -> str:
     return kind if kind in _KINDS else "other"
 
 
+def _year_of(record: dict) -> int | None:
+    """The year ``publicationDate`` ("2012-03-30") starts with. ``isdecimal`` is what
+    ``int`` reads; ``isdigit`` also passes superscripts ("²⁰¹²") that ``int`` refuses, and
+    that ``ValueError`` failed the whole search page the record was on."""
+    head = (record.get("publicationDate") or "")[:4]
+    return int(head) if len(head) == 4 and head.isdecimal() else None
+
+
 def _description_of(record: dict) -> str | None:
     """The first description with text once its markup is stripped. A null, empty or
     markup-only first entry is no description, not "" and not a reason to stop looking."""
@@ -174,7 +182,7 @@ def _normalize_openaire(record: dict) -> DataResource:
         creators=[
             Creator(name=a["fullName"]) for a in (record.get("authors") or []) if a.get("fullName")
         ],
-        year=omics._year_from(record.get("publicationDate")),
+        year=_year_of(record),
         description=_description_of(record),
         doi=_doi_of(record),
         subjects=[

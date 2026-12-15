@@ -76,6 +76,9 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   read as "p 2". Only a real tag (`<` then a letter, `!` or `?`) is stripped
   now. An abstract of markup alone is no description (was `""`), and an empty
   first description no longer hides the one written after it.
+- **One OpenAIRE hit with an odd date no longer fails the whole search page.**
+  A `publicationDate` in superscript digits ("²⁰¹²") raised a bare
+  `ValueError` that sank every hit on the page; that hit now has no year.
 - **An OSF registration's DOI resolves again.** OSF now answers a registration's
   component and storage lists only under `/registrations/`, and the 404 from
   `/nodes/` failed the whole `resolve` as "not found" (osf.io/jyrua, 2026-12-10).
