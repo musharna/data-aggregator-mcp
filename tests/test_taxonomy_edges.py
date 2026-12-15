@@ -234,3 +234,20 @@ async def test_a_cancelled_waiter_leaves_the_lookup_running(ncbi: _NCBI) -> None
     info = await leader
     assert waiter.cancelled()
     assert info is not None and info.taxid == 10090 and ncbi.started == 1
+
+
+async def test_a_lookup_left_under_way_on_another_event_loop_is_not_waited_for(
+    ncbi: _NCBI,
+) -> None:
+    """A lookup is waited for only on the loop it runs on: one left in the table by a
+    loop that closed mid-lookup is never answered, and awaiting it from this loop
+    raises "attached to a different loop"."""
+    other = asyncio.new_event_loop()
+    try:
+        taxonomy._IN_FLIGHT["mouse"] = other.create_future()
+        info = await taxonomy.resolve_taxon(None, "mouse")
+        assert info is not None and info.taxid == 10090 and ncbi.started == 1
+        assert "mouse" not in taxonomy._IN_FLIGHT  # replaced by this lookup, then cleared
+    finally:
+        taxonomy._IN_FLIGHT.pop("mouse", None)
+        other.close()
