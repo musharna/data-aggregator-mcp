@@ -263,3 +263,58 @@ def test_version_lineage_resolves_landing_url() -> None:
     hints = [h for h in relate_mod.detect(rs) if h.kind == "version_lineage"]
     assert len(hints) == 1
     assert hints[0].resources == ["zenodo:2", "zenodo:1"]  # [newer, older]
+
+
+# --- a record naming itself, by an address a twin record shares ----------------------
+
+
+def _twins_and_a_successor(twins_first: str) -> list[DataResource]:
+    # One Zenodo deposit as two records (its Zenodo record and its DataCite record share
+    # one DOI). The Zenodo record names its own DOI as successor and link target, which
+    # is a self-reference, not a relation to its twin. zenodo:6 -> zenodo:7 is a real
+    # version edge and zenodo:5 -> zenodo:7 a real link (the positive controls).
+    zen = _res(
+        "zenodo:5",
+        doi="10.5281/zenodo.5",
+        superseded_by="https://doi.org/10.5281/zenodo.5",
+        links=[
+            Link(rel="is_identical_to", target_id="doi:10.5281/zenodo.5"),
+            Link(rel="references", target_id="10.5281/zenodo.7"),
+        ],
+    )
+    dc = _res("datacite:10.5281/zenodo.5", doi="10.5281/zenodo.5")
+    pair = [zen, dc] if twins_first == "zenodo" else [dc, zen]
+    return [
+        *pair,
+        _res("zenodo:6", superseded_by="10.5281/zenodo.7"),
+        _res("zenodo:7", doi="10.5281/zenodo.7"),
+    ]
+
+
+def test_a_record_naming_its_own_doi_is_not_related_to_its_twin_in_either_order() -> None:
+    # Whether the self-reference was dropped depended on which twin came first: with the
+    # DataCite record first, its DOI's first writer was the twin, so `relate` reported
+    # "datacite:10.5281/zenodo.5 is a newer version of zenodo:5" and a declared link.
+    for first in ("zenodo", "datacite"):
+        hints = relate_mod.detect(_twins_and_a_successor(first))
+        assert [h for h in hints if h.kind in ("explicit_link", "version_lineage")] == [
+            JoinHint(
+                kind="explicit_link",
+                resources=["zenodo:5", "zenodo:7"],
+                key="references",
+                evidence="zenodo:5 links to zenodo:7 via 'references' "
+                "(target_id='10.5281/zenodo.7')",
+                suggestion="zenodo:5 references zenodo:7 (declared in source metadata)",
+            ),
+            JoinHint(
+                kind="version_lineage",
+                resources=["zenodo:7", "zenodo:6"],
+                key="10.5281/zenodo.7",
+                evidence="zenodo:6.superseded_by -> zenodo:7",
+                suggestion="zenodo:7 is a newer version of zenodo:6 - dedupe, don't join, these",
+            ),
+        ], first
+        # the twins are still reported as one work, by the identifier detector
+        assert [set(h.resources) for h in hints if h.kind == "shared_identifier"] == [
+            {"zenodo:5", "datacite:10.5281/zenodo.5"}
+        ], first

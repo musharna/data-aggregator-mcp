@@ -141,6 +141,12 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   was not a JSON object or held no usable variant, and a non-http `LLM_API_BASE`
   looked the same as none set. They now name the cause and the endpoint's error, with
   the key redacted if the endpoint echoes it.
+- **`relate` no longer calls a record's reference to its own DOI a relation to its
+  twin.** When one deposit came as two records sharing a DOI (its Zenodo and its
+  DataCite record), a `superseded_by` or link naming that DOI was dropped as a
+  self-reference only if the record naming it came first; with the twin first,
+  `relate` reported the twin as a newer version, or as a declared link target. The
+  answer now holds in either order, and the twins are still reported as one work.
 
 ### Security
 
