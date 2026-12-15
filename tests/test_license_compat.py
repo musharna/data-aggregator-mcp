@@ -1702,3 +1702,22 @@ def test_a_stated_version_is_not_reported_as_missing(licence: str) -> None:
     versionless = lc.check("CC BY-NC", "modify")
     assert lc.identify_cc_family("CC BY-NC") == "CC-BY-NC"
     assert "CC-BY-NC but with no version" in versionless.reason
+
+
+# --- a whitespace-only licence is "states nothing" for the source default too -----------
+
+
+@pytest.mark.parametrize("raw", ["", "   ", "\n\t ", " "])
+def test_a_whitespace_only_licence_takes_the_source_default(raw: str) -> None:
+    """``check`` already counts a whitespace-only licence as "not stated" in its reason,
+    but tested ``not license_str`` before applying the source's blanket licence, so a
+    record whose licence field held a space was answered "licence not stated; defaults to
+    all-rights-reserved" by a source that dedicates its whole archive under CC0."""
+    v = lc.check(raw, "commercial", source_default="CC0-1.0", source_policy="the policy")
+    assert v.verdict == "ALLOW"
+    assert v.spdx_id == "CC0-1.0"
+    assert v.license_raw is None, "the record stated nothing; the verdict must not imply it did"
+    assert "assessed from the source's published blanket policy (the policy)" in v.reason
+    # Positive control: a licence the record does state, however odd, still wins.
+    stated = lc.check(" Public ", "commercial", source_default="CC0-1.0", source_policy="p")
+    assert (stated.verdict, stated.spdx_id, stated.license_raw) == ("REVIEW", None, " Public ")

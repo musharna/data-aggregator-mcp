@@ -62,6 +62,12 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   issued (`CC BY 5.0`) was reported as "licence stated as CC-BY-SA but with no
   version". It now reads as stated but not recognized, quoting the licence. The
   verdict was and stays `REVIEW`.
+- **A record whose licence field holds only whitespace takes its source's blanket
+  licence.** The verdict already called such a licence "not stated", but the source's
+  published default (CC0 for an archive that dedicates every record) applied only to
+  an empty or absent field, so a field holding a space was answered `REVIEW`
+  "defaults to all-rights-reserved". It is now assessed from the source's policy, as
+  an empty field is.
 - **The README and docs match what the server serves.** The README's opening line
   said 21 sources where `list_sources` lists 23 (a test now pins every count in the
   README to the catalog). `docs/reference.md` named the Claude Code prompt commands

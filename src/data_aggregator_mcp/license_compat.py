@@ -848,6 +848,17 @@ def identify_cc_family(license_str: str | None) -> str | None:
 _STATED_EXCERPT_CAP = 60
 
 
+def _states_nothing(license_str: str | None) -> bool:
+    """True when the record stated no licence: absent, empty, or only whitespace.
+
+    One definition for both places that ask: whether the source's blanket licence stands
+    in, and whether the reason says "not stated". They used to ask differently
+    (``not license_str`` versus a whitespace collapse), so a licence field holding a space
+    was "not stated" in the reason and yet kept the source's default from applying.
+    """
+    return not license_str or license_str.isspace()
+
+
 def _stated_licence_excerpt(license_str: str | None) -> str | None:
     """Quote an unrecognized licence string back to the caller, safely.
 
@@ -857,11 +868,9 @@ def _stated_licence_excerpt(license_str: str | None) -> str | None:
     length. Quoted rather than interpolated bare, so an empty-ish or punctuation-only value
     still reads as a value.
     """
-    if not license_str:
+    if license_str is None or _states_nothing(license_str):
         return None
     collapsed = " ".join(license_str.split())
-    if not collapsed:
-        return None  # whitespace-only is "stated nothing" in every sense that matters
     if len(collapsed) > _STATED_EXCERPT_CAP:
         collapsed = collapsed[: _STATED_EXCERPT_CAP - 1].rstrip() + "…"
     return f"'{collapsed}'"
@@ -893,7 +902,7 @@ def check(
     if use not in INTENTS:
         raise ValueError(f"unknown use intent {use!r}; supported: {', '.join(sorted(INTENTS))}")
 
-    if not license_str and source_default:
+    if source_default and _states_nothing(license_str):
         # The record states nothing, but the source dedicates its whole archive under a
         # published blanket licence. Assess that — reporting "all-rights-reserved" for data
         # its operator has placed in the public domain is a wrong answer, not a safe one.
