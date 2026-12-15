@@ -150,6 +150,10 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **`relate` matches a DOI written `doi: 10.x`.** The space PubMed citations put after
   the `doi:` prefix stayed in the compared key, so `doi: 10.1/x` matched no record
   whose DOI is `10.1/x`, as an identifier, a link target or a newer version.
+- **`relate` reads a landing-page URL whose scheme or host is not lower case.**
+  `HTTPS://Zenodo.org/records/2` names the same page as `https://zenodo.org/records/2`
+  (RFC 3986), but only the lower-case form was mapped to `zenodo:2`, so a link or
+  newer version given that way joined nothing. The path still matches in its own case.
 
 ### Security
 

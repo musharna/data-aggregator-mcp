@@ -343,3 +343,32 @@ def test_shared_identifier_matches_a_doi_written_with_a_space_after_the_scheme()
         ("shared_identifier", ["pubmed:5", "zenodo:2"]),
         ("version_lineage", ["zenodo:2", "zenodo:3"]),
     ]
+
+
+# --- a landing-page URL whose scheme or host is not lower case -----------------------
+
+
+def test_url_to_id_folds_the_case_of_scheme_and_host_but_not_the_path() -> None:
+    # RFC 3986: scheme and host are case-insensitive, the path is not.
+    assert relate_mod._url_to_id("HTTPS://ZENODO.ORG/records/2") == "zenodo:2"
+    assert relate_mod._url_to_id("Zenodo.org/record/2") == "zenodo:2"
+    assert (
+        relate_mod._url_to_id("https://WWW.NCBI.nlm.nih.gov/geo/query/acc.cgi?acc=GSE1")
+        == "geo:GSE1"
+    )
+    assert relate_mod._url_to_id("https://HuggingFace.co/datasets/Owner/Name") == "hf:Owner/Name"
+    # the path keeps its case: a page Zenodo does not serve is not its record
+    assert relate_mod._url_to_id("https://zenodo.org/RECORDS/2") == "https://zenodo.org/RECORDS/2"
+    # positive control: lower case maps as it did, a non-URL passes through as given
+    assert relate_mod._url_to_id("https://zenodo.org/records/2") == "zenodo:2"
+    assert relate_mod._url_to_id("GSE5") == "GSE5"
+
+
+def test_explicit_link_resolves_an_upper_case_host() -> None:
+    rs = [
+        _res("pubmed:1", links=[Link(rel="has_data", target_id="HTTPS://Zenodo.org/records/2")]),
+        _res("zenodo:2"),
+    ]
+    assert [(h.kind, h.resources) for h in relate_mod.detect(rs)] == [
+        ("explicit_link", ["pubmed:1", "zenodo:2"])
+    ]

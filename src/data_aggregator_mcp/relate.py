@@ -112,13 +112,19 @@ _URL_ID_RULES: tuple[tuple[re.Pattern[str], str], ...] = (
 )
 
 
+# A URL's scheme and host (everything before the path, query or fragment). RFC 3986 makes
+# both case-insensitive, so `HTTPS://Zenodo.org/records/2` is the page the rules name; the
+# path is case-sensitive and keeps its case.
+_SCHEME_AND_HOST = re.compile(r"^(?:[A-Za-z][A-Za-z0-9+.-]*://)?[^/?#]*")
+
+
 def _url_to_id(value: str | None) -> str | None:
     """Canonicalize a known source landing-page URL to its ``<source>:<localpart>`` id, or
-    to the DOI a page names its record by. Non-URL values and unrecognized URLs are
-    returned unchanged."""
+    to the DOI a page names its record by. The scheme and host match in any case. Non-URL
+    values and unrecognized URLs are returned unchanged."""
     if not value:
         return value
-    s = value.strip()
+    s = _SCHEME_AND_HOST.sub(lambda m: m.group(0).lower(), value.strip(), count=1)
     for pattern, template in _URL_ID_RULES:
         m = pattern.match(s)
         if m:
