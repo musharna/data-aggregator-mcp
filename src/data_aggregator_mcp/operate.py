@@ -47,13 +47,15 @@ def _operable(f: FileEntry) -> bool:
 def _select_file(files: list[FileEntry], requested: str | None) -> FileEntry:
     operable = [f for f in files if _operable(f)]
     if requested is not None:
-        for f in files:
+        # Every entry by that name is judged, not the first: a record can list a name
+        # twice, once with no URL, and the one with a URL is the one that can be read.
+        for f in operable:
             if f.name == requested:
-                if not _operable(f):
-                    raise OperateNotSupportedError(
-                        f"file {requested!r} is not an operable tabular file (need {TABULAR_EXTS})"
-                    )
                 return f
+        if any(f.name == requested for f in files):
+            raise OperateNotSupportedError(
+                f"file {requested!r} is not an operable tabular file (need {TABULAR_EXTS})"
+            )
         raise OperateNotSupportedError(f"file {requested!r} not found in record")
     if len(operable) == 1:
         return operable[0]

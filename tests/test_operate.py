@@ -410,3 +410,30 @@ async def test_a_map_keyed_by_dates_does_not_break_the_page(patch_resolve, tmp_p
     # Keys JSON can hold (str, int) are left to json; any other key is given its str().
     assert out["rows"] == [{"i": 7, "m": {"2024-01-02": "x"}, "n": {7: "x"}}]
     json.dumps(out)  # the whole result is encodable as it stands
+
+
+@pytest.mark.asyncio
+async def test_a_name_listed_twice_selects_the_entry_that_can_be_operated(patch_resolve):
+    """A record listing a name twice, once with no URL (a restricted copy, a metadata
+    stub) before an entry that has one, was refused as 'not an operable tabular file'
+    when file= named it: the first entry by that name was judged, not every one."""
+    patch_resolve(
+        _res(
+            [
+                FileEntry(name="sample.parquet", url=None),
+                FileEntry(name="sample.parquet", url=PARQUET_URL),
+            ]
+        )
+    )
+    async with httpx.AsyncClient() as c:
+        out = await operate.run(c, "zenodo:1", "head", file="sample.parquet", n=1)
+    assert out["file"] == "sample.parquet" and len(out["rows"]) == 1
+    # Negative control: a name whose every entry lacks a URL is still refused as such.
+    patch_resolve(_res([FileEntry(name="sample.parquet", url=None)]))
+    async with httpx.AsyncClient() as c:
+        with pytest.raises(OperateNotSupportedError) as err:
+            await operate.run(c, "zenodo:1", "head", file="sample.parquet", n=1)
+    assert str(err.value) == (
+        "[OperateNotSupportedError] file 'sample.parquet' is not an operable tabular file "
+        "(need ('.parquet', '.pq', '.csv', '.tsv'))"
+    )

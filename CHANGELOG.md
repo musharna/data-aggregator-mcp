@@ -51,6 +51,9 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **`operate(file=...)` reads a file the record lists twice.** When a record named
+  a file once with no URL and again with one, `file=` judged only the first entry and
+  refused the file as not operable; it now selects the entry that can be read.
 - **`operate` returns rows from files with date, timestamp, decimal or binary
   columns.** `head`, `sql` and `preview` handed the tool layer the date, Decimal and
   bytes objects the engines produce, which JSON cannot encode, so any such file failed
