@@ -119,6 +119,9 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   scientific name matched it and the record counts chose: a subspecies with more
   records than *Zea mays* won. Each spelling was also cached on its own. The name is
   now compared and cached as it was searched.
+- **Viridiplantae itself is a plant.** NCBI lists a taxon's ancestors in its lineage,
+  not the taxon, so the green-plant kingdom (taxid 33090) was flagged not a plant and
+  a record of it got no `plant-genomics:taxid:` link. The taxon's own name now counts.
 
 ### Security
 

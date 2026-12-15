@@ -89,8 +89,10 @@ def _taxon(taxon: ET.Element) -> TaxonInfo:
         raise UpstreamUnavailableError(
             f"NCBI taxonomy answered a non-numeric TaxId {taxid_text!r} for {canonical!r}"
         ) from None
-    lineage = taxon.findtext("Lineage")
-    is_plant = lineage is not None and "Viridiplantae" in {p.strip() for p in lineage.split(";")}
+    # <Lineage> lists the taxon's ancestors, not the taxon: Viridiplantae (33090) has
+    # "cellular organisms; Eukaryota", so the taxon's own name is checked beside them.
+    lineage = taxon.findtext("Lineage") or ""
+    is_plant = "Viridiplantae" in {canonical, *(p.strip() for p in lineage.split(";"))}
     return TaxonInfo(
         taxid=taxid,
         canonical_name=canonical,

@@ -104,3 +104,21 @@ async def test_spellings_of_one_name_share_one_cache_entry(ncbi: _NCBI) -> None:
     again = await taxonomy.resolve_taxon(None, '  "ZEA   MAYS" ')
     assert again is first
     assert len(ncbi.searched) == 1
+
+
+# --- the plant flag --------------------------------------------------------------------
+
+
+def test_viridiplantae_itself_is_a_plant() -> None:
+    """NCBI's ``<Lineage>`` lists a taxon's ancestors, not the taxon, so the kingdom of
+    green plants (33090) carries ``cellular organisms; Eukaryota`` and was flagged not a
+    plant, and got no plant-genomics cross-link."""
+    xml = (
+        "<TaxaSet><Taxon><TaxId>{id}</TaxId><ScientificName>{name}</ScientificName>"
+        "<Lineage>cellular organisms; Eukaryota</Lineage></Taxon></TaxaSet>"
+    )
+    plants = taxonomy._parse_taxon(xml.format(id=33090, name="Viridiplantae"))
+    assert plants is not None and plants.is_plant is True
+    # positive control: its sibling kingdom under the same lineage is not a plant
+    animals = taxonomy._parse_taxon(xml.format(id=33208, name="Metazoa"))
+    assert animals is not None and animals.is_plant is False
