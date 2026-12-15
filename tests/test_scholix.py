@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import os
 
 import httpx
@@ -253,4 +254,26 @@ async def test_a_target_doi_that_is_not_a_string_skips_that_link_only(
     # Positive control: the well-formed links on the same page survive, labelled.
     assert [lnk.target_id for lnk in links] == ["datacite:10.5/good", "datacite:10.5/sw"]
     # ...and the skipped one is reported, so the record is not cached as complete.
-    assert error == ("ScholeXplorer sent 1 data link(s) whose target DOI is not a string; skipped")
+    assert error == (
+        "ScholeXplorer sent 1 data link(s) whose target DOI is not a UTF-8 string; skipped"
+    )
+
+
+async def test_a_target_doi_utf8_cannot_carry_skips_that_link_only(httpx_mock: HTTPXMock) -> None:
+    """JSON's ``\\ud800`` escape decodes to a lone surrogate, a ``str`` UTF-8 cannot
+    encode, so it passed the string check and raised ``UnicodeEncodeError`` out of
+    ``links_for`` when the agency batch was quoted into the URL (and would have failed
+    the record's JSON output after that). That one link is skipped and named."""
+    page = {"result": [_rec("dataset", "10.5/\ud800x"), _rec("dataset", "10.5/café")]}
+    # As the wire carries it: json.dumps escapes the surrogate to the ASCII ``\ud800``.
+    httpx_mock.add_response(url=_URL, content=json.dumps(page).encode("ascii"))
+    # Positive control: a DOI with a real non-ASCII character is batched and labelled.
+    httpx_mock.add_response(
+        url="https://doi.org/ra/10.5/caf%C3%A9", json=[{"DOI": "10.5/café", "RA": "DataCite"}]
+    )
+    async with httpx.AsyncClient() as client:
+        links, error = await scholix.links_for(client, "10.5061/dryad.x")
+    assert [lnk.target_id for lnk in links] == ["datacite:10.5/café"]
+    assert error == (
+        "ScholeXplorer sent 1 data link(s) whose target DOI is not a UTF-8 string; skipped"
+    )

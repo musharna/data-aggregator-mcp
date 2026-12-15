@@ -115,9 +115,11 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   no collection.
 - **An OpenAIRE resolve survives a ScholeXplorer link whose target DOI is not a
   string.** A dataset or software target whose DOI identifier carried a number, list or
-  object raised `TypeError` out of `resolve`, losing the record OpenAIRE had answered
-  and every other data link on the page. That one link is now skipped and counted in
-  `errors["links"]`; the rest of the page's links are returned.
+  object raised `TypeError` out of `resolve`, and one carrying a JSON `\ud800` escape (a
+  lone surrogate, which UTF-8 cannot encode) raised `UnicodeEncodeError`, losing the
+  record OpenAIRE had answered and every other data link on the page. That one link is
+  now skipped and counted in `errors["links"]`; the rest of the page's links are
+  returned.
 
 ### Security
 

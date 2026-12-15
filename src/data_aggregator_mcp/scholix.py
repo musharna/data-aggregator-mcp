@@ -54,16 +54,26 @@ def _map_rel(relationship: dict) -> str:
 def _doi_of(identifiers: list[dict] | None) -> str | None:
     """The ``ID`` of the first DOI identifier that has one, or None.
 
-    Raises ``UpstreamEnvelopeError`` when that ``ID`` is not a string: Scholix types it
-    as one, and anything else passed on crashed the agency batch and ``Link``. The
-    caller skips that one link, not the page."""
+    Raises ``UpstreamEnvelopeError`` when that ``ID`` is not a string UTF-8 can carry:
+    Scholix types it as one, and anything else passed on crashed the agency batch and
+    ``Link``. A JSON ``\\ud800`` escape decodes to a lone surrogate, a ``str`` that no
+    URL or JSON output can encode. The caller skips that one link, not the page."""
     for ident in identifiers or []:
         if str(ident.get("IDScheme")).lower() == "doi" and ident.get("ID"):
             doi = ident["ID"]
-            if not isinstance(doi, str):
-                raise _http.UpstreamEnvelopeError(f"target DOI {doi!r:.80} is not a string")
+            if not (isinstance(doi, str) and _encodes(doi)):
+                raise _http.UpstreamEnvelopeError(f"target DOI {doi!r:.80} is not a UTF-8 string")
             return doi
     return None
+
+
+def _encodes(text: str) -> bool:
+    """Whether UTF-8 can encode ``text`` (false only for a lone surrogate)."""
+    try:
+        text.encode("utf-8")
+    except UnicodeEncodeError:
+        return False
+    return True
 
 
 def _is_link(rec: object) -> bool:
@@ -133,9 +143,9 @@ async def links_for(client: httpx.AsyncClient, doi: str | None) -> tuple[list[Li
     with a DOI becomes a Link: ``datacite:<doi>`` when DataCite registered it, else the
     bare DOI. A failed or off-contract Scholix answer, or a failed agency lookup,
     degrades (no links / bare DOIs) and is named in the reason, as is a data link
-    skipped because its target DOI is not a string (the page's other links stay): links
-    are enrichment, so an outage must not sink the resolve, and must never read as "this
-    record has no data links". ScholeXplorer answers a PID it has no links for with 200
+    skipped because its target DOI is not a UTF-8 string (the page's other links stay):
+    links are enrichment, so an outage must not sink the resolve, and must never read as
+    "this record has no data links". ScholeXplorer answers a PID it has no links for with 200
     and an empty ``result``, so a 404 is a failure like any other.
 
     Reads only the first Scholix page: callers query publication source DOIs,
@@ -174,7 +184,7 @@ async def links_for(client: httpx.AsyncClient, doi: str | None) -> tuple[list[Li
         edges.append((_map_rel(rec.get("RelationshipType") or {}), target_doi))
     datacite, ra_error = await _datacite_registered(client, [d for _, d in edges])
     skip_error = (
-        f"ScholeXplorer sent {skipped} data link(s) whose target DOI is not a string; skipped"
+        f"ScholeXplorer sent {skipped} data link(s) whose target DOI is not a UTF-8 string; skipped"
         if skipped
         else None
     )
