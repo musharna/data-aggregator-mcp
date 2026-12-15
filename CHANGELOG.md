@@ -51,6 +51,21 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **A filtered search keeps a deposit that one of its copies matches.** When copies
+  of one deposit (a DataONE copy and DataCite's, or two versions of one Zenodo
+  deposit) disagreed on year or kind, the copy shown was picked before the filters
+  ran; if that copy failed `published_after`, `published_before` or `kind`, the
+  deposit was dropped although another copy on the page matched. A copy that passes
+  the filters now stands for the deposit.
+- **`multi_query` with a blank query searches the variants it reports.** An empty or
+  blank `query` (a search by facets alone) was dropped from the variant list, so the
+  sources that read boolean queries never searched the first LLM variant, the others
+  searched it in place of the query, and `query_expansion.variants` listed neither
+  correctly. The query as given stays variant 0.
+- **`search` refuses a `size` below 1.** The tool schema already did; the
+  `data-aggregator-mcp search --size` CLI and direct callers did not, and `--size 0`
+  printed an empty list beside a non-zero total while a negative size returned every
+  hit fetched. Both are now refused with `size must be a positive integer`.
 - **The README and docs match what the server serves.** The README's opening line
   said 21 sources where `list_sources` lists 23 (a test now pins every count in the
   README to the catalog). `docs/reference.md` named the Claude Code prompt commands

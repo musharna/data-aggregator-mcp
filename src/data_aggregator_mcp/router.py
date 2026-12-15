@@ -94,14 +94,16 @@ logger = logging.getLogger(__name__)
 
 
 def _dedup_ci(queries: list[str]) -> list[str]:
-    """Case-insensitively dedup a list of query strings, preserving first-seen order.
-    Used to assemble the multi-query variant list (the original is always first, so it
-    survives dedup and stays variant 0)."""
+    """Case-insensitively dedup a list of query strings, preserving first-seen order, and
+    drop blank ones. Used to assemble the multi-query variant list: the first query is the
+    original and is always kept as variant 0, blank too (facets alone). The caller pairs
+    variant 0 with the original's expansion, so dropping a blank original shifted every
+    variant one place against its expansion."""
     seen: set[str] = set()
     out: list[str] = []
     for q in queries:
         key = q.strip().casefold()
-        if not key or key in seen:
+        if out and (not key or key in seen):
             continue
         seen.add(key)
         out.append(q)
@@ -752,7 +754,21 @@ async def _fetch_page(
     for c in ordered:
         (dropped if c[2].id in seen_ids else unique).append(c)
         seen_ids.add(c[2].id)
-    winners = {id(r) for r in _dedup([c[2] for c in unique])}
+    # A copy the filters remove cannot stand for a deposit that a copy they keep also
+    # holds: picked first, an undated DataONE copy or a deposit's earlier version won,
+    # failed the year bound, and took the deposit with it. So the copies that pass are
+    # deduped first; one that fails is kept only for a deposit no passing copy holds.
+    passing = [c[2] for c in unique if _passes_filters(c[2], filters)]
+    won = _dedup(passing)
+    held = {k for r in won if (k := _deposit_key(r))}
+    won += _dedup(
+        [
+            c[2]
+            for c in unique
+            if not _passes_filters(c[2], filters) and _deposit_key(c[2]) not in held
+        ]
+    )
+    winners = {id(r) for r in won}
     kept: list[tuple[str, int, DataResource]] = []
     for c in unique:
         (kept if id(c[2]) in winners else dropped).append(c)
@@ -1206,6 +1222,10 @@ async def search_page(
     else:
         if query is None:
             raise ValidationError("search requires either 'query' or 'cursor'")
+        # The page stops at `size` hits; below 1 it never stops (every fetched hit is
+        # emitted) or emits none. A cursor's size is checked by `_cursor.decode`.
+        if not isinstance(size, int) or isinstance(size, bool) or size < 1:
+            raise ValidationError(f"size must be a positive integer; got {size!r}")
         errors = {}
         query_understanding = None
         # Capture the ORIGINAL user query BEFORE understand/expansion mutate `query`. This
