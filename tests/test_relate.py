@@ -318,3 +318,28 @@ def test_a_record_naming_its_own_doi_is_not_related_to_its_twin_in_either_order(
         assert [set(h.resources) for h in hints if h.kind == "shared_identifier"] == [
             {"zenodo:5", "datacite:10.5281/zenodo.5"}
         ], first
+
+
+# --- `doi: 10.x`, the form PubMed citations write ------------------------------------
+
+
+def test_norm_strips_the_space_after_a_doi_scheme() -> None:
+    assert relate_mod._norm("doi: 10.1/X") == "10.1/x"
+    assert relate_mod._norm("https://doi.org/ 10.1/X ") == "10.1/x"
+    assert relate_mod._norm("doi:  ") is None
+    # positive control: the forms that already matched still do
+    assert relate_mod._norm(" doi:10.1/X") == "10.1/x"
+    assert relate_mod._norm("10.1/X") == "10.1/x"
+
+
+def test_shared_identifier_matches_a_doi_written_with_a_space_after_the_scheme() -> None:
+    rs = [
+        _res("pubmed:5", identifiers={"doi": "doi: 10.1/X"}),
+        _res("zenodo:2", doi="10.1/x"),
+        _res("zenodo:3", superseded_by="doi: 10.1/x"),
+    ]
+    hints = relate_mod.detect(rs)
+    assert [(h.kind, h.resources) for h in hints] == [
+        ("shared_identifier", ["pubmed:5", "zenodo:2"]),
+        ("version_lineage", ["zenodo:2", "zenodo:3"]),
+    ]

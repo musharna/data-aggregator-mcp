@@ -41,15 +41,14 @@ _DOI_PREFIXES = (
 def _norm(value: str | None) -> str | None:
     """Case-insensitive, stripped, DOI-canonicalized key for exact-match comparison;
     None if empty. DOI resolver/scheme prefixes are removed so the same DOI matches
-    across its bare / `doi:` / `https://doi.org/` representations."""
+    across its bare / `doi:` / `https://doi.org/` representations, including the
+    `doi: 10.x` that PubMed citations write (the space after the prefix is stripped)."""
     if not value:
         return None
     s = value.strip().lower()
-    if not s:
-        return None
     for prefix in _DOI_PREFIXES:
         if s.startswith(prefix):
-            s = s[len(prefix) :]
+            s = s[len(prefix) :].strip()
             break
     return s or None
 

@@ -147,6 +147,9 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   self-reference only if the record naming it came first; with the twin first,
   `relate` reported the twin as a newer version, or as a declared link target. The
   answer now holds in either order, and the twins are still reported as one work.
+- **`relate` matches a DOI written `doi: 10.x`.** The space PubMed citations put after
+  the `doi:` prefix stayed in the compared key, so `doi: 10.1/x` matched no record
+  whose DOI is `10.1/x`, as an identifier, a link target or a newer version.
 
 ### Security
 
