@@ -495,16 +495,17 @@ async def fetch_files(
     unverified: list[str] = []
     written_total = 0
     for o in outcomes:
-        if o.state == "skipped":
+        # A skipped outcome is the only one without a path; downloaded and resumed
+        # outcomes always carry theirs.
+        if o.path is None:
             skipped.append(o.name)
             continue
         if o.state == "resumed":
             resumed.append(o.name)
         if o.checksum_unverifiable:
             unverified.append(o.name)
-        if o.path is not None:
-            paths.append(o.path)
-            paths.extend(o.extracted)
+        paths.append(o.path)
+        paths.extend(o.extracted)
         written_total += o.bytes
 
     if not paths:
