@@ -1,4 +1,5 @@
 # tests/test_operate.py
+import json
 import os
 import pathlib
 
@@ -324,3 +325,115 @@ async def test_operate_refuses_a_record_fetch_refuses(patch_resolve):
     async with httpx.AsyncClient() as c:
         out = await operate.run(c, "zenodo:1", "head", n=1)
     assert out["op"] == "head" and len(out["rows"]) == 1
+
+
+def _typed_parquet(tmp_path: pathlib.Path) -> str:
+    """One row per type DuckDB and pyarrow hand back as a Python object JSON has no
+    form for (date, timestamp, decimal, bytes), beside an int and a str that it has."""
+    import datetime
+    import decimal
+
+    import pyarrow as pa
+    import pyarrow.parquet as pq
+
+    table = pa.table(
+        {
+            "i": [7],
+            "s": ["x"],
+            "d": [datetime.date(2024, 1, 2)],
+            "ts": [datetime.datetime(2024, 1, 2, 3, 4, 5)],
+            "dec": pa.array([decimal.Decimal("1.25")], pa.decimal128(5, 2)),
+            "b": [b"\x00\xff"],
+        }
+    )
+    path = tmp_path / "typed.parquet"
+    pq.write_table(table, path)
+    return path.as_uri()
+
+
+# What each of those values reads as on the wire: its str(), the text the byte cap
+# already measured it by and the form peek gives a column's min/max in.
+_TYPED_ROW = {
+    "i": 7,
+    "s": "x",
+    "d": "2024-01-02",
+    "ts": "2024-01-02 03:04:05",
+    "dec": "1.25",
+    "b": "b'\\x00\\xff'",
+}
+
+
+async def _call_operate(args: dict):
+    from mcp import types
+
+    from data_aggregator_mcp import server
+
+    return await server._call_tool(
+        None,  # type: ignore[arg-type]
+        types.CallToolRequestParams(name="operate", arguments={"id": "zenodo:1", **args}),
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "args",
+    [
+        {"op": "head", "n": 1},
+        {"op": "sql", "query": "SELECT * FROM data"},
+        {"op": "preview", "n": 1},
+    ],
+    ids=["head", "sql", "preview"],
+)
+async def test_rows_holding_dates_decimals_and_bytes_reach_the_caller(
+    patch_resolve, tmp_path, args
+):
+    """head, sql and preview returned rows holding the date, Decimal and bytes objects
+    the engines produce; the tool layer's json.dumps could not encode them, so a file
+    with any date column answered 'Object of type date is not JSON serializable'."""
+    patch_resolve(_res([FileEntry(name="typed.parquet", url=_typed_parquet(tmp_path))]))
+    out = await _call_operate({"file": "typed.parquet", **args})
+    assert not out.is_error, out.content[0].text
+    assert json.loads(out.content[0].text)["rows"] == [_TYPED_ROW]
+    assert out.structured_content["rows"] == [_TYPED_ROW]
+
+
+@pytest.mark.asyncio
+async def test_a_map_keyed_by_dates_does_not_break_the_page(patch_resolve, tmp_path):
+    """A MAP keyed by a date reached ``_cap_result_bytes`` as a dict with date keys,
+    which json.dumps refuses even with ``default=str`` (keys are never passed to it): the
+    whole sql call failed with a bare TypeError over one value."""
+    patch_resolve(_res([FileEntry(name="typed.parquet", url=_typed_parquet(tmp_path))]))
+    async with httpx.AsyncClient() as c:
+        out = await operate.run(
+            c, "zenodo:1", "sql", query="SELECT i, MAP {d: s} AS m, MAP {i: s} AS n FROM data"
+        )
+    # Keys JSON can hold (str, int) are left to json; any other key is given its str().
+    assert out["rows"] == [{"i": 7, "m": {"2024-01-02": "x"}, "n": {7: "x"}}]
+    json.dumps(out)  # the whole result is encodable as it stands
+
+
+@pytest.mark.asyncio
+async def test_a_name_listed_twice_selects_the_entry_that_can_be_operated(patch_resolve):
+    """A record listing a name twice, once with no URL (a restricted copy, a metadata
+    stub) before an entry that has one, was refused as 'not an operable tabular file'
+    when file= named it: the first entry by that name was judged, not every one."""
+    patch_resolve(
+        _res(
+            [
+                FileEntry(name="sample.parquet", url=None),
+                FileEntry(name="sample.parquet", url=PARQUET_URL),
+            ]
+        )
+    )
+    async with httpx.AsyncClient() as c:
+        out = await operate.run(c, "zenodo:1", "head", file="sample.parquet", n=1)
+    assert out["file"] == "sample.parquet" and len(out["rows"]) == 1
+    # Negative control: a name whose every entry lacks a URL is still refused as such.
+    patch_resolve(_res([FileEntry(name="sample.parquet", url=None)]))
+    async with httpx.AsyncClient() as c:
+        with pytest.raises(OperateNotSupportedError) as err:
+            await operate.run(c, "zenodo:1", "head", file="sample.parquet", n=1)
+    assert str(err.value) == (
+        "[OperateNotSupportedError] file 'sample.parquet' is not an operable tabular file "
+        "(need ('.parquet', '.pq', '.csv', '.tsv'))"
+    )

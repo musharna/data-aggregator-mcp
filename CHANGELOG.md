@@ -51,6 +51,15 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **`operate(file=...)` reads a file the record lists twice.** When a record named
+  a file once with no URL and again with one, `file=` judged only the first entry and
+  refused the file as not operable; it now selects the entry that can be read.
+- **`operate` returns rows from files with date, timestamp, decimal or binary
+  columns.** `head`, `sql` and `preview` handed the tool layer the date, Decimal and
+  bytes objects the engines produce, which JSON cannot encode, so any such file failed
+  with `Object of type date is not JSON serializable`; a MAP keyed by one failed with a
+  bare `TypeError`. Each such value now reads as its text (`2024-01-02`,
+  `2024-01-02 03:04:05`, `1.25`), the form `peek` already gives a column's min/max in.
 - **A Dataverse record whose landing URL is malformed resolves.** A landing URL with
   a non-numeric port (`https://host:abc/`), or a control character or a broken `xn--`
   label in its host, failed the whole `resolve` with a bare "Invalid port" or
