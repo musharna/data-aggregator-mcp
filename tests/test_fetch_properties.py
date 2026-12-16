@@ -20,6 +20,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import os
+import re
 import tempfile
 from pathlib import Path, PurePosixPath
 
@@ -103,6 +104,8 @@ def test_a_scrubbed_name_never_climbs_and_scrubbing_it_again_changes_nothing(nam
 
 @_FAST
 @given(_component.filter(bool), st.text(max_size=20), st.integers(min_value=0, max_value=50))
+@example("a.~", "", 0)  # a suffix holding the tag's own "~" (#415 review)
+@example("~" * 300 + ".~~", "u", 1)
 def test_a_renamed_component_fits_keeps_a_short_suffix_and_is_stable(
     part: str, basis: str, n: int
 ) -> None:
@@ -116,9 +119,13 @@ def test_a_renamed_component_fits_keeps_a_short_suffix_and_is_stable(
     if len(os.fsencode(suffix)) <= 127:
         assert renamed.endswith(suffix)
     else:
-        full_stem = part
+        full_stem, suffix = part, ""
+    # The tag is located by position, from the end: the suffix and the stem may hold a
+    # "~" of their own, so searching for one finds the wrong place (#415 review).
+    tag_start = len(renamed) - len(suffix) - 9
+    assert re.fullmatch(r"~[0-9a-f]{8}", renamed[tag_start : tag_start + 9])
+    stem = renamed[:tag_start]
     # The stem kept is a prefix of the original: the cut never invents characters...
-    stem = renamed[: renamed.rindex("~")]
     assert full_stem.startswith(stem)
     # ...and it is the longest that fits: one more character would pass the limit.
     if stem != full_stem:
