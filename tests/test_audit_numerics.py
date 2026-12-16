@@ -132,12 +132,6 @@ def test_cosine_rank_orders_by_angle_at_ordinary_scales():
     assert embeddings.cosine_rank(q, [[0.0, 0.0], [0.0, 1.0]]) == [1, 0]
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="embeddings.cosine_rank squares raw components: finite vectors above ~1e154 "
-    "overflow the norm to inf (cosine NaN) and below ~1e-162 underflow it to 0, so the "
-    "ranking is wrong",
-)
 def test_cosine_rank_is_scale_invariant_at_float_extremes():
     q = [1.0, 0.0]
     cands = [[0.0, 1.0], [1.0, 0.0]]
@@ -151,28 +145,18 @@ def test_cosine_rank_is_scale_invariant_at_float_extremes():
 # --- integer parsing: str.isdigit admits digits int() refuses --------------------------
 #
 # taxonomy.py already records the trap ("Not str.isdigit(): it accepts '²', which int()
-# rejects"); these sites still guard int() with isdigit, so an upstream date or count
-# carrying a superscript digit raises a bare ValueError out of the adapter.
+# rejects"); these sites guarded int() with isdigit, so an upstream date or count
+# carrying a superscript digit raised a bare ValueError out of the adapter.
 
 _SUPERSCRIPT_YEAR = "²⁰²⁰-01-01"
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="models.year_from guards int() with str.isdigit, so a date starting with "
-    "superscript digits raises ValueError instead of returning None",
-)
 def test_year_from_superscript_digits_is_none_not_a_crash():
     assert models.year_from("2020-05-01") == 2020  # positive control
     assert models.year_from("R/P1D", "1999") == 1999
     assert models.year_from(_SUPERSCRIPT_YEAR) is None
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="omics._year_from guards int() with str.isdigit, so an NCBI date starting "
-    "with superscript digits raises ValueError instead of returning None",
-)
 def test_omics_year_from_superscript_digits_is_none_not_a_crash():
     assert omics._year_from("2020/01/01 00:00") == 2020  # positive control
     assert omics._year_from(_SUPERSCRIPT_YEAR) is None
@@ -252,11 +236,6 @@ async def _massive_query(total_rows: str) -> tuple[int, list[dict]]:
         return await massive._query(client, "q", size=1, offset=0, service="MassIVE search")
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="massive._check accepts total_rows '²' (str.isdigit) that _query's int() then "
-    "refuses, so the caller sees a bare ValueError, not the UpstreamEnvelopeError the check exists for",
-)
 async def test_massive_check_refuses_a_count_its_reader_cannot_read(monkeypatch):
     async def instant(_seconds: float) -> None:
         return None
