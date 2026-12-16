@@ -235,6 +235,26 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `ValidationError`. Each is now retried, then reported as `UpstreamUnavailableError`
   naming the CELLxGENE call. Search still drops a row that is not an object or names
   no collection.
+- **An `organism` written with extra spaces or quotes resolves like the plain name.**
+  `organism="Zea  mays"` (two spaces) or `organism='"Zea mays"'` was searched as
+  `Zea mays` but compared with the candidates as written, so no candidate's
+  scientific name matched it and the record counts chose: a subspecies with more
+  records than *Zea mays* won. Each spelling was also cached on its own. The name is
+  now compared and cached as it was searched.
+- **Viridiplantae itself is a plant.** NCBI lists a taxon's ancestors in its lineage,
+  not the taxon, so the green-plant kingdom (taxid 33090) was flagged not a plant and
+  a record of it got no `plant-genomics:taxid:` link. The taxon's own name now counts.
+- **A TaxId NCBI never writes is an outage, not a taxon id.** A taxonomy answer whose
+  TaxId was `9_606`, `+9606`, `-5`, `0` or written in non-ASCII digits was read by
+  Python's `int()` as a number and cached for an hour as that taxon. It is now
+  reported as `UpstreamUnavailableError`, like a TaxId of letters already was.
+- **A page of records naming one organism looks it up once.** A search page's
+  organisms are resolved concurrently, and each lookup missed the cache until the
+  first answered, so a page of 20 human records sent NCBI 20 taxonomy lookups (each
+  an esearch, an efetch and, for an ambiguous name, a record count per candidate) on
+  a 3-per-second budget. A lookup of a name already under way now waits for that
+  answer, or its failure; if the caller doing the lookup is cancelled, a waiting one
+  looks the name up instead.
 - **A GBIF id that is not a UUID no longer resolves as a different dataset.** A
   `gbif:` key of 31 hex digits and a sign, an underscore or a space (`gbif:+6d27…`)
   was read by Python's UUID parser as a key with every digit shifted one place, and
