@@ -12,8 +12,10 @@ from __future__ import annotations
 
 import asyncio
 import ipaddress
+import itertools
 import os
 import socket
+import sys
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -228,6 +230,46 @@ async def test_a_lapsed_approval_is_dropped_not_kept_forever(guard_on, monkeypat
     clock[0] = 1000.0 + egress._APPROVAL_TTL_S
     await egress.assert_public_url("http://fresh.example/a.csv", what="probe")
     assert egress._approved == {"fresh.example": 1030.0}, "lapsed approvals were kept"
+
+
+async def test_approvals_recorded_from_many_threads_at_once_all_land(guard_on) -> None:
+    """Real threads, no stub: the sync hook records approvals from ``operate``'s worker
+    threads while the event loop records its own. The sweep took the oldest entry with
+    ``next(iter(_approved))``, an iterator built and then advanced, and another thread
+    adding a host between the two raised "dictionary changed size during iteration" out
+    of the guard, failing a fetch of a public URL. Measured before the fix: 7 of 8
+    threads died this way, on every run. The switch interval is shortened so threads
+    interleave inside the sweep often enough to see it."""
+    errors: list[str] = []
+    counter = itertools.count()
+
+    def approve_many() -> None:
+        try:
+            for _ in range(5000):
+                i = next(counter)
+                # timestamps climb, so each call's sweep finds lapsed hosts to drop
+                egress._remember(f"h{i}.example", float(i // 50))
+        except RuntimeError as exc:
+            errors.append(repr(exc))
+
+    interval = sys.getswitchinterval()
+    sys.setswitchinterval(1e-6)
+    try:
+        threads = [threading.Thread(target=approve_many) for _ in range(8)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+    finally:
+        sys.setswitchinterval(interval)
+    assert errors == [], errors
+    # Positive control: the cache is still a working cache. Approvals inside the window
+    # are present, and one approval recorded a window after the newest sweeps them all.
+    newest = max(egress._approved.values())
+    assert newest == float((5000 * 8 - 1) // 50)
+    later = newest + egress._APPROVAL_TTL_S
+    egress._remember("fresh.example", later)
+    assert egress._approved == {"fresh.example": later}
 
 
 # --- the request hook ----------------------------------------------------------------

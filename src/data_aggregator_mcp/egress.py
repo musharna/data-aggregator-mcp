@@ -44,6 +44,7 @@ import asyncio
 import ipaddress
 import os
 import socket
+import threading
 from typing import Any
 from urllib.parse import SplitResult, urlsplit
 
@@ -68,11 +69,15 @@ _DEFAULT_PORTS = {"http": 80, "https": 443}
 #: last minutes.
 _APPROVAL_TTL_S = 30.0
 _approved: dict[str, float] = {}
+#: Serializes every write to ``_approved`` (see ``_remember``). A ``threading`` lock, not an
+#: ``asyncio`` one: the writers are the event loop and ``operate``'s worker threads.
+_approved_lock = threading.Lock()
 
 
 def _clear_cache() -> None:
     """Drop cached approvals. For tests that flip the env var between assertions."""
-    _approved.clear()
+    with _approved_lock:
+        _approved.clear()
 
 
 def _is_public(ip: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
@@ -225,17 +230,23 @@ def _remember(host: str, now: float) -> None:
     concurrent checks can land slightly out of order; an entry behind a live one waits
     for the next sweep, at most about one window late.
 
-    Single-key dict operations only, never iteration: the sync hook runs this in worker
-    threads alongside the event loop, and iterating a dict another thread resizes raises.
+    Under ``_approved_lock``: the sync hook runs this in ``operate``'s worker threads while
+    the event loop runs it too, and the sweep reads the oldest entry through an iterator,
+    which raises "dictionary changed size during iteration" if another thread adds a host
+    between building it and advancing it. The lock is never held across an ``await`` or a
+    lookup, only for the pop, the insert and the sweep. Readers take no lock: a single
+    ``get`` is atomic, and a reader racing a sweep at worst re-resolves a host.
+
+    The sweep always ends: *host* was just inserted at *now*, so it is live.
     """
-    _approved.pop(host, None)
-    _approved[host] = now
-    while _approved:
-        oldest = next(iter(_approved))
-        approved_at = _approved.get(oldest)
-        if approved_at is not None and now - approved_at < _APPROVAL_TTL_S:
-            return
-        _approved.pop(oldest, None)
+    with _approved_lock:
+        _approved.pop(host, None)
+        _approved[host] = now
+        while True:
+            oldest = next(iter(_approved))
+            if now - _approved[oldest] < _APPROVAL_TTL_S:
+                return
+            del _approved[oldest]
 
 
 async def enforce_on_request(request: Any) -> None:
