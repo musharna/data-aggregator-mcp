@@ -403,6 +403,30 @@ async def test_dispatch_resolve_renders_citation_when_cite_given(httpx_mock, mon
     )
     out = await server._dispatch("resolve", {"id": "datacite:10.1038/x", "cite": "bibtex"})
     assert out["citation"] == "@article{x}"
+    assert out["errors"] == {}  # rendered: nothing to report
+
+
+async def test_dispatch_resolve_names_a_citation_it_could_not_render(monkeypatch) -> None:
+    """``citation: null`` read the same for a doi.org outage as for a format the DOI's
+    agency does not serve; the reason now reaches the caller in ``errors["citation"]``,
+    beside any the resolve itself recorded."""
+
+    async def fake_resolve(client, fid):
+        return DataResource(
+            id="zenodo:1",
+            source="zenodo",
+            kind="dataset",
+            title="t",
+            errors={"superseded_by": "earlier"},
+        )
+
+    monkeypatch.setattr("data_aggregator_mcp.router.resolve", fake_resolve)
+    out = await server._dispatch("resolve", {"id": "zenodo:1", "cite": "bibtex"})
+    assert out["citation"] is None
+    assert out["errors"] == {
+        "superseded_by": "earlier",
+        "citation": "format 'bibtex' needs a DOI; zenodo:1 has none",
+    }
 
 
 async def test_dispatch_resolve_no_cite_leaves_citation_none(monkeypatch) -> None:
@@ -733,7 +757,7 @@ async def test_dispatch_resolve_attaches_trust_when_requested(monkeypatch) -> No
 
     async def fake_annotate(client, resource):
         seen["doi"] = resource.doi  # prove the resolved resource (with its DOI) reaches annotate
-        return TrustSignals(retracted=True, retraction_doi="10.1/notice", concern=False)
+        return TrustSignals(retracted=True, retraction_doi="10.1/notice", concern=False), None
 
     monkeypatch.setattr("data_aggregator_mcp.router.resolve", fake_resolve)
     monkeypatch.setattr("data_aggregator_mcp.trust.annotate", fake_annotate)
@@ -742,6 +766,34 @@ async def test_dispatch_resolve_attaches_trust_when_requested(monkeypatch) -> No
     assert out["trust"]["retracted"] is True
     assert out["trust"]["retraction_doi"] == "10.1/notice"
     assert out["trust"]["concern"] is False
+    assert out["errors"] == {}  # every lookup answered: nothing to report
+
+
+async def test_dispatch_resolve_names_a_failed_trust_lookup_in_errors(monkeypatch) -> None:
+    """An unknown verdict from a Crossref outage read the same as one for a DOI Crossref
+    does not register; the failure now reaches the caller in ``errors["trust"]``, beside
+    any the resolve itself recorded, and in the provenance dossier's resolve too."""
+    why = "Crossref lookup of 10.1/x failed: UpstreamUnavailableError: down"
+
+    async def fake_resolve(client, fid):
+        return DataResource(
+            id="pub:1",
+            source="literature",
+            kind="publication",
+            title="t",
+            doi="10.1/x",
+            errors={"taxonomy": "earlier"},
+        )
+
+    async def failed_annotate(client, resource):
+        return TrustSignals(), why
+
+    monkeypatch.setattr("data_aggregator_mcp.router.resolve", fake_resolve)
+    monkeypatch.setattr("data_aggregator_mcp.trust.annotate", failed_annotate)
+    for args in ({"trust": True}, {"format": "provenance"}):
+        out = await server._dispatch("resolve", {"id": "pub:1", **args})
+        assert out["trust"] == TrustSignals().model_dump(), args
+        assert out["errors"] == {"taxonomy": "earlier", "trust": why}, args
 
 
 async def test_dispatch_resolve_no_trust_leaves_trust_none(monkeypatch) -> None:
@@ -995,7 +1047,7 @@ async def test_dispatch_resolve_provenance_attaches_dossier_and_enrichers(monkey
         )
 
     async def fake_annotate(client, resource):
-        return TrustSignals()  # unknown — never a negative claim
+        return TrustSignals(), None  # unknown — never a negative claim
 
     monkeypatch.setattr("data_aggregator_mcp.router.resolve", fake_resolve)
     monkeypatch.setattr("data_aggregator_mcp.trust.annotate", fake_annotate)
@@ -1022,7 +1074,7 @@ async def test_dispatch_resolve_provenance_reuses_attached_enrichers(monkeypatch
 
     async def counting_annotate(client, resource):
         calls["annotate"] += 1
-        return TrustSignals(retracted=False, concern=False)
+        return TrustSignals(retracted=False, concern=False), None
 
     real_assess = fair_mod.assess
 
