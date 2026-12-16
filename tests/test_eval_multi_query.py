@@ -141,6 +141,37 @@ async def test_a_source_error_in_either_run_is_shown_on_its_row(
     assert "error" not in lines[clean + 1]
 
 
+async def test_a_not_measured_row_still_shows_its_runs_source_errors(
+    monkeypatch, tmp_path, capsys
+) -> None:
+    """A fallen-back run can carry source errors beside ``multi_query``; leaving the row
+    out of the mean must not also drop them, or a rate-limited source reads as healthy.
+    Control: a not-measured row whose runs reported nothing else gets no note."""
+    _arm(
+        monkeypatch,
+        tmp_path,
+        [
+            {"query": "noisy", "relevant": ["10.1/a"]},
+            {"query": "quiet", "relevant": ["10.1/b"]},
+        ],
+        {
+            ("noisy", False): _page(["10.1/a"], errors={"zenodo": "HTTP 503"}),
+            ("noisy", True): _page(
+                ["10.1/a"], errors={"multi_query": "unavailable", "dryad": "HTTP 429"}
+            ),
+            ("quiet", False): _page(["10.1/b"]),
+            ("quiet", True): _page(["10.1/b"], errors={"multi_query": "unavailable"}),
+        },
+    )
+    assert await emq.main() == 0
+    lines = capsys.readouterr().out.splitlines()
+    noisy = next(i for i, line in enumerate(lines) if "noisy" in line)
+    assert "not measured" in lines[noisy]
+    assert "off=[zenodo]" in lines[noisy + 1] and "dryad" in lines[noisy + 1], lines
+    quiet = next(i for i, line in enumerate(lines) if "quiet" in line)
+    assert "not measured" in lines[quiet] and "errors" not in lines[quiet + 1], lines
+
+
 async def test_one_query_that_raises_does_not_abort_the_rest(monkeypatch, tmp_path, capsys) -> None:
     """Every query is a separate live measurement; one that raises lost every row after
     it and the mean, because the exception left ``main``."""
@@ -267,12 +298,14 @@ def test_the_script_runs_as_a_process_and_skips_without_the_live_flag() -> None:
 
 
 async def test_against_the_real_router_a_failed_expansion_is_caught(
-    monkeypatch, tmp_path, capsys
+    monkeypatch, tmp_path, capsys, httpx_mock
 ) -> None:
     """The fakes above encode a belief: a failed expansion shows as ``errors['multi_query']``
-    with no ``query_expansion``. Here the real ``router.search_page`` runs (Zenodo only,
-    adapter faked) with the LLM answering nothing, so the belief is checked against it.
-    Control: the same run with an LLM that answers is measured."""
+    with no ``query_expansion``. Here the real ``router.search_page``,
+    ``query_understanding.expand`` and ``llm.complete_json`` run (Zenodo only, adapter
+    faked), and only the LLM endpoint's HTTP answer is mocked, so the belief is checked
+    against the code as it is, whatever its internal signatures become. Control: the same
+    run with an LLM that answers is measured."""
     fixture = tmp_path / "fixture.json"
     fixture.write_text(json.dumps({"queries": [{"query": "maize", "relevant": ["10.5281/z.2"]}]}))
     monkeypatch.setattr(emq, "_FIXTURE", fixture)
@@ -292,19 +325,23 @@ async def test_against_the_real_router_a_failed_expansion_is_caught(
 
     monkeypatch.setattr(router, "search_page", zenodo_only)
 
-    async def answers(variants):
-        async def expand(client, query, *, n):
-            return variants
-
-        monkeypatch.setattr(router.query_understanding_mod, "expand", expand)
+    async def answers(content: dict) -> str:
+        httpx_mock.add_response(
+            method="POST",
+            url="https://llm.test/v1/chat/completions",
+            json={"choices": [{"message": {"content": json.dumps(content)}}]},
+        )
         assert await emq.main() == 0
         return capsys.readouterr().out
 
-    out = await answers(None)
-    assert "not measured" in out and "multi-query expansion unavailable" in out, out
+    # An answer with no variants list: expand() fails soft, search falls back.
+    out = await answers({"unexpected": 1})
+    row = next(line for line in out.splitlines() if "maize" in line)
+    assert "not measured" in row and "multi-query expansion unavailable" in row, out
+    assert "no variants list" in row, out  # the LLM layer's reason reaches the row
     assert _mean(out) == "n/a"
 
-    out = await answers(["zea mays genome"])
+    out = await answers({"variants": ["zea mays genome"]})
     assert re.search(r"0\.00\s+1\.00\s+\+1\.00\s+maize", out), out
     assert _mean(out) == "+1.000"
 

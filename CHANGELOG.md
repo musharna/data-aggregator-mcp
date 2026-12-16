@@ -58,9 +58,9 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   the reason and left out of the mean, as is a fixture entry with no labels or a
   malformed one (a string `relevant` was read character by character). A query whose
   search raises no longer aborts the run and loses every row after it. Rows whose runs
-  reported errors (a source down or rate-limited) stay in the mean and list each run's
-  error keys underneath; the summary line says how many queries were measured, and
-  prints `n/a` when none were.
+  reported errors (a source down or rate-limited) list each run's error keys
+  underneath, measured or not; the summary line says how many queries were measured,
+  and prints `n/a` when none were.
 - **The README and docs match what the server serves.** The README's opening line
   said 21 sources where `list_sources` lists 23 (a test now pins every count in the
   README to the catalog). `docs/reference.md` named the Claude Code prompt commands

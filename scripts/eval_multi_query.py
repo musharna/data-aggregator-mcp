@@ -83,15 +83,22 @@ def _labels(entry: object) -> tuple[str, list[str]]:
 
 
 class _NotMeasured(Exception):
-    """The query ran, but the two runs do not measure what multi-query adds."""
+    """The query ran, but the two runs do not measure what multi-query adds. ``note``
+    carries the runs' other errors, which the row still shows."""
+
+    def __init__(self, reason: str, note: str | None) -> None:
+        super().__init__(reason)
+        self.note = note
 
 
 def _error_note(off: SearchResult, on: SearchResult) -> str | None:
     """The errors each run reported, by key (a source, or a note such as ``semantic``):
     a source that failed in one run only moves the lift for a reason that is not
-    multi-query, so the row says so."""
-    parts = [f"{name}=[{', '.join(sorted(r.errors))}]" for name, r in (("off", off), ("on", on))]
-    return f"errors {' '.join(parts)}" if off.errors or on.errors else None
+    multi-query, so the row says so. ``multi_query`` itself is left out: a row that has
+    it is not measured, and its reason already names it."""
+    keys = {name: sorted(set(r.errors) - {"multi_query"}) for name, r in (("off", off), ("on", on))}
+    parts = [f"{name}=[{', '.join(k)}]" for name, k in keys.items()]
+    return f"errors {' '.join(parts)}" if any(keys.values()) else None
 
 
 async def _measure(
@@ -101,11 +108,12 @@ async def _measure(
     when multi-query fell back to the single query: the "on" run is then the "off" run."""
     off = await router.search_page(client, query=query, size=_K, multi_query=False)
     on = await router.search_page(client, query=query, size=_K, multi_query=True)
+    note = _error_note(off, on)
     if "multi_query" in on.errors:
-        raise _NotMeasured(f"multi-query did not run: {on.errors['multi_query']}")
+        raise _NotMeasured(f"multi-query did not run: {on.errors['multi_query']}", note)
     off_r = _recall_at_k(_result_ids(off), relevant)
     on_r = _recall_at_k(_result_ids(on), relevant)
-    return off_r, on_r, _error_note(off, on)
+    return off_r, on_r, note
 
 
 async def main() -> int:
@@ -136,6 +144,8 @@ async def main() -> int:
             except Exception as e:
                 why = str(e) if isinstance(e, _NotMeasured) else f"{type(e).__name__}: {e}"
                 print(f"{'-':>6}  {'-':>6}  {'-':>6}  {label[:48]}  (not measured: {why})")
+                if isinstance(e, _NotMeasured) and e.note:
+                    print(f"{'':>24}{e.note}")
                 continue
             lift = on_r - off_r
             lifts.append(lift)
