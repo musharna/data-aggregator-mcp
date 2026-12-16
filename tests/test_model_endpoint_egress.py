@@ -114,7 +114,7 @@ async def test_a_local_llm_endpoint_is_read_while_records_there_stay_refused(
     origin, hits = model
     monkeypatch.setenv("LLM_API_BASE", f"{origin}/v1")
     async with server._http_client() as client:
-        assert await llm.complete_json(client, system="s", user="u") == _LLAMA_OBJECT
+        assert await llm.complete_json(client, system="s", user="u") == (_LLAMA_OBJECT, None)
         # Negative, same client, same origin: a record URL pointing there is still refused.
         with pytest.raises(ValidationError, match=_REFUSED):
             await client.get(f"{origin}/api/tags")
@@ -127,7 +127,7 @@ async def test_a_local_embedding_endpoint_is_read_while_records_there_stay_refus
     origin, hits = model
     monkeypatch.setenv("EMBEDDING_API_BASE", f"{origin}/v1/")
     async with server._http_client() as client:
-        assert await embeddings.embed(client, ["q", "a"]) == [[1.0, 0.0], [1.0, 1.0]]
+        assert await embeddings.embed(client, ["q", "a"]) == ([[1.0, 0.0], [1.0, 1.0]], None)
         with pytest.raises(ValidationError, match=_REFUSED):
             await client.get(f"{origin}/api/tags")
     assert hits == ["POST /v1/embeddings"]
@@ -141,14 +141,15 @@ async def test_a_redirect_out_of_the_configured_origin_is_still_refused(
     # Positive control: the redirect target itself, configured directly, is read.
     monkeypatch.setenv("LLM_API_BASE", f"{origin}/v1")
     async with server._http_client() as client:
-        assert await llm.complete_json(client, system="s", user="u") == _LLAMA_OBJECT
+        assert await llm.complete_json(client, system="s", user="u") == (_LLAMA_OBJECT, None)
     assert hits == ["POST /v1/chat/completions"]
 
     monkeypatch.setenv("LLM_API_BASE", f"{redirector}/v1")
     with caplog.at_level(logging.WARNING, logger="data_aggregator_mcp.llm"):
         async with server._http_client() as client:
-            assert await llm.complete_json(client, system="s", user="u") is None
+            out, why = await llm.complete_json(client, system="s", user="u")
     [message] = caplog.messages
+    assert out is None and message == f"query understanding skipped: {why}"
     assert message.startswith(
         "query understanding skipped: [ValidationError] request: '127.0.0.1' resolves to "
     )

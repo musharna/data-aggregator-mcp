@@ -232,7 +232,9 @@ async def test_the_query_syntax_note_names_every_keyword_only_source_only_when_e
     monkeypatch,
 ) -> None:
     monkeypatch.setattr(taxonomy, "resolve_taxon", AsyncMock(return_value=_PLANT))
-    monkeypatch.setattr(router.query_understanding_mod, "expand", AsyncMock(return_value=["alt"]))
+    monkeypatch.setattr(
+        router.query_understanding_mod, "expand", AsyncMock(return_value=(["alt"], None))
+    )
     _only(monkeypatch, "zenodo", "dandi", "openml")
     for name in ("zenodo", "dandi", "openml"):
         _serve(monkeypatch, name, total=0)
@@ -317,7 +319,9 @@ async def test_a_multi_query_cursor_carries_every_setting_to_the_page_after_next
     """The multi-query cursor's settings, read back on page 2 and written into page 3's:
     sources, both variant lists, filters, re-rank skips ("ahead"), folding, pushdown."""
     _resolve_every_facet(monkeypatch)
-    monkeypatch.setattr(router.query_understanding_mod, "expand", AsyncMock(return_value=["alt"]))
+    monkeypatch.setattr(
+        router.query_understanding_mod, "expand", AsyncMock(return_value=(["alt"], None))
+    )
     # Titles that name nothing of the search, so the match tiers tie and the re-rank
     # below sees the round-robin order it reverses.
     _only(monkeypatch, "zenodo", "dandi")
@@ -384,7 +388,9 @@ async def test_a_multi_query_cursor_names_facet_groups_only_when_a_facet_expande
     """A search with no facet mints a cursor with no ``fg``: page 2 reads a missing key
     and an empty list alike, so an empty one only lengthens the token every page hands
     back. Control: with a facet, the cursor holds its group."""
-    monkeypatch.setattr(router.query_understanding_mod, "expand", AsyncMock(return_value=["alt"]))
+    monkeypatch.setattr(
+        router.query_understanding_mod, "expand", AsyncMock(return_value=(["alt"], None))
+    )
     monkeypatch.setattr(taxonomy, "resolve_taxon", AsyncMock(return_value=_PLANT))
     _only(monkeypatch, "zenodo")
     _serve(monkeypatch, "zenodo")
@@ -454,7 +460,9 @@ async def test_a_multi_query_first_page_folds_mirrors_and_echoes_every_expansion
     monkeypatch,
 ) -> None:
     _resolve_every_facet(monkeypatch)
-    monkeypatch.setattr(router.query_understanding_mod, "expand", AsyncMock(return_value=["alt"]))
+    monkeypatch.setattr(
+        router.query_understanding_mod, "expand", AsyncMock(return_value=(["alt"], None))
+    )
     same = {"title": "Mirror Set", "creators": [{"name": "Jane Smith"}]}  # title+surname+year
     mirrors = [
         _rec("zenodo:1", doi="10.5281/zenodo.1", **same),
@@ -493,7 +501,9 @@ async def test_a_multi_query_first_page_folds_mirrors_and_echoes_every_expansion
 
 
 async def test_a_multi_query_first_page_reports_a_facet_that_matched_nothing(monkeypatch) -> None:
-    monkeypatch.setattr(router.query_understanding_mod, "expand", AsyncMock(return_value=["alt"]))
+    monkeypatch.setattr(
+        router.query_understanding_mod, "expand", AsyncMock(return_value=(["alt"], None))
+    )
     monkeypatch.setattr(assay, "resolve_edam", AsyncMock(return_value=None))
     _only(monkeypatch, "zenodo")
     _serve(monkeypatch, "zenodo", total=0)
@@ -516,7 +526,9 @@ async def test_a_failed_lookup_is_recorded_for_every_multi_query_variant_not_rai
         (assay, "resolve_edam"),
     ):
         monkeypatch.setattr(module, name, down)
-    monkeypatch.setattr(router.query_understanding_mod, "expand", AsyncMock(return_value=["alt"]))
+    monkeypatch.setattr(
+        router.query_understanding_mod, "expand", AsyncMock(return_value=(["alt"], None))
+    )
     _only(monkeypatch, "zenodo")
     up = _serve(monkeypatch, "zenodo", total=0)
     async with _client() as client:
@@ -535,7 +547,9 @@ async def test_a_multi_query_search_names_the_sources_an_archive_was_searched_th
     """``sources=["pangaea"]`` fans every variant out to DataONE and DataCite, and
     errors["sources"] says so on page 1 and on the continuation, as it does for a single
     query (test_an_archive_name_searches_every_source_that_holds_it_across_pages)."""
-    monkeypatch.setattr(router.query_understanding_mod, "expand", AsyncMock(return_value=["alt"]))
+    monkeypatch.setattr(
+        router.query_understanding_mod, "expand", AsyncMock(return_value=(["alt"], None))
+    )
     _only(monkeypatch, "zenodo", "dataone", "datacite")
     zenodo = _serve(monkeypatch, "zenodo")  # holds no part of the archive: never searched
     _serve(monkeypatch, "dataone", total=2)
@@ -568,7 +582,7 @@ async def test_a_multi_query_total_note_splits_the_sum_over_every_variant_by_sou
     """``total`` adds one count per variant per source, and errors["total"] splits it by
     source as it does for a single query (test_router_total.py)."""
     monkeypatch.setattr(
-        router.query_understanding_mod, "expand", AsyncMock(return_value=["water bear"])
+        router.query_understanding_mod, "expand", AsyncMock(return_value=(["water bear"], None))
     )
     _only(monkeypatch, "zenodo", "datacite")
     _serve(monkeypatch, "zenodo", total=7)  # may count records holding any one word
@@ -620,9 +634,11 @@ async def test_the_callers_client_reaches_every_upstream_call(monkeypatch) -> No
         "resolve_edam",
         recording("edam", assay.EdamInfo(edam_id="E:1", canonical="x", synonyms=())),
     )
-    rewrite = recording("rewrite", ParsedRewrite(keyword_core="rna core"))
+    rewrite = recording("rewrite", (ParsedRewrite(keyword_core="rna core"), None))
     monkeypatch.setattr(router.query_understanding_mod, "rewrite", rewrite)
-    monkeypatch.setattr(router.query_understanding_mod, "expand", recording("expand", ["alt"]))
+    monkeypatch.setattr(
+        router.query_understanding_mod, "expand", recording("expand", (["alt"], None))
+    )
 
     async def rerank(client, query, resources):
         seen.append(("rerank", client))
@@ -691,7 +707,7 @@ async def test_understand_echoes_every_extracted_field_and_which_year_the_caller
         year_max=2020,
         confidence=0.7,
     )
-    rewrite = AsyncMock(return_value=parsed)
+    rewrite = AsyncMock(return_value=(parsed, None))
     monkeypatch.setattr(router.query_understanding_mod, "rewrite", rewrite)
     up = _serve(monkeypatch, "zenodo", total=0)
     async with _client() as client:
@@ -746,8 +762,10 @@ async def test_understand_echoes_every_extracted_field_and_which_year_the_caller
 async def test_an_unavailable_llm_is_named_in_errors_for_understand_and_multi_query(
     monkeypatch,
 ) -> None:
-    monkeypatch.setattr(router.query_understanding_mod, "rewrite", AsyncMock(return_value=None))
-    expand = AsyncMock(return_value=None)
+    monkeypatch.setattr(
+        router.query_understanding_mod, "rewrite", AsyncMock(return_value=(None, "HTTP 503"))
+    )
+    expand = AsyncMock(return_value=(None, "timed out"))
     monkeypatch.setattr(router.query_understanding_mod, "expand", expand)
     up = _serve(monkeypatch, "zenodo", total=0)
     async with _client() as client:
@@ -755,11 +773,75 @@ async def test_an_unavailable_llm_is_named_in_errors_for_understand_and_multi_qu
             client, query="rna", sources=["zenodo"], understand=True, multi_query=True
         )
     assert page.errors == {
-        "understand": "query understanding unavailable (no LLM endpoint configured or rewrite failed)",
-        "multi_query": "multi-query expansion unavailable (no LLM endpoint configured or expansion failed)",
+        "understand": "query understanding unavailable: HTTP 503",
+        "multi_query": "multi-query expansion unavailable: timed out",
     }
     assert expand.await_args.args[1:] == ("rna",)
     assert expand.await_args.kwargs == {"n": router.MAX_QUERY_VARIANTS} == {"n": 4}
+    assert whole([c["query"] for c in up.calls]) == "rna"  # fell back to the single query
+
+
+_LLM = "https://llm.test/v1"
+
+
+@pytest.mark.parametrize(
+    ("env", "answer", "why"),
+    [
+        ({}, None, "no LLM endpoint configured (LLM_API_BASE is unset)"),
+        ({"LLM_API_BASE": "ftp://llm.test/v1"}, None, "LLM_API_BASE is not an http(s) URL"),
+        (
+            {"LLM_API_BASE": _LLM, "LLM_API_KEY": "sk x"},
+            None,
+            "LLM_API_KEY is not a bearer token",
+        ),
+        (
+            {"LLM_API_BASE": _LLM, "LLM_API_KEY": "sk-secret"},
+            httpx.Response(401, text="bad key sk-secret"),
+            # The endpoint echoed the key; the caller sees it redacted.
+            "[UpstreamUnavailableError] llm → HTTP 401: bad key <LLM_API_KEY>",
+        ),
+        (
+            {"LLM_API_BASE": _LLM},
+            httpx.Response(200, json={"choices": [{"message": {"content": "maize"}}]}),
+            "the message content is not a JSON object: 'maize'",
+        ),
+        (
+            {"LLM_API_BASE": _LLM},
+            httpx.Response(200, json={"choices": [{"message": {"content": "{}"}}]}),
+            None,  # answered, but with nothing usable: said per step below
+        ),
+    ],
+)
+async def test_understand_and_multi_query_say_which_cause_kept_the_llm_out(
+    env, answer, why, monkeypatch
+) -> None:
+    """``errors.understand`` and ``errors.multi_query`` read "no LLM endpoint configured
+    or rewrite/expansion failed" whatever the cause, so an endpoint refusing its key
+    looked the same as none set; the cause was in the server log alone. Driven through
+    the real ``llm`` and ``query_understanding``, with only the endpoint faked."""
+    for name, value in env.items():
+        monkeypatch.setenv(name, value)
+    up = _serve(monkeypatch, "zenodo", total=0)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert str(request.url) == f"{_LLM}/chat/completions", request.url
+        return answer
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        page = await router.search_page(
+            client, query="rna", sources=["zenodo"], understand=True, multi_query=True
+        )
+    if why is None:
+        assert page.errors == {
+            "understand": "query understanding unavailable: the rewrite held nothing usable",
+            "multi_query": "multi-query expansion unavailable: "
+            "the expansion held no variants list: None",
+        }
+    else:
+        assert page.errors == {
+            "understand": f"query understanding unavailable: {why}",
+            "multi_query": f"multi-query expansion unavailable: {why}",
+        }
     assert whole([c["query"] for c in up.calls]) == "rna"  # fell back to the single query
 
 
@@ -790,7 +872,9 @@ async def test_a_failed_stream_adds_nothing_to_total_and_does_not_keep_the_walk_
 async def test_a_record_two_variants_both_return_is_emitted_once_and_advances_both(
     monkeypatch,
 ) -> None:
-    monkeypatch.setattr(router.query_understanding_mod, "expand", AsyncMock(return_value=["alt"]))
+    monkeypatch.setattr(
+        router.query_understanding_mod, "expand", AsyncMock(return_value=(["alt"], None))
+    )
     monkeypatch.delenv("EMBEDDING_API_BASE", raising=False)  # no re-rank
     _only(monkeypatch, "zenodo")
     # Titles that name nothing of the search: the match tiers tie, so round-robin order.
@@ -1163,7 +1247,7 @@ async def test_operator_limit_notes_of_two_variants_are_joined_once_each(monkeyp
     monkeypatch.setattr(
         router.query_understanding_mod,
         "expand",
-        AsyncMock(return_value=["scRNA-seq", "droplet AND scRNA-seq"]),
+        AsyncMock(return_value=(["scRNA-seq", "droplet AND scRNA-seq"], None)),
     )
     _only(monkeypatch, "literature")
     _serve_literature(monkeypatch)
@@ -1190,7 +1274,7 @@ async def test_every_multi_query_variant_gets_its_own_plural_stream(monkeypatch)
     sent: list[str] = []
     monkeypatch.setattr(router, "_ADAPTERS", {"ncbi": _ncbi(sent)})
     monkeypatch.setattr(
-        router.query_understanding_mod, "expand", AsyncMock(return_value=["Panthera uncia"])
+        router.query_understanding_mod, "expand", AsyncMock(return_value=(["Panthera uncia"], None))
     )
     async with _client() as client:
         page = await router.search_page(client, query="snow leopard", size=3, multi_query=True)
