@@ -3,12 +3,14 @@ deserialization, archive extraction on a real filesystem, and the egress guard a
 the real resolver.
 
 Each ``xfail(strict=True)`` test reproduces a bug found by this audit; its reason names
-the bug, and ``raises=`` pins the assertion that fails, so a test that breaks for any
-other reason is reported as a failure rather than an expected one. Every test also
-asserts the legitimate path, so a change that breaks the working path cannot pass it.
+the bug. The bug is asserted by raising an exception type of its own (``SecretQuoted``,
+or ``pytest.fail.Exception`` from a ``pytest.raises`` that does not raise), and ``raises=``
+names that type alone. Every other assertion in the test, the positive control above all,
+raises a plain ``AssertionError``, which ``raises=`` does not match: a break in the
+legitimate path is reported as a failure, never absorbed as the expected one.
 
 No live network: every HTTP answer comes from ``httpx.MockTransport``, except the one
-transport-failure test, which connects to a closed port on 127.0.0.1.
+transport-failure test, which connects to a bound, non-listening port on 127.0.0.1.
 """
 
 from __future__ import annotations
@@ -41,12 +43,22 @@ def _client(handler) -> httpx.AsyncClient:
     return httpx.AsyncClient(transport=httpx.MockTransport(handler))
 
 
+class SecretQuoted(Exception):
+    """A secret appeared in an error message or a log line. Not an ``AssertionError``, so
+    an xfail that expects it cannot also swallow a failed positive control."""
+
+
+def _assert_not_quoted(secret: str, text: str) -> None:
+    if secret in text:
+        raise SecretQuoted(f"{secret!r} is quoted in {text!r}")
+
+
 # --- secrets in error messages and logs ----------------------------------------------
 
 
 @pytest.mark.xfail(
     strict=True,
-    raises=AssertionError,
+    raises=SecretQuoted,
     reason="_http._retrying quotes repr() of a UnicodeDecodeError, which carries the "
     "whole raw body, so a non-UTF-8 answer echoing the key bypasses redact and the cut",
 )
@@ -88,14 +100,15 @@ async def test_a_non_utf8_answer_never_quotes_the_redacted_key() -> None:
     assert message.startswith(
         "[UpstreamUnavailableError] llm returned an unparseable 200 body after 1 tries: "
     )
-    assert KEY not in message  # the bug: the raw body, key included, is in the message
+    _assert_not_quoted(KEY, message)  # the bug: the raw body, key included, is in it
 
 
 @pytest.mark.xfail(
     strict=True,
-    raises=AssertionError,
-    reason="llm._parse_object logs the model's message content unredacted, so an "
-    "endpoint that echoes LLM_API_KEY in a non-JSON answer puts the key in the log",
+    raises=SecretQuoted,
+    reason="llm._parse_object quotes the model's message content unredacted, so an "
+    "endpoint that echoes LLM_API_KEY in a non-JSON answer puts the key in the log and "
+    "in the reason search returns as errors.understand / errors.multi_query",
 )
 async def test_llm_never_logs_the_key_from_a_non_json_message(monkeypatch, caplog) -> None:
     monkeypatch.setenv("LLM_API_BASE", "http://llm.test/v1")
@@ -111,21 +124,24 @@ async def test_llm_never_logs_the_key_from_a_non_json_message(monkeypatch, caplo
     caplog.set_level(logging.WARNING, logger="data_aggregator_mcp.llm")
     async with _client(handler) as c:
         # Positive control: the key goes out as the bearer token and a JSON answer is read.
-        assert await llm.complete_json(c, system="s", user="q1") == {"keyword_core": "soil"}
+        assert await llm.complete_json(c, system="s", user="q1") == (
+            {"keyword_core": "soil"},
+            None,
+        )
         assert sent_auth == [f"Bearer {KEY}"]
         assert caplog.records == []
-        assert await llm.complete_json(c, system="s", user="q2") is None
+        data, why = await llm.complete_json(c, system="s", user="q2")
+    assert data is None
+    # router puts this reason into the search result's errors, so the caller reads it.
+    assert why is not None and why.startswith("the message content is not a JSON object: ")
     [record] = caplog.records
-    logged = record.getMessage()
-    assert logged.startswith(
-        "query understanding skipped: the message content is not a JSON object: "
-    )
-    assert KEY not in logged  # the bug: the echoed key is logged verbatim
+    assert record.getMessage() == f"query understanding skipped: {why}"
+    _assert_not_quoted(KEY, why)  # the bug: the echoed key is returned and logged verbatim
 
 
 @pytest.mark.xfail(
     strict=True,
-    raises=AssertionError,
+    raises=SecretQuoted,
     reason="_http.excerpt redacts the key's literal spelling only, so an error body that "
     'JSON-escapes "/" (as PHP and MassIVE do) quotes the key as sk-live\\/abc...',
 )
@@ -152,12 +168,12 @@ async def test_an_error_echoing_the_key_json_escaped_is_redacted() -> None:
                 c, "POST", "http://llm.test/escaped", service="llm", expect=dict, redact=REDACT
             )
     assert str(esc.value).startswith("[UpstreamUnavailableError] llm → HTTP 401: ")
-    assert KEY.replace("/", "\\/") not in str(esc.value)  # the bug: escaped key quoted
+    _assert_not_quoted(KEY.replace("/", "\\/"), str(esc.value))  # the bug: escaped key
 
 
 @pytest.mark.xfail(
     strict=True,
-    raises=AssertionError,
+    raises=SecretQuoted,
     reason="_eutils sends NCBI_API_KEY but never passes redact, so an NCBI error answer "
     "that echoes the key (its invalid-key 400 carries an api-key field) quotes it",
 )
@@ -182,34 +198,37 @@ async def test_ncbi_error_answer_echoing_the_api_key_does_not_quote_it(monkeypat
     assert str(exc.value).startswith(
         "[UpstreamUnavailableError] NCBI esearch (pubmed) → HTTP 400: "
     )
-    assert KEY not in str(exc.value)  # the bug: the echoed key is in the error
+    _assert_not_quoted(KEY, str(exc.value))  # the bug: the echoed key is in the error
 
 
 async def test_a_transport_failure_never_names_the_url_holding_the_ncbi_key(monkeypatch) -> None:
     """Real socket: NCBI_API_KEY travels in the query string, so an error that quoted the
-    request URL would carry it. Connecting to a closed port must report the failure
-    without the URL."""
+    request URL would carry it. A refused connection must report the failure without
+    the URL."""
     monkeypatch.setenv("NCBI_API_KEY", KEY)
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        port = s.getsockname()[1]  # closed on exit: nothing listens there afterwards
+    # Bound for the whole test and never listening: Linux refuses a connection to it, and
+    # no other process can take the port meanwhile, as one could after a close.
+    refuser = socket.socket()
+    refuser.bind(("127.0.0.1", 0))
+    port = refuser.getsockname()[1]
     sent: list[str] = []
 
     async def record(req: httpx.Request) -> None:
         sent.append(str(req.url))
 
-    # trust_env=False: the request must reach the closed port, not a proxy from the env.
-    async with httpx.AsyncClient(trust_env=False, event_hooks={"request": [record]}) as c:
-        with pytest.raises(UpstreamUnavailableError) as exc:
-            await _http.request_json(
-                c,
-                "GET",
-                f"http://127.0.0.1:{port}/esearch.fcgi",
-                service="NCBI esearch (pubmed)",
-                params={"term": "x", **_eutils._common_params()},
-                expect=dict,
-                max_retries=1,
-            )
+    # trust_env=False: the request must reach the refusing port, not a proxy from the env.
+    with refuser:
+        async with httpx.AsyncClient(trust_env=False, event_hooks={"request": [record]}) as c:
+            with pytest.raises(UpstreamUnavailableError) as exc:
+                await _http.request_json(
+                    c,
+                    "GET",
+                    f"http://127.0.0.1:{port}/esearch.fcgi",
+                    service="NCBI esearch (pubmed)",
+                    params={"term": "x", **_eutils._common_params()},
+                    expect=dict,
+                    max_retries=1,
+                )
     # Positive control: the key really was in the URL that was attempted.
     assert len(sent) == 1 and f"api_key={KEY.replace('/', '%2F').replace('+', '%2B')}" in sent[0]
     assert exc.value.down is True
@@ -244,15 +263,17 @@ def test_a_cursor_cannot_carry_a_page_size_no_search_can_mint() -> None:
 
 
 def test_a_deeply_nested_cursor_is_refused_as_corrupt_not_a_recursion_crash() -> None:
+    """Whether the json module can parse 100,000 levels depends on the host: on 3.11-3.13
+    it raises RecursionError, and on 3.14, whose recursion check measures the C stack, it
+    raises with an 8 MiB stack and parses with a 64 MiB one (CI's runner). Either way the
+    cursor must be refused as corrupt, never escape as a bare RecursionError."""
     ok = _cursor.decode(_token({"q": "rna", "size": 3, "offsets": {}}))
     assert ok == {"q": "rna", "size": 3, "offsets": {}}
-    depth = 100_000  # far past the json module's recursion limit
+    depth = 100_000
     deep = base64.urlsafe_b64encode(b"[" * depth + b"]" * depth).decode()
     with pytest.raises(ValidationError) as exc:
         _cursor.decode(deep)
     assert str(exc.value).startswith("[ValidationError] invalid or corrupt cursor: ")
-    assert exc.value.__cause__ is not None
-    assert type(exc.value.__cause__) is RecursionError
 
 
 def test_a_cursor_that_is_json_but_not_an_object_is_refused() -> None:
