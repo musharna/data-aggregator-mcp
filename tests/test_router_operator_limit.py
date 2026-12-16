@@ -110,7 +110,7 @@ async def test_too_many_facets_for_the_limit_fall_back_to_the_plain_query(monkey
 async def test_every_multi_query_variant_is_shortened_and_noted_once(monkeypatch) -> None:
     monkeypatch.setattr(anatomy, "resolve_uberon", AsyncMock(return_value=_SKIN))
     monkeypatch.setattr(
-        router.query_understanding_mod, "expand", AsyncMock(return_value=["scRNA-seq"])
+        router.query_understanding_mod, "expand", AsyncMock(return_value=(["scRNA-seq"], None))
     )
     calls = _serve_literature(monkeypatch)
     async with _client() as client:
