@@ -173,6 +173,18 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `ValidationError`. Each is now retried, then reported as `UpstreamUnavailableError`
   naming the CELLxGENE call. Search still drops a row that is not an object or names
   no collection.
+- **A DANDI manifest cut at 100 assets says so.** A dandiset with more assets than
+  the manifest holds resolved with its first 100 files and an empty `truncated`, so
+  nothing on the record said the rest exist. `truncated.files` now reads, e.g.,
+  `first 100 of 891 assets; the manifest is capped at 100`.
+- **One DANDI contributor with a role that is not text no longer fails the resolve.**
+  A `roleName` entry that was an object or a list escaped as
+  `TypeError: unhashable type` and lost the whole record. Such a role now names no
+  authorship; the contributor's text roles still count.
+- **A DANDI licence is the first one DANDI serves as text.** A licence list starting
+  with `null` resolved to the licence `"None"` (and a number or an object to its
+  string form). Entries that are not text, or are blank, are skipped; none left is
+  no licence.
 - **A CELLxGENE id that is not a UUID's own digits is refused, not resolved to
   another collection.** Python's UUID parser also reads a sign, an underscore,
   inner whitespace and non-ASCII digits, so `cellxgene:+f893e86-…` fetched and
