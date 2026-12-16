@@ -1989,7 +1989,9 @@ from data_aggregator_mcp.query_understanding import ParsedRewrite  # noqa: E402
 
 def _mock_rewrite(monkeypatch, parsed: ParsedRewrite | None) -> None:
     """Force router's rewriter to return a fixed ParsedRewrite (or None)."""
-    monkeypatch.setattr(router.query_understanding_mod, "rewrite", AsyncMock(return_value=parsed))
+    monkeypatch.setattr(
+        router.query_understanding_mod, "rewrite", AsyncMock(return_value=(parsed, None))
+    )
 
 
 async def test_understand_keyword_core_applied_entity_facets_echo_only(monkeypatch) -> None:

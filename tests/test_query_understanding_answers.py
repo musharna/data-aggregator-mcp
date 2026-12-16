@@ -33,7 +33,9 @@ async def _rewrite(monkeypatch, answer: dict) -> query_understanding.ParsedRewri
         return httpx.Response(200, json={"choices": [{"message": {"content": json.dumps(answer)}}]})
 
     async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
-        return await query_understanding.rewrite(client, "q")
+        ru, why = await query_understanding.rewrite(client, "q")
+    assert (ru is None) == (why is not None), (ru, why)
+    return ru
 
 
 async def test_an_inverted_year_range_is_put_in_order(monkeypatch) -> None:
