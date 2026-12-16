@@ -824,20 +824,23 @@ def test_resource_uri_refuses_anything_but_host_and_path(uri):
     )
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason=(
-        "resources.parse_record_id reads the id from a WHATWG-normalized URL: dot segments "
-        "and tabs are removed, so 'record/10.5061/dryad.x/../y' resolves DOI 10.5061/y and "
-        "'record/zenodo:1<TAB>23' resolves zenodo:123, records the caller did not name"
-    ),
-)
 @pytest.mark.parametrize(
     ("uri", "as_written"),
     [
         ("dataresource://record/10.5061/dryad.x/../y", "10.5061/dryad.x/../y"),
-        ("dataresource://record/zenodo:1\t23", "zenodo:1\t23"),
+        pytest.param(
+            "dataresource://record/zenodo:1\t23",
+            "zenodo:1\t23",
+            marks=pytest.mark.xfail(
+                strict=True,
+                raises=AssertionError,
+                reason=(
+                    "resources.parse_record_id reads the id from a WHATWG-normalized URL: "
+                    "tabs are removed, so 'record/zenodo:1<TAB>23' resolves zenodo:123, a "
+                    "record the caller did not name"
+                ),
+            ),
+        ),
     ],
 )
 def test_resource_uri_never_names_a_record_other_than_the_one_written(uri, as_written):
