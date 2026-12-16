@@ -78,12 +78,29 @@ def count_operators(query: str) -> int:
     return sum(1 for word in _OPERATOR_OR_PHRASE.findall(query) if word)
 
 
-def _typed_name_first(group: FacetGroup) -> list[str]:
-    """The group's terms with the name the caller typed moved to the front, so a
-    shortened expansion never drops the caller's own word."""
-    typed = group.input.strip().casefold()
-    first = [t for t in group.terms if t.strip().casefold() == typed]
-    return first + [t for t in group.terms if t.strip().casefold() != typed]
+def _name_key(term: str) -> str:
+    """What a term searches for once ``or_group`` has quoted it: its neutralized text,
+    case and runs of whitespace aside. Empty for a term ``or_group`` drops."""
+    return " ".join(term.replace('"', " ").split()).casefold()
+
+
+def _typed_name_first(group: FacetGroup) -> tuple[list[str], list[str]]:
+    """The group's distinct names with the one the caller typed moved to the front, so a
+    shortened expansion never drops the caller's own word; then the terms that would
+    search for a name already listed (a case variant) or for nothing, which a shortened
+    expansion spends no slot on."""
+    typed = _name_key(group.input)
+    seen: set[str] = set()
+    distinct: list[str] = []
+    redundant: list[str] = []
+    for term in sorted(group.terms, key=lambda t: _name_key(t) != typed):
+        key = _name_key(term)
+        if key and key not in seen:
+            seen.add(key)
+            distinct.append(term)
+        else:
+            redundant.append(term)
+    return distinct, redundant
 
 
 def within_operator_limit(
@@ -93,10 +110,12 @@ def within_operator_limit(
     operators, for an upstream that rejects longer queries.
 
     The full expansion is returned unchanged when it fits. Otherwise every facet keeps
-    the name the caller typed first, then its other terms in order, and the spare OR
+    the name the caller typed first, then its other names in order, and the spare OR
     slots go one per facet in turn, so each facet keeps a second name before any keeps
-    a third. Returns the query and the terms left out, or None when even one name per
-    facet does not fit (every facet costs one AND)."""
+    a third. A term that differs from a name before it only in case or spacing, or that
+    is only quotes and spaces, searches for nothing new and takes no slot. Returns the
+    query and the terms left out (those last), or None when even one name per facet
+    does not fit (every facet costs one AND)."""
     full = plain
     for group in groups:
         full = and_group(full, group.terms)
@@ -105,9 +124,10 @@ def within_operator_limit(
     spare = limit - count_operators(plain) - len(groups)
     if spare < 0:
         return None
-    ordered = [_typed_name_first(g) for g in groups]
+    split = [_typed_name_first(g) for g in groups]
+    ordered = [distinct for distinct, _ in split]
     kept = [1] * len(ordered)
-    # One pass per depth: each facet that still has a term at that depth takes one
+    # One pass per depth: each facet that still has a name at that depth takes one
     # spare slot, so every facet keeps a second name before any keeps a third.
     for depth in range(1, max(map(len, ordered))):
         for i, terms in enumerate(ordered):
@@ -115,9 +135,9 @@ def within_operator_limit(
                 kept[i] += 1
                 spare -= 1
     query, left_out = plain, []
-    for i, terms in enumerate(ordered):
+    for i, (terms, redundant) in enumerate(split):
         query = and_group(query, terms[: kept[i]])
-        left_out += terms[kept[i] :]
+        left_out += terms[kept[i] :] + redundant
     return query, left_out
 
 
