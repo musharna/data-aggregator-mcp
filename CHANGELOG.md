@@ -51,6 +51,15 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **`search(rank="semantic")` reads embedding vectors of any finite scale.** The
+  re-rank summed raw squares for each vector's length, so coordinates near 1e200
+  overflowed to infinity and near 1e-200 underflowed to zero: the page kept its
+  keyword order (or an arbitrary one) while reporting the semantic ranking as done.
+  An integer coordinate past the float range, or one whose square passed it, made
+  the whole search fail with a bare `OverflowError`. Vectors are now scaled before
+  squaring, and an answer with an integer no float can hold is refused as
+  malformed, so the search degrades to keyword order with the usual
+  `errors["semantic"]`.
 - **One malformed RCSB PDB search hit no longer fails the whole `pdb` page.** A hit
   with no `identifier`, or one that is not a PDB id (a quote or newline in it), raised
   a bare `KeyError`/`TypeError` or broke the GraphQL query that fetches every hit's
