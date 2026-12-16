@@ -122,26 +122,41 @@ def test_a_key_with_any_other_character_is_not_a_bearer_token(key):
     assert bool(llm._BEARER_TOKEN.fullmatch(key)) is is_token
 
 
+def _data_or_why(result: object) -> None:
+    """The ``(data, why)`` contract of ``_parse_object`` and ``complete_json``: a dict and
+    no reason, or no dict and a reason."""
+    assert isinstance(result, tuple) and len(result) == 2
+    data, why = result
+    assert (isinstance(data, dict) and why is None) or (
+        data is None and isinstance(why, str) and why
+    ), result
+
+
 @_FAST
 @given(_objects)
 def test_a_json_object_in_the_content_is_returned_as_itself(obj):
-    assert llm._parse_object(json.dumps(obj)) == obj
-    assert llm._parse_object(json.dumps(obj, indent=2, ensure_ascii=False)) == obj
+    assert llm._parse_object(json.dumps(obj)) == (obj, None)
+    assert llm._parse_object(json.dumps(obj, indent=2, ensure_ascii=False)) == (obj, None)
 
 
 @_FAST
 @given(_json.filter(lambda v: not isinstance(v, dict)))
 def test_any_other_json_content_is_none(value):
-    assert llm._parse_object(json.dumps(value)) is None
-    assert llm._parse_object(value) is None  # not text at all
-    assert llm._parse_object(json.dumps({"k": value})) == {"k": value}  # positive control
+    text = json.dumps(value)
+    assert llm._parse_object(text) == (
+        None,
+        f"the message content is not a JSON object: {text!r:.200}",
+    )
+    if not isinstance(value, str):  # not text at all; a str is text, read above
+        why = f"the message content is not text: {value!r:.200}"
+        assert llm._parse_object(value) == (None, why)
+    assert llm._parse_object(json.dumps({"k": value})) == ({"k": value}, None)  # positive control
 
 
 @_FAST
 @given(st.text())
 def test_no_content_text_raises(text):
-    out = llm._parse_object(text)
-    assert out is None or isinstance(out, dict)
+    _data_or_why(llm._parse_object(text))
 
 
 def _has_message(body: dict) -> bool:
@@ -212,7 +227,7 @@ def _complete(body: bytes) -> tuple[Any, int]:
 def test_complete_json_never_raises_for_any_answer(monkeypatch, body):
     monkeypatch.setenv("LLM_API_BASE", "https://llm.test/v1")
     out, tries = _complete(json.dumps(body).encode())
-    assert out is None or isinstance(out, dict)
+    _data_or_why(out)
     # A message is read once; anything else is malformed and retried.
     assert tries == (1 if isinstance(body, dict) and _has_message(body) else 3)
 
@@ -224,7 +239,7 @@ def test_complete_json_returns_the_content_object(monkeypatch, obj):
     answer = {
         "choices": [{"index": 0, "message": {"role": "assistant", "content": json.dumps(obj)}}]
     }
-    assert _complete(json.dumps(answer).encode()) == (obj, 1)
+    assert _complete(json.dumps(answer).encode()) == ((obj, None), 1)
 
 
 @_FAST

@@ -409,9 +409,9 @@ async def test_a_base_with_a_query_posts_to_the_endpoint_path_over_a_real_socket
     _Chat.targets.clear()
     async with httpx.AsyncClient() as client:
         monkeypatch.setenv("LLM_API_BASE", local_chat_server)
-        assert await llm.complete_json(client, system="s", user="u") == _LLAMA_OBJECT
+        assert await llm.complete_json(client, system="s", user="u") == (_LLAMA_OBJECT, None)
         monkeypatch.setenv("LLM_API_BASE", f"{local_chat_server}/?api-version=2024-02-01#x")
-        assert await llm.complete_json(client, system="s", user="u") == _LLAMA_OBJECT
+        assert await llm.complete_json(client, system="s", user="u") == (_LLAMA_OBJECT, None)
     assert _Chat.targets == [
         "/v1/chat/completions",
         "/v1/chat/completions?api-version=2024-02-01",
