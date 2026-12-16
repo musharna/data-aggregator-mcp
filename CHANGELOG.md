@@ -235,6 +235,11 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `ValidationError`. Each is now retried, then reported as `UpstreamUnavailableError`
   naming the CELLxGENE call. Search still drops a row that is not an object or names
   no collection.
+- **An NCBI search count too long to read is an outage, not a bare Python error.**
+  An esearch answer whose `count` was a decimal string longer than Python reads as a
+  number (4300 digits by default) passed the answer check and then escaped `omics`,
+  `pubmed`, `taxonomy` and `mesh` as `ValueError`. It is now retried, then reported as
+  `UpstreamUnavailableError` naming the esearch call.
 - **An `organism` written with extra spaces or quotes resolves like the plain name.**
   `organism="Zea  mays"` (two spaces) or `organism='"Zea mays"'` was searched as
   `Zea mays` but compared with the candidates as written, so no candidate's
@@ -373,6 +378,13 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `LLM_API_KEY` (or either key) that crossed the 200-character cut, since the LLM
   warning removed the key only after cutting. Each key is now replaced with
   `<EMBEDDING_API_KEY>` or `<LLM_API_KEY>` before the answer is cut.
+- **An NCBI error no longer quotes `NCBI_API_KEY`.** NCBI names the key it was sent
+  back in its refusals (a key it does not accept, its rate-limit answer), and the
+  error an NCBI search, summary or link lookup raised quoted the start of that answer,
+  key and all, into the tool result and the log. The key is now replaced with
+  `<NCBI_API_KEY>` before the answer is cut. The full-record fetch (`efetch`, used for
+  PubMed abstracts and taxonomy) still quotes an error answer unredacted; it runs only
+  after a search or summary has accepted the same key.
 
 ## [0.76.0] - 2026-11-13
 
