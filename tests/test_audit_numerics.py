@@ -12,7 +12,6 @@ from __future__ import annotations
 import base64
 import json
 import math
-import sys
 from datetime import UTC, datetime
 from decimal import Decimal
 from types import SimpleNamespace
@@ -308,13 +307,6 @@ def _fill_items(first: str, second: str) -> list[dict]:
     ]
 
 
-@pytest.mark.xfail(
-    sys.version_info < (3, 12),
-    strict=True,
-    reason="_relevance.holding_words sums math.log(df) in term order; on Python 3.11 "
-    "(plain left-to-right float sum) two hits with the same document frequencies in a "
-    "different term order differ in the last bit, breaking the documented stable tie",
-)
 def test_holding_words_keeps_the_order_of_hits_tied_on_count_and_rarity():
     terms = ["t1", "t2", "t3", "t4"]
 
