@@ -423,6 +423,18 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   was not a JSON object or held no usable variant, and a non-http `LLM_API_BASE`
   looked the same as none set. They now name the cause and the endpoint's error, with
   the key redacted if the endpoint echoes it.
+- **A MetaboLights hash entry that is not a sha256 no longer fails its file's
+  download.** Any non-empty string in a study's `HASHES/metadata_sha256.json` became
+  the file's `sha256:` checksum: a placeholder, another algorithm's digest, a padded
+  or already-prefixed one. No bytes match such a checksum, so `fetch` refused a good
+  file with "checksum mismatch". Only a 64-hex-digit entry is a checksum now; a file
+  whose entry is anything else downloads unverified, as one with no entry does.
+- **A MetaboLights file whose name is not UTF-8 is asked for by its own name.** The
+  mirror's listing escapes a name's bytes (`s_%E9.txt` for a Latin-1 `s_é.txt`). The
+  file's URL was rebuilt from the name decoded with U+FFFD for the bad byte, so it
+  asked for `s_%EF%BF%BD.txt`, a file the study does not have, and two such files
+  shared that one URL. The URL now carries the bytes the listing names; the name
+  still shows U+FFFD.
 - **`relate` no longer calls a record's reference to its own DOI a relation to its
   twin.** When one deposit came as two records sharing a DOI (its Zenodo and its
   DataCite record), a `superseded_by` or link naming that DOI was dropped as a

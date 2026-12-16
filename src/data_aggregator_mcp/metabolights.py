@@ -9,14 +9,15 @@ same mirror we download from, so its names are guaranteed to resolve.
 
 Top-level files only (raw data lives under the ``FILES/`` subdir, not descended).
 Each carries the sha256 the study publishes in ``HASHES/metadata_sha256.json``; a
-study without that file, or a file it omits, stays unverified. No size.
+study without that file, a file it omits, or one whose entry is not a sha256 digest
+stays unverified. No size.
 """
 
 from __future__ import annotations
 
 import html
 import re
-from urllib.parse import quote, unquote
+from urllib.parse import quote, unquote, unquote_to_bytes
 
 import httpx
 
@@ -47,10 +48,19 @@ _HREF = re.compile(r'href="([^"?/][^"]*)"')
 # file name holds.
 _ENTRY = re.compile(r"(?:\./)?([^/?#]+)(/?)")
 
+# A sha256 is 64 hex digits (fetch compares them case-insensitively). Anything else in a
+# hash slot (a placeholder, another algorithm's digest, a prefixed or padded one) is the
+# sha256 of no file, so published as one it would fail every download of a good file.
+_SHA256 = re.compile(r"[0-9A-Fa-f]{64}")
 
-def _listing_files(page: str, acc: str) -> list[str]:
-    """File names from the Apache autoindex page of study ``acc``, unescaped, in
-    listing order; subdirectories (trailing ``/``) skipped. A page that is not that
+
+def _listing_files(page: str, acc: str) -> list[tuple[str, str]]:
+    """``(name, segment)`` of each file in the Apache autoindex page of study ``acc``, in
+    listing order; subdirectories (trailing ``/``) skipped. ``name`` is the entry
+    unescaped; ``segment`` is the URL path segment of exactly the bytes the listing names.
+    The two differ in more than escaping only when the name is not UTF-8 on the mirror's
+    disk: the name then shows U+FFFD for each bad byte, which a URL built from it would
+    request instead of the byte. A page that is not that
     directory's index, or an entry that is not one name in it, is upstream trouble:
     reading it as a list of files would name files the study does not have, and
     reading it as no files would hide the study's."""
@@ -58,7 +68,7 @@ def _listing_files(page: str, acc: str) -> list[str]:
         raise UpstreamUnavailableError(
             f"MetaboLights files: no directory index of {acc} in the answer: {page[:200]!r}"
         )
-    out: list[str] = []
+    out: list[tuple[str, str]] = []
     for href in _HREF.findall(page):
         entry = _ENTRY.fullmatch(html.unescape(href))
         if entry is None or unquote(entry[1]) in (".", "..") or "%2F" in entry[1].upper():
@@ -66,14 +76,15 @@ def _listing_files(page: str, acc: str) -> list[str]:
                 f"MetaboLights files: {href!r} in the index of {acc} is not a name in it"
             )
         if not entry[2]:
-            out.append(unquote(entry[1]))
+            out.append((unquote(entry[1]), quote(unquote_to_bytes(entry[1]))))
     return out
 
 
 async def _published_sha256(client: httpx.AsyncClient, base: str) -> dict[str, str]:
     """``{filename: sha256}`` from the study's ``HASHES/metadata_sha256.json``. A 404 is
     a study that publishes none (its files stay unverified); any other failure raises —
-    the hashes sit on the same mirror as the files, so hiding it would only defer it."""
+    the hashes sit on the same mirror as the files, so hiding it would only defer it. An
+    entry that is not a sha256 digest is dropped, so only its own file stays unverified."""
     body = await _http.request_json(
         client,
         _GET,
@@ -83,7 +94,7 @@ async def _published_sha256(client: httpx.AsyncClient, base: str) -> dict[str, s
         not_found_returns={},
         expect=dict,
     )
-    return {k: v for k, v in body.items() if isinstance(v, str) and v}
+    return {k: v for k, v in body.items() if isinstance(v, str) and _SHA256.fullmatch(v)}
 
 
 async def files(client: httpx.AsyncClient, accession: str) -> list[FileEntry]:
@@ -97,14 +108,14 @@ async def files(client: httpx.AsyncClient, accession: str) -> list[FileEntry]:
         service="MetaboLights files",
         max_retries=MAX_RETRIES,
     )
-    names = _listing_files(resp.text, accession)
+    entries = _listing_files(resp.text, accession)
     sha256 = await _published_sha256(client, base)
     return [
         FileEntry(
             name=name,
-            url=base + quote(name),  # a name holds no `/` (_ENTRY), so it is one segment
+            url=base + segment,  # a name holds no `/` (_ENTRY), so it is one segment
             checksum=f"sha256:{sha256[name]}" if name in sha256 else None,
             source="metabolights",
         )
-        for name in names
+        for name, segment in entries
     ]
