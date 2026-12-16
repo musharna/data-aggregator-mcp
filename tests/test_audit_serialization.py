@@ -265,8 +265,16 @@ async def test_csl_json_fallback_round_trips_unicode_and_omits_absent_fields():
         year=2024,
     )
     bare = DataResource(id="osf:def", source="osf", kind="other", title="t")
-    out_full = await citation.render(None, full, "CSL-JSON")  # type: ignore[arg-type]
-    out_bare = await citation.render(None, bare, "csl-json")  # type: ignore[arg-type]
+    # render returns (citation, None) or (None, why there is none).
+    out_full, why_full = await citation.render(None, full, "CSL-JSON")  # type: ignore[arg-type]
+    out_bare, why_bare = await citation.render(None, bare, "csl-json")  # type: ignore[arg-type]
+    assert (why_full, why_bare) == (None, None)
+    assert out_full is not None and out_bare is not None
+    # Control on the refusal path: a DOI-less record has no BibTeX, and says why.
+    assert await citation.render(None, bare, "bibtex") == (  # type: ignore[arg-type]
+        None,
+        "format 'bibtex' needs a DOI; osf:def has none",
+    )
     assert _strict_loads(out_full) == {
         "id": "osf:abc",
         "type": "article-journal",
@@ -577,13 +585,14 @@ async def test_sql_duplicate_output_names_keep_every_value(operate_on):
 
 @pytest.mark.xfail(
     strict=True,
-    reason="head/sql on a time-zone-aware timestamp column raise: DuckDB's fetch needs "
-    "pytz, which no dependency or extra declares",
+    reason="operate head/sql on a time-zone-aware timestamp column returns an error: "
+    "DuckDB's fetch needs pytz, which no dependency or extra declares (and with pytz "
+    "present the datetime then fails server json.dumps)",
 )
 @pytest.mark.asyncio
-async def test_head_reads_a_timezone_aware_timestamp_column(tmp_path):
-    path = tmp_path / "tz.parquet"
-    pq.write_table(
+async def test_head_returns_a_timezone_aware_timestamp_column(operate_on):
+    operate_on(
+        "tz.parquet",
         pa.table(
             {
                 "id": [1],
@@ -593,22 +602,18 @@ async def test_head_reads_a_timezone_aware_timestamp_column(tmp_path):
                 ),
             }
         ),
-        path,
     )
-    url = path.as_uri()
-    original = duckquery._LOAD_HTTPFS
-    duckquery._LOAD_HTTPFS = "SELECT 1;"  # no extension download; the read is local
-    try:
-        # Positive control: the same file, without the tz column, is read.
-        plain = await duckquery.run_head(url, "tz.parquet", n=5, columns=["id"])
-        assert plain["rows"] == [{"id": 1}]
+    # Positive control: the same file, projected to its non-tz column, is served.
+    plain = _ok(await _operate("head", columns=["id"]))
+    assert plain["rows"] == [{"id": 1}]
 
-        out = await duckquery.run_head(url, "tz.parquet", n=5, columns=None)
-    finally:
-        duckquery._LOAD_HTTPFS = original
-    ts = out["rows"][0]["ts"]
-    assert ts.astimezone(datetime.UTC) == datetime.datetime(
-        2024, 1, 2, 3, 4, 5, tzinfo=datetime.UTC
+    doc = _ok(await _operate("head"))
+    assert doc["rows"][0]["id"] == 1
+    assert doc["rows"][0]["ts"] in (
+        "2024-01-02T03:04:05+00:00",
+        "2024-01-02 03:04:05+00:00",
+        "2024-01-02T03:04:05Z",
+        "2024-01-02 03:04:05+00",
     )
 
 
