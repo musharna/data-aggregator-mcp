@@ -18,6 +18,7 @@ Probed live 2026-10-02 (www.ebi.ac.uk/ena/portal/api, anonymous):
 from __future__ import annotations
 
 import copy
+import sys
 
 import httpx
 import pytest
@@ -258,6 +259,45 @@ def test_no_wrong_typed_field_escapes_as_a_bare_error():
             except Exception as exc:  # noqa: BLE001 - the point is that nothing escapes
                 escaped.append((field, value, type(exc).__name__))
     assert escaped == []
+
+
+@pytest.fixture
+def int_digits_640():
+    """Pin ``int()``'s digit limit (default 4300, settable by ``PYTHONINTMAXSTRDIGITS``)
+    to its floor, so the boundary below is the same on every host."""
+    before = sys.get_int_max_str_digits()
+    sys.set_int_max_str_digits(640)
+    try:
+        yield 640
+    finally:
+        sys.set_int_max_str_digits(before)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("digit", ["9", "0"], ids=["nines", "leading-zeros"])
+async def test_a_size_longer_than_int_reads_is_malformed_not_a_bare_value_error(
+    int_digits_640, digit
+):
+    """``fastq_bytes`` is digits, so a size of more digits than ``int()`` converts passed
+    the check and the reader's ``int()`` raised a bare ``ValueError`` out of
+    ``filereport`` (found 2026-12-15; reproduced with 5,000 nines at the default limit).
+    It is a malformed answer like any other: retried, then ``UpstreamUnavailableError``.
+    Leading zeros count toward the limit, so ``0…01`` is refused too."""
+    over = digit * int_digits_640 + "1"
+    body = _with("fastq_bytes", f"{over};101858469")
+    with pytest.raises(_http.UpstreamEnvelopeError, match=r"malformed fastq_bytes: '[09]{199}$"):
+        ena._check_report(body)
+    with pytest.raises(
+        UpstreamUnavailableError,
+        match=r"^\[UpstreamUnavailableError\] ENA filereport returned an unparseable 200 body "
+        r"after 3 tries: UpstreamEnvelopeError\(.ENA filereport run 'SRR390728' has a "
+        r"malformed fastq_bytes: ",
+    ):
+        await _report(body)
+    # Positive control: a size at the limit is read whole, beside the run after it.
+    at = "9" * int_digits_640
+    files = await _report(_with("fastq_bytes", f"{at};101858469"))
+    assert [f.size for f in files] == [int(at), 101858469, 387227151, 395115704]
 
 
 def test_the_check_refuses_with_a_message_naming_the_run_and_the_field():
