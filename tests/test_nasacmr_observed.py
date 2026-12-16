@@ -256,3 +256,119 @@ def test_the_data_access_link_is_the_first_get_data_url():
     ]
     assert nasacmr._links({"RelatedUrls": [{"Type": None, "URL": "https://x"}]}) == []
     assert nasacmr._links({}) == []
+
+
+# --- DOI spellings ------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("raw", "doi"),
+    [
+        # Positive controls: the two spellings the docstring names.
+        ("10.5067/GHOST-4RM02", "10.5067/GHOST-4RM02"),
+        ("doi:10.16904/x", "10.16904/x"),
+        ("DOI:10.16904/x", "10.16904/x"),
+        (" 10.5067/x ", "10.5067/x"),
+        # A space after the scheme was kept as the DOI's first character.
+        ("doi: 10.5067/x", "10.5067/x"),
+        ("DOI:\t10.5067/x", "10.5067/x"),
+        # A resolver URL was kept whole, so the record's DOI was a URL.
+        ("https://doi.org/10.5067/MODIS/MOD10A1.061", "10.5067/MODIS/MOD10A1.061"),
+        ("http://doi.org/10.5067/x", "10.5067/x"),
+        ("https://dx.doi.org/10.5067/x", "10.5067/x"),
+        ("HTTPS://DOI.ORG/10.5067/x", "10.5067/x"),
+        ("info:doi/10.5067/x", "10.5067/x"),
+        # A scheme with nothing after it is no DOI.
+        ("doi:", None),
+        ("DOI: ", None),
+        ("https://doi.org/", None),
+        ("https://doi.org/ ", None),
+        ("", None),
+        (None, None),
+        # Not a DOI scheme: left alone.
+        ("https://example.org/10.5067/x", "https://example.org/10.5067/x"),
+        # A scheme is removed only at the start, never from inside the DOI.
+        ("10.1000/doi:1", "10.1000/doi:1"),
+        ("doi:10.1000/https://doi.org/x", "10.1000/https://doi.org/x"),
+    ],
+)
+def test_a_doi_is_reduced_to_the_bare_doi_in_each_spelling(raw, doi):
+    assert nasacmr._strip_doi(raw) == doi
+
+
+def test_a_doi_given_as_a_resolver_url_dedups_with_the_bare_doi_of_another_source():
+    """The record's DOI is the cross-source dedup key (``_mirror.dedup_by_doi``): a CMR
+    collection whose DOI was kept as ``https://doi.org/...`` or ``doi: ...`` was listed
+    again beside the DataONE copy of the same deposit."""
+    from data_aggregator_mcp import _mirror
+    from data_aggregator_mcp.models import DataResource
+
+    native = DataResource(
+        id="dataone:doi:10.3334/ORNLDAAC/1234",
+        source="dataone",
+        kind="dataset",
+        title="t",
+        doi="10.3334/ORNLDAAC/1234",
+    )
+    for spelling in (
+        "10.3334/ORNLDAAC/1234",  # positive control
+        "doi: 10.3334/ORNLDAAC/1234",
+        "https://doi.org/10.3334/ornldaac/1234",
+    ):
+        cmr = nasacmr._normalize(
+            {"meta": {"concept-id": "C1-ORNL_CLOUD"}, "umm": {"DOI": {"DOI": spelling}}}
+        )
+        assert _mirror.dedup_by_doi([cmr, native]) == [native], spelling
+
+
+# --- licence URLs past the first ----------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("constraints", "expected"),
+    [
+        (  # positive control: one licence URL
+            {"Description": "https://creativecommons.org/licenses/by/4.0/"},
+            "CC-BY-4.0",
+        ),
+        (  # a CC page that is not a licence, then the licence, in one text
+            {
+                "Description": "About CC: https://creativecommons.org/about/ . This data is "
+                "licensed under https://creativecommons.org/licenses/by/4.0/."
+            },
+            "CC-BY-4.0",
+        ),
+        (  # a LicenseURL that is not a licence, then the licence in the prose
+            {
+                "LicenseURL": {"Linkage": "https://creativecommons.org/choose/"},
+                "Description": "Use is under (http://creativecommons.org/licenses/by/3.0/).",
+            },
+            "CC-BY-3.0",
+        ),
+        (  # the www. host normalize_spdx already reads
+            {"LicenseURL": {"Linkage": "https://www.creativecommons.org/licenses/by-sa/4.0/"}},
+            "CC-BY-SA-4.0",
+        ),
+        (  # the first licence URL still wins over a later one
+            {
+                "Description": "https://creativecommons.org/publicdomain/zero/1.0/ or "
+                "https://creativecommons.org/licenses/by/4.0/"
+            },
+            "CC0-1.0",
+        ),
+        (  # only non-licence CC pages: still nothing
+            {"Description": "https://creativecommons.org/about/ https://creativecommons.org/faq/"},
+            None,
+        ),
+        (  # a look-alike host is not creativecommons.org
+            {"Description": "https://creativecommons.org.evil.example/licenses/by/4.0/"},
+            None,
+        ),
+    ],
+)
+def test_the_first_cc_url_that_is_a_licence_is_read(constraints, expected):
+    """``_license_and_access`` stopped at the first CC URL it saw and returned no licence
+    when that URL was not a licence (a CC 'about' page, a LicenseURL to the chooser),
+    though a licence URL followed; and ``www.creativecommons.org`` was not matched at all."""
+    lic, access = nasacmr._license_and_access({"UseConstraints": constraints})
+    assert (lic, access) == (expected, "open" if expected else None)

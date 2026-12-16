@@ -263,6 +263,16 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `ValidationError`. Each is now retried, then reported as `UpstreamUnavailableError`
   naming the CELLxGENE call. Search still drops a row that is not an object or names
   no collection.
+- **A NASA CMR collection's DOI is the bare DOI in every spelling, and its licence
+  is found past a Creative Commons page that names none.** A DOI written
+  `doi: 10.5067/…` kept the space as its first character, and one written
+  `https://doi.org/10.5067/…`, `http://dx.doi.org/…` or `info:doi/…` was reported
+  whole as the record's `doi`, so neither matched the same deposit's DOI from
+  DataONE or DataCite and a search listed it twice. A licence was read only from the
+  first Creative Commons URL in `UseConstraints`: when that URL named no licence
+  (`creativecommons.org/about/`, the licence chooser) the record had no licence and
+  no `access: open`, though a licence URL followed; and `www.creativecommons.org`
+  URLs were not read at all.
 - **An NCBI search count too long to read is an outage, not a bare Python error.**
   An esearch answer whose `count` was a decimal string longer than Python reads as a
   number (4300 digits by default) passed the answer check and then escaped `omics`,
