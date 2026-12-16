@@ -51,6 +51,13 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **A record resource reads the id it was sent.** `dataresource://record/<id>` with an
+  id sent unencoded took the id from the parsed URL, whose `.` and `..` segments the
+  URL standard resolves, so `dataresource://record/10.1/a/../b` resolved `10.1/b`
+  and `…/record/x/.` resolved `x/`; and `…/record//x` dropped both slashes and
+  resolved `x`, where its encoded form `…/record/%2Fx` resolves `/x`. The id is
+  now the path as sent, after only the one slash that follows `record`. The ids `.`
+  and `..` now survive `record_uri` and back as well.
 - **`resolve(trust=true)` reads a paper DOI in every common spelling.** A
   `described_in` paper written as `http://dx.doi.org/…`, `doi.org/…` or
   `dx.doi.org/…` without a scheme, `https://www.doi.org/…`, `info:doi/…` or
