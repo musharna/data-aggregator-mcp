@@ -23,7 +23,7 @@ import pytest
 from hypothesis import example, given, settings
 from hypothesis import strategies as st
 
-from data_aggregator_mcp import egress, fetch_gate, operate, router
+from data_aggregator_mcp import egress, fetch_gate, operate, router, server
 from data_aggregator_mcp.errors import OperateNotSupportedError, ValidationError
 from data_aggregator_mcp.models import DataResource, FileEntry
 
@@ -152,11 +152,11 @@ def test_json_safe_leaves_what_json_already_holds_as_it_is(value):
     ("value", "expected"),
     [
         (datetime.date(2024, 1, 2), "2024-01-02"),
-        (datetime.datetime(2024, 1, 2, 3, 4, 5), "2024-01-02 03:04:05"),
+        (datetime.datetime(2024, 1, 2, 3, 4, 5), "2024-01-02T03:04:05"),
         (datetime.time(1, 2, 3), "01:02:03"),
-        (datetime.timedelta(days=1), "1 day, 0:00:00"),
+        (datetime.timedelta(days=1), "P1D"),
         (decimal.Decimal("1.250"), "1.250"),
-        (b"\x00\xff", "b'\\x00\\xff'"),
+        (b"\x00\xff", "AP8="),
         (uuid.UUID(int=1), "00000000-0000-0000-0000-000000000001"),
         ((1, "a"), [1, "a"]),
         ({datetime.date(2024, 1, 2): 1, 7: 2, "k": 3}, {"2024-01-02": 1, 7: 2, "k": 3}),
@@ -181,9 +181,13 @@ def test_json_safe_leaves_what_json_already_holds_as_it_is(value):
         "float",
     ],
 )
-def test_json_safe_gives_each_odd_value_its_str(value, expected):
+def test_json_safe_gives_each_odd_value_its_wire_form(value, expected):
     got = operate._json_safe(value)
     assert got == expected and type(got) is type(expected)
+    # The form the tool layer gives the raw value: the byte cap measures what is sent, and
+    # a cell made text here first is not re-encoded there (a BLOB went out as its repr).
+    wire = server._jsonable({"c": value})["c"]
+    assert json.loads(json.dumps(got)) == json.loads(json.dumps(wire))
 
 
 # ---------------------------------------------------------------------- _cap_result_bytes

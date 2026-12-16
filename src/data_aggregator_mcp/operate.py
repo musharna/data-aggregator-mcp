@@ -6,6 +6,7 @@ from __future__ import annotations
 import asyncio
 
 import httpx
+from pydantic_core import to_jsonable_python
 
 from data_aggregator_mcp import egress, fetch_gate, router, sourceio
 from data_aggregator_mcp.errors import (
@@ -79,24 +80,36 @@ def _source_size(url: str) -> int | None:
 _JSON_KEYS = (str, int, float, bool, type(None))  # the dict keys json.dumps accepts
 
 
+def _wire_form(value: object) -> object:
+    """``value`` as the tool layer sends it (``server._jsonable``): ISO 8601 dates and
+    times, a ``Decimal`` as its exact digits, binary as base64, anything else with no
+    encoding as its ``str``."""
+    return to_jsonable_python(value, fallback=str, bytes_mode="base64")
+
+
 def _json_safe(value: object) -> object:
-    """``value`` with every part JSON has no form for given its ``str()``.
+    """``value`` with every part JSON has no form for given its wire form.
 
     The engines hand back the date, datetime, Decimal and bytes objects of a file's
-    typed columns, and a MAP column as a dict keyed by them; the tool layer encodes the
-    result with plain ``json.dumps``, which refuses all of these (a key even with
-    ``default=``). ``str()`` is the text the byte cap below always measured a row by, and
-    the form peek gives a column's min/max in.
+    typed columns, and a MAP column as a dict keyed by them; plain ``json.dumps``
+    refuses all of these (a key even with ``default=``), so the byte cap below could not
+    measure such a row. Each is given the form the tool layer sends, so the cap measures
+    what goes on the wire. A ``str()`` here was not that form: a BLOB cell reached the
+    client as ``"b'\\x00\\xff'"``, not the base64 the tool layer encodes bytes in.
     """
     if isinstance(value, dict):
-        return {
-            (k if isinstance(k, _JSON_KEYS) else str(k)): _json_safe(v) for k, v in value.items()
-        }
+        out: dict[object, object] = {}
+        for k, v in value.items():
+            if not isinstance(k, _JSON_KEYS):
+                key = _wire_form(k)
+                k = key if isinstance(key, str) else str(k)
+            out[k] = _json_safe(v)
+        return out
     if isinstance(value, list | tuple):
         return [_json_safe(v) for v in value]
     if isinstance(value, _JSON_KEYS):
         return value
-    return str(value)
+    return _wire_form(value)
 
 
 def _cap_result_bytes(result: dict) -> dict:

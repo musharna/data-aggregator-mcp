@@ -351,15 +351,23 @@ def _typed_parquet(tmp_path: pathlib.Path) -> str:
     return path.as_uri()
 
 
-# What each of those values reads as on the wire: its str(), the text the byte cap
-# already measured it by and the form peek gives a column's min/max in.
+# What each of those values reads as on the wire from head and sql, as the CHANGELOG
+# states the tool layer encodes DuckDB's cells: ISO 8601, a decimal's exact digits,
+# binary as base64 (not the "b'\x00\xff'" repr a str() before the tool layer sent).
 _TYPED_ROW = {
     "i": 7,
     "s": "x",
     "d": "2024-01-02",
-    "ts": "2024-01-02 03:04:05",
+    "ts": "2024-01-02T03:04:05",
     "dec": "1.25",
-    "b": "b'\\x00\\xff'",
+    "b": "AP8=",
+}
+# preview reads Parquet with pyarrow, not DuckDB, and states its own forms: a timestamp
+# is Arrow's text of it (every digit kept), binary its UTF-8 text.
+_TYPED_PREVIEW_ROW = {
+    **_TYPED_ROW,
+    "ts": "2024-01-02 03:04:05.000000",
+    "b": "\x00\ufffd",
 }
 
 
@@ -393,8 +401,9 @@ async def test_rows_holding_dates_decimals_and_bytes_reach_the_caller(
     patch_resolve(_res([FileEntry(name="typed.parquet", url=_typed_parquet(tmp_path))]))
     out = await _call_operate({"file": "typed.parquet", **args})
     assert not out.is_error, out.content[0].text
-    assert json.loads(out.content[0].text)["rows"] == [_TYPED_ROW]
-    assert out.structured_content["rows"] == [_TYPED_ROW]
+    row = _TYPED_PREVIEW_ROW if args["op"] == "preview" else _TYPED_ROW
+    assert json.loads(out.content[0].text)["rows"] == [row]
+    assert out.structured_content["rows"] == [row]
 
 
 @pytest.mark.asyncio

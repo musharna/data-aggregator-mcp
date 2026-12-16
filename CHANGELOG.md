@@ -181,8 +181,9 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   columns.** `head`, `sql` and `preview` handed the tool layer the date, Decimal and
   bytes objects the engines produce, which JSON cannot encode, so any such file failed
   with `Object of type date is not JSON serializable`; a MAP keyed by one failed with a
-  bare `TypeError`. Each such value now reads as its text (`2024-01-02`,
-  `2024-01-02 03:04:05`, `1.25`), the form `peek` already gives a column's min/max in.
+  bare `TypeError`. Each such value, and such a MAP key, is now given the form the tool
+  layer sends (`2024-01-02`, `2024-01-02T03:04:05`, `1.25`, binary as base64) before
+  the byte cap measures the row, so the cap measures what is sent.
 - **A Dataverse record whose landing URL is malformed resolves.** A landing URL with
   a non-numeric port (`https://host:abc/`), or a control character or a broken `xn--`
   label in its host, failed the whole `resolve` with a bare "Invalid port" or
