@@ -146,23 +146,17 @@ async def test_a_doc_missing_an_optional_field_is_read(body, synonyms):
     assert len(sent) == 1
 
 
-# ``is_obsolete`` is requested in ``_ols._QUERY``'s fieldList and read by every OLS lookup,
-# but ``_ols._is_doc`` does not check its type, so a non-boolean one is read for its
-# truthiness: ``"false"`` or ``1`` makes the doc obsolete and the lookup "no match",
+# ``is_obsolete`` is requested in ``_ols._QUERY``'s fieldList and read by every OLS lookup.
+# ``_ols._is_doc`` did not check its type, so a non-boolean one was read for its
+# truthiness: ``"false"`` or ``1`` made the doc obsolete and the lookup "no match",
 # cached for an hour, against the CHANGELOG ("a wrong-typed field is ... no longer
-# remembered as 'no match' for an hour"). The fix belongs in ``_ols._is_doc`` (shared with
-# anatomy and chemistry), outside this module's review; remove the xfail with it.
-_KNOWN_GAP = pytest.mark.xfail(
-    strict=True,
-    raises=pytest.fail.Exception,  # "DID NOT RAISE": read as a match-less answer instead
-    reason="_ols._is_doc does not check is_obsolete's type",
-)
+# remembered as 'no match' for an hour").
 _OBSOLETE = {
-    "string false": pytest.param("false", marks=_KNOWN_GAP),
-    "string x": pytest.param("x", marks=_KNOWN_GAP),
-    "number one": pytest.param(1, marks=_KNOWN_GAP),
-    "list": pytest.param([False], marks=_KNOWN_GAP),
-    "object": pytest.param({"x": 1}, marks=_KNOWN_GAP),
+    "string false": "false",
+    "string x": "x",
+    "number one": 1,
+    "list": [False],
+    "object": {"x": 1},
 }
 
 
