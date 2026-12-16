@@ -83,24 +83,31 @@ def _csl_json_from_metadata(r: DataResource) -> str:
     return json.dumps(item)  # only records without a DOI get here: render asks doi.org
 
 
-async def render(client: httpx.AsyncClient, resource: DataResource, fmt: str) -> str | None:
-    """Render a citation for ``resource`` in ``fmt``. DOI records use DOI content
-    negotiation; non-DOI records yield CSL-JSON from metadata only. Fail soft: any
-    failure logs a warning and returns None — this enrichment never raises (spec §8)."""
+def _not_rendered(why: str) -> tuple[None, str]:
+    logger.warning("citation: %s", why)
+    return None, why
+
+
+async def render(
+    client: httpx.AsyncClient, resource: DataResource, fmt: str
+) -> tuple[str | None, str | None]:
+    """Render a citation for ``resource`` in ``fmt``: the citation and None, or None and
+    why there is none. DOI records use DOI content negotiation; non-DOI records yield
+    CSL-JSON from metadata only. Fail soft: any failure logs a warning and is returned
+    as the reason — this enrichment never raises (spec §8). Returned bare, a None read
+    the same for an outage as for a format the DOI's agency does not serve."""
     fmt = fmt.strip().lower()
     if not fmt:
-        return None
+        return None, "cite names no format"
     try:
         if not resource.doi:
             if fmt == "csl-json":
-                return _csl_json_from_metadata(resource)
-            logger.warning("citation: format %r needs a DOI; %s has none", fmt, resource.id)
-            return None
+                return _csl_json_from_metadata(resource), None
+            return _not_rendered(f"format {fmt!r} needs a DOI; {resource.id} has none")
         if not resource.doi.isprintable():
             # No DOI contains a control character; quoting one would turn a malformed
             # upstream value into a real request instead of a refusal.
-            logger.warning("citation: DOI of %s is malformed: %r", resource.id, resource.doi)
-            return None
+            return _not_rendered(f"DOI of {resource.id} is malformed: {resource.doi!r}")
         resp = await _http.request_with_retry(
             client,
             _GET,
@@ -110,15 +117,18 @@ async def render(client: httpx.AsyncClient, resource: DataResource, fmt: str) ->
         )
         media = _media_type(resp)
         if media not in _answers_for(fmt):
-            logger.warning(
-                "citation: doi.org has no %r citation of %s (%s); it answered %r",
-                fmt,
-                resource.doi,
-                resource.id,
-                media,
+            return _not_rendered(
+                f"doi.org has no {fmt!r} citation of {resource.doi} ({resource.id}); "
+                f"it answered {media!r}"
             )
-            return None
-        return resp.text.strip() or None
+        text = resp.text.strip()
+        if not text:
+            return _not_rendered(
+                f"doi.org answered an empty {fmt!r} citation of {resource.doi} ({resource.id})"
+            )
+        return text, None
     except Exception as exc:  # noqa: BLE001 — enrichment contract: never raise (spec §8)
         logger.warning("citation render failed for %s (%s): %r", resource.id, fmt, exc)
-        return None
+        return None, (
+            f"citation render failed for {resource.id} ({fmt}): {type(exc).__name__}: {exc}"
+        )

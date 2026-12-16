@@ -18,7 +18,7 @@ from defusedxml import ElementTree as ET  # remote XML: entity-expansion safe
 from defusedxml.common import DefusedXmlException
 
 from data_aggregator_mcp import _http
-from data_aggregator_mcp.errors import NotFoundError
+from data_aggregator_mcp.errors import NotFoundError, UpstreamUnavailableError
 from data_aggregator_mcp.models import (
     Creator,
     DataResource,
@@ -170,18 +170,27 @@ async def search(
     return total, [compact(_normalize(d)) for d in docs]
 
 
-def _first_url(xml_text: str) -> str | None:
-    """First <url> in a DataONE ObjectLocationList (namespace-agnostic), or None."""
+def _first_url(xml_text: str, pid: str) -> str:
+    """First <url> in a DataONE ObjectLocationList (namespace-agnostic). The schema
+    requires a location in every list, and a CN with none for an object answers 404, so
+    a body with no URL to read is upstream trouble naming ``pid``. Read as None, it was
+    "not locatable" and the file left the manifest with nothing said."""
     try:
         root = ET.fromstring(xml_text)
-    except (ET.ParseError, DefusedXmlException):
+    except (ET.ParseError, DefusedXmlException) as exc:
         # a DOCTYPE/entity payload is 'unparseable' too; defusedxml raises a
         # ValueError subclass for it, which ParseError alone would let escape
-        return None
+        raise _unreadable_locator(pid, f"not XML ({exc})") from exc
     for el in root.iter():
-        if (el.tag == "url" or el.tag.endswith("}url")) and el.text:
+        if (el.tag == "url" or el.tag.endswith("}url")) and el.text and el.text.strip():
             return el.text.strip()
-    return None
+    raise _unreadable_locator(pid, "no <url>")
+
+
+def _unreadable_locator(pid: str, why: str) -> UpstreamUnavailableError:
+    return UpstreamUnavailableError(
+        f"DataONE resolve answered an object location list for {pid!r} with {why}"
+    )
 
 
 async def _object_url(client: httpx.AsyncClient, pid: str) -> str | None:
@@ -214,7 +223,7 @@ async def _object_url(client: httpx.AsyncClient, pid: str) -> str | None:
     location = resp.headers.get("location")  # pragma: no mutate
     if location:  # 303 redirect (live CN behavior)
         return location
-    return _first_url(resp.text)  # 200 ObjectLocationList body (legacy / non-redirect)
+    return _first_url(resp.text, pid)  # 200 ObjectLocationList body (legacy / non-redirect)
 
 
 async def _file_entry(client: httpx.AsyncClient, doc: dict) -> FileEntry | None:
@@ -236,11 +245,13 @@ async def _file_entry(client: httpx.AsyncClient, doc: dict) -> FileEntry | None:
     )
 
 
-async def _package_data_docs(client: httpx.AsyncClient, q: str) -> list[dict]:
+async def _package_data_docs(client: httpx.AsyncClient, q: str) -> tuple[list[dict], str | None]:
     """Every data object in a package, paged ``MAX_SIZE`` rows at a time until
-    ``numFound``. One unpaged ``rows=50`` query silently dropped the rest of a larger
-    package. Bounded by ``MANIFEST_CAP`` (each object costs a CN resolve round-trip);
-    truncation there is logged, never silent — mirroring cellxgene's manifest cap."""
+    ``numFound``, and the note for ``truncated["files"]`` when they are not all of them
+    (None when they are). One unpaged ``rows=50`` query silently dropped the rest of a
+    larger package. Bounded by ``MANIFEST_CAP`` (each object costs a CN resolve
+    round-trip); the cut is logged AND returned, as ``omics`` does for a BioProject's
+    runs. Logged alone, a cut manifest read as the whole package."""
     docs: list[dict] = []
     start = 0
     while True:
@@ -248,7 +259,7 @@ async def _package_data_docs(client: httpx.AsyncClient, q: str) -> list[dict]:
         docs.extend(page)
         start += len(page)
         if not page or start >= total:
-            return docs
+            return docs, None
         if len(docs) >= MANIFEST_CAP:
             logger.warning(
                 "DataONE package %s holds %d data objects; attaching the first %d",
@@ -256,7 +267,9 @@ async def _package_data_docs(client: httpx.AsyncClient, q: str) -> list[dict]:
                 total,
                 MANIFEST_CAP,
             )
-            return docs[:MANIFEST_CAP]
+            return docs[:MANIFEST_CAP], (
+                f"first {MANIFEST_CAP} of {total} data objects in the package"
+            )
 
 
 async def resolve(client: httpx.AsyncClient, resource_id: str) -> DataResource:
@@ -271,8 +284,12 @@ async def resolve(client: httpx.AsyncClient, resource_id: str) -> DataResource:
     if not rmap:
         return resource  # metadata-only package
     _escaped_rmap = _escape_lucene(rmap)
-    data_docs = await _package_data_docs(
+    data_docs, cut = await _package_data_docs(
         client, f'resourceMap:"{_escaped_rmap}" AND formatType:DATA'
     )
     entries = await asyncio.gather(*[_file_entry(client, d) for d in data_docs])
-    return resource.model_copy(update={"files": [e for e in entries if e is not None]})
+    files = [e for e in entries if e is not None]
+    if cut is None:
+        return resource.model_copy(update={"files": files})
+    truncated = {**resource.truncated, "files": cut}
+    return resource.model_copy(update={"files": files, "truncated": truncated})
