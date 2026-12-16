@@ -323,6 +323,23 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `ValidationError`. Each is now retried, then reported as `UpstreamUnavailableError`
   naming the CELLxGENE call. Search still drops a row that is not an object or names
   no collection.
+- **Every file in a `resolve(format="croissant")` manifest is its own FileObject.** Two
+  files with the same name (Figshare and DataONE list them) shared an `@id`, so
+  mlcroissant loaded them as one and a file vanished; the second now gets
+  `<name>#<position>`. A file with no name (Dryad lists them), a name with a `.` or
+  `..` segment (`./a.csv`) or an empty one (`a//b.csv`) failed the whole manifest in
+  mlcroissant, and a name holding a lone surrogate raised `UnicodeEncodeError`; each
+  now gets an `@id` of its own. A file whose name had none of these keeps the `@id` it
+  had.
+- **A Croissant manifest's derivation links and DOI URL are IRIs.** A
+  `prov:wasDerivedFrom` target holding whitespace failed the whole manifest in
+  mlcroissant, and one holding `<` or `>` (SICI DOIs do) made the manifest's RDF
+  unparseable; those characters are now percent-encoded. A `#` or `?` in a DOI, in
+  a derivation link or the dataset's `identifier`, is encoded too: in a doi.org URL
+  it started a fragment or a query, so the URL named another DOI. Other DOIs, URLs
+  and accessions are emitted as before.
+- A Croissant FileObject whose checksum names an algorithm and no digest (`md5:`) is
+  listed without a checksum; it carried `"md5": ""`, which no download matches.
 - **A PRIDE file listing that repeats a file is not taken as complete.** The page
   walk for an `omicsdi:pride:` dataset was checked only against PRIDE's file count,
   so a walk that served a file twice met the count with another file never listed:
