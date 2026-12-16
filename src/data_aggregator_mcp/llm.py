@@ -1,8 +1,9 @@
 """Optional NL→structured query understanding via a remote OpenAI-compatible chat endpoint.
 
-Disabled (returns None) unless ``LLM_API_BASE`` is set. An unreachable endpoint, an error
-status or a malformed answer never raises into the search path: it is logged and degrades
-to the raw keyword query. No local model, no required key (a keyless local server is
+Disabled unless ``LLM_API_BASE`` is set. An unreachable endpoint, an error status or a
+malformed answer never raises into the search path: it is logged and degrades to the raw
+keyword query, and the reason travels with it to ``errors`` (with the key, if an endpoint
+echoes it, redacted). No local model, no required key (a keyless local server is
 supported by omitting the auth header).
 
 An answer is read only if its first choice carries a message (``_check_answer``); anything
@@ -46,6 +47,7 @@ _AUTHORIZATION = "Authorization"
 # key included.
 _BEARER_TOKEN = re.compile(r"[A-Za-z0-9\-._~+/]+=*")
 _SKIPPED = "query understanding skipped: %s"
+UNCONFIGURED = "no LLM endpoint configured (LLM_API_BASE is unset)"
 _SCHEMES = ("http", "https")
 
 
@@ -98,49 +100,52 @@ def _check_answer(body: dict, redact: Mapping[str, str] | None = None) -> None:
         raise _http.UpstreamEnvelopeError(f"no chat message in {_http.excerpt(repr(body), redact)}")
 
 
-def _parse_object(content: object) -> dict[str, Any] | None:
-    """The message content parsed as a JSON object, or None (logged) if it is not one."""
+def _skipped(why: str) -> tuple[None, str]:
+    logger.warning(_SKIPPED, why)
+    return None, why
+
+
+def _parse_object(content: object) -> tuple[dict[str, Any] | None, str | None]:
+    """The message content parsed as a JSON object and None, or None and why (logged)
+    it is not one."""
     if not isinstance(content, str):
-        logger.warning(_SKIPPED, f"the message content is not text: {content!r:.200}")
-        return None
+        return _skipped(f"the message content is not text: {content!r:.200}")
     try:
         parsed = json.loads(content)
     # RecursionError: deeply nested JSON exhausts the parser's stack.
     except (ValueError, RecursionError):
-        _not_an_object(content)
-        return None
+        return _not_an_object(content)
     if not isinstance(parsed, dict):
-        _not_an_object(content)
-        return None
-    return parsed
+        return _not_an_object(content)
+    return parsed, None
 
 
-def _not_an_object(content: str) -> None:
-    logger.warning(_SKIPPED, f"the message content is not a JSON object: {content!r:.200}")
+def _not_an_object(content: str) -> tuple[None, str]:
+    return _skipped(f"the message content is not a JSON object: {content!r:.200}")
 
 
 async def complete_json(
     client: httpx.AsyncClient, *, system: str, user: str
-) -> dict[str, Any] | None:
+) -> tuple[dict[str, Any] | None, str | None]:
     """POST a system+user prompt to an OpenAI-compatible ``/chat/completions`` endpoint
-    and return the assistant message content parsed as a JSON object.
+    and return the assistant message content parsed as a JSON object, and None; or None
+    and why there is none.
 
-    Returns None when no endpoint is configured, when ``LLM_API_BASE`` is not an http(s)
-    URL or ``LLM_API_KEY`` is not a bearer token, when the endpoint fails or answers
-    without a message, or when the message is not a JSON object. Each of these but the
-    first is logged as a warning, never with the key in it. NEVER raises into the search
-    path (same fail-soft discipline as ``embeddings.embed``)."""
+    The reasons: no endpoint is configured (``UNCONFIGURED``), ``LLM_API_BASE`` is not
+    an http(s) URL or ``LLM_API_KEY`` is not a bearer token, the endpoint fails or
+    answers without a message, or the message is not a JSON object. Each of these but
+    the first is logged as a warning, never with the key in it. The reason is the
+    caller's to show: logged alone, a refused key read the same as no endpoint at all.
+    NEVER raises into the search path (same fail-soft discipline as ``embeddings.embed``)."""
     cfg = _config()
     if cfg is None:
-        return None
+        return None, UNCONFIGURED
     base, key, model = cfg
     url = _endpoint(base)
     if not _is_http_url(url):
-        logger.warning(_SKIPPED, "LLM_API_BASE is not an http(s) URL")
-        return None
+        return _skipped("LLM_API_BASE is not an http(s) URL")
     if key and not _BEARER_TOKEN.fullmatch(key):
-        logger.warning(_SKIPPED, "LLM_API_KEY is not a bearer token")
-        return None
+        return _skipped("LLM_API_KEY is not a bearer token")
     headers = dict(_JSON_CONTENT)
     if key:
         headers[_AUTHORIZATION] = f"Bearer {key}"
@@ -174,6 +179,6 @@ async def complete_json(
             redact=redact,
         )
     except DataAggregatorError as exc:
-        logger.warning(_SKIPPED, exc)
-        return None
+        # _http and the check redacted the key from every excerpt before cutting it.
+        return _skipped(str(exc))
     return _parse_object(body["choices"][0]["message"].get("content"))

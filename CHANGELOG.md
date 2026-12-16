@@ -120,6 +120,34 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `ValidationError`. Each is now retried, then reported as `UpstreamUnavailableError`
   naming the CELLxGENE call. Search still drops a row that is not an object or names
   no collection.
+- **A DataONE package no longer resolves short with nothing said.** A data object
+  whose CN locator answered 200 with a body that was not XML (a proxy's error page),
+  or a location list with no URL, was read as "not locatable" and left out of
+  `files`. The resolve now fails as `UpstreamUnavailableError` naming the object, as a
+  5xx locator already did. A package past the 1,000-object manifest cap now says so in
+  `truncated["files"]` ("first 1000 of N data objects in the package"); the cut was
+  only logged on the server, so the caller read the partial manifest as the whole.
+- **A failed retraction check says so.** `resolve(trust=true)` (and
+  `format=provenance`) answered a Crossref outage or an unreadable Crossref answer
+  with `retracted: null`, the same as for a DOI Crossref does not register, and the
+  reason went only to the server log, so nothing told the caller the check had not
+  run. The verdict is still unknown, and `errors.trust` now names each DOI whose
+  lookup failed and why.
+- **A citation that is not rendered says why.** `resolve(cite=...)` answered
+  `citation: null` alike for a record with no DOI, a format the DOI's agency does
+  not serve, an empty answer and a doi.org outage, and the reason went only to the
+  server log. `citation` is still `null`, and `errors.citation` now says which.
+- **A semantic re-rank that did not run says why.** `errors.semantic` read
+  "no embedding endpoint configured or embed failed" whatever the cause, so an
+  endpoint refusing its key, answering a malformed body or set to a non-http URL
+  looked the same as none set; the cause was in the server log alone. It now names
+  the cause and the endpoint's error, with the key redacted if the endpoint echoes it.
+- **Query understanding and multi-query expansion that did not run say why.**
+  `errors.understand` and `errors.multi_query` read "no LLM endpoint configured or
+  rewrite failed" whatever the cause, so a key the endpoint refused, an answer that
+  was not a JSON object or held no usable variant, and a non-http `LLM_API_BASE`
+  looked the same as none set. They now name the cause and the endpoint's error, with
+  the key redacted if the endpoint echoes it.
 
 ### Security
 

@@ -19,7 +19,7 @@ async def _sent() -> list[httpx.Request]:
 
     async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
         out = await llm.complete_json(client, system="sys prompt", user="rna in maize")
-    assert out == {"k": 1}
+    assert out == ({"k": 1}, None)
     return sent
 
 
