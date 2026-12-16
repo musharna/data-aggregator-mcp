@@ -312,6 +312,18 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `ValidationError`. Each is now retried, then reported as `UpstreamUnavailableError`
   naming the CELLxGENE call. Search still drops a row that is not an object or names
   no collection.
+- **An OpenAIRE resolve survives a ScholeXplorer link whose target DOI is not a
+  string.** A dataset or software target whose DOI identifier carried a number, list or
+  object raised `TypeError` out of `resolve`, and one carrying a JSON `\ud800` escape (a
+  lone surrogate, which UTF-8 cannot encode) raised `UnicodeEncodeError`, losing the
+  record OpenAIRE had answered and every other data link on the page. That one link is
+  now skipped and counted in `errors["links"]`; the rest of the page's links are
+  returned.
+- **A Scholix data DOI keeps its `datacite:` label beside a DOI with a `.` or `..`
+  segment.** The doi.org agency lookup sends its DOIs as one URL path, and httpx
+  removes dot segments from a path, so `10.5/a,10.5/../b` was sent as `10.5/b`: the
+  DataCite dataset `10.5/a` came back bare, with no reason given. A DOI with a dot
+  segment is now left out of the batch and stays bare, as one with a comma already was.
 - **A GWAS id with an impossibly long accession is malformed, not an httpx error.**
   `resolve` accepted `GCST` followed by any number of digits, so an id of tens of
   thousands of digits failed with httpx's bare "URL too long", and a shorter overlong
