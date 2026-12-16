@@ -149,3 +149,123 @@ def test_every_prefix_routes_to_the_one_source_that_declares_it() -> None:
     for gated in sources.FETCHABLE_PREFIXES:
         assert sources.resolver_for(gated.removesuffix(":")) is not None, gated
     assert sources.resolver_for("stub") is None  # control: an undeclared prefix is unrouted
+
+
+# --- _spec refuses a row that breaks what the registry promises ---------------------
+#
+# ``_spec`` is the only way a row is built, and the module docstring promises the gate and
+# the advertised label "cannot disagree". Each case below is a row that built silently and
+# broke that promise (or another one the row's own docstring states); each sits beside the
+# nearest row that is valid and builds.
+
+
+def _row(module: object = _MODULE, **kw: object) -> sources.SourceSpec:
+    args: dict[str, object] = {
+        "layer": "archives",
+        "kinds": ("dataset",),
+        "rate_limit": "none",
+        "status": "live",
+        "id_example": "stub:1",
+    }
+    args.update(kw)
+    return sources._spec("stub", module, **args)  # type: ignore[arg-type]
+
+
+def _refusal(module: object = _MODULE, **kw: object) -> str:
+    try:
+        _row(module, **kw)
+    except ValueError as e:
+        return str(e)
+    raise AssertionError(f"_spec built a row it should refuse: {kw!r}")
+
+
+def test_a_fetchable_prefix_the_source_does_not_route_is_refused() -> None:
+    """A fetchable prefix outside ``PREFIXES`` (a typo, ``stbu2`` for ``stub2``) went into
+    ``FETCHABLE_PREFIXES``: the fetch gate passed ``stbu2:`` ids, then resolve could not
+    route them, and the real ``stub2`` stayed unfetchable."""
+    assert _refusal(fetchable="per-stub", fetchable_prefixes=("stbu2",)) == (
+        "source 'stub' names fetchable_prefixes ['stbu2'] that are not among its "
+        "prefixes ['stub', 'stub2'] — the fetch gate would pass ids no row routes"
+    )
+    # positive control: a fetchable subset of its own prefixes builds
+    row = _row(fetchable="per-stub", fetchable_prefixes=("stub2",))
+    assert row.fetchable_prefixes == frozenset({"stub2"})
+
+
+def test_fetchable_true_with_a_prefix_left_unfetchable_is_refused() -> None:
+    """``True`` means every prefix is fetchable (module docstring); a row could still say
+    ``True`` and gate only some, so ``list_sources`` advertised ``fetchable: true`` for ids
+    the gate refused. A per-record label is how a partial row says so (omics)."""
+    assert _refusal(fetchable=True, fetchable_prefixes=("stub2",)) == (
+        "source 'stub' advertises fetchable=True (every prefix) but leaves ['stub'] "
+        "unfetchable — label a partial source with a string, as omics does"
+    )
+    # positive controls: the same prefixes under a per-record label, and True over all
+    assert _row(fetchable="per-stub", fetchable_prefixes=("stub2",)).fetchable == "per-stub"
+    assert _row(fetchable=True, fetchable_prefixes=("stub2", "stub")).fetchable is True
+
+
+def test_a_bare_string_where_names_are_due_is_refused() -> None:
+    """A ``str`` is a ``Collection[str]``, so mypy admits ``aliases="geo"`` and ``frozenset``
+    made it the archive names ``g``, ``e`` and ``o``; the same for ``fetchable_prefixes``
+    and an adapter's ``PREFIXES``."""
+    assert _refusal(aliases="stubarchive") == (
+        "source 'stub' gives aliases as the string 'stubarchive'; "
+        "pass a collection of names, e.g. ('stubarchive',)"
+    )
+    assert _refusal(fetchable="per-stub", fetchable_prefixes="stub") == (
+        "source 'stub' gives fetchable_prefixes as the string 'stub'; "
+        "pass a collection of names, e.g. ('stub',)"
+    )
+    assert _refusal(SimpleNamespace(PREFIXES="stub")) == (
+        "source 'stub' gives PREFIXES as the string 'stub'; "
+        "pass a collection of names, e.g. ('stub',)"
+    )
+    # positive controls: each as a one-name tuple builds, as the names it says
+    row = _row(
+        SimpleNamespace(PREFIXES=("stub",)),
+        aliases=("stubarchive",),
+        fetchable="per-stub",
+        fetchable_prefixes=("stub",),
+    )
+    assert row.aliases == frozenset({"stubarchive"})
+    assert row.prefixes == row.fetchable_prefixes == frozenset({"stub"})
+
+
+def test_a_source_with_no_prefix_is_refused() -> None:
+    """A row no id prefix routes to: resolve can never reach it, and a discovery-only one
+    passed every other check."""
+    assert _refusal(SimpleNamespace(PREFIXES=()), fetchable=False) == (
+        "source 'stub' declares no id prefix — no id would route to it"
+    )
+    assert _row(SimpleNamespace(PREFIXES=("stub",)), fetchable=False).prefixes == {"stub"}
+
+
+def test_discovery_only_with_an_empty_fetchable_prefixes_builds() -> None:
+    """``fetchable=False`` with ``fetchable_prefixes=()`` says the same thing twice; it was
+    refused as "contradictory input". Naming a prefix is still a contradiction."""
+    assert _row(fetchable=False, fetchable_prefixes=()).fetchable_prefixes == frozenset()
+    assert _refusal(fetchable=False, fetchable_prefixes=("stub",)) == (
+        "source 'stub' is declared fetchable=False but also names fetchable_prefixes=['stub']"
+    )
+
+
+def test_a_default_licence_comes_with_its_citation() -> None:
+    """``default_license`` is set "always with the citation" (``SourceSpec``): it is a claim
+    about someone else's data. Without one, ``license_compat`` assessed the record under a
+    policy it called "unspecified"; a citation without a licence was dropped silently."""
+    assert _refusal(default_license="CC0-1.0") == (
+        "source 'stub' sets default_license='CC0-1.0' without default_license_policy, "
+        "or a policy without a licence — a blanket licence is always cited"
+    )
+    assert _refusal(default_license_policy="Stub policy — https://example.org/p") == (
+        "source 'stub' sets default_license=None without default_license_policy, "
+        "or a policy without a licence — a blanket licence is always cited"
+    )
+    # positive controls: both, and neither
+    row = _row(default_license="CC0-1.0", default_license_policy="Stub — https://example.org")
+    assert (row.default_license, row.default_license_policy) == (
+        "CC0-1.0",
+        "Stub — https://example.org",
+    )
+    assert _row().default_license is None
