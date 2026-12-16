@@ -8,6 +8,7 @@ holds only because the generator never reached the interesting path fails.
 
 from __future__ import annotations
 
+import re
 import string
 
 import pytest
@@ -186,30 +187,56 @@ _STEWARD_PATHS = [
     "opendatacommons.org/licenses/by/1-0/",
     "www.nationalarchives.gov.uk/doc/open-government-licence/version/3/",
 ]
-# What a URL's path may hold besides the characters that open a URL in prose: anything that
-# is not whitespace.
-_PATH_JUNK = st.text(
-    st.characters(
-        blacklist_categories=["Cs"],
-        blacklist_characters="".join(lc._URL_MAY_FOLLOW),
-    ).filter(lambda c: not c.isspace()),
+# Another URL, then anything without whitespace, then a steward URL: whatever sits between
+# them, the steward URL is inside the other one. The other URL may have a path, a bare host,
+# or a host the scanner cannot read as one (localhost).
+_OTHER_URLS = [
+    "https://evil.example.com/",
+    "https://evil.example.com",
+    "evil.example.com",
+    "https://localhost",
+]
+_JUNK = st.text(
+    st.characters(blacklist_categories=["Cs"]).filter(lambda c: not c.isspace()),
     max_size=6,
 )
 
 
+def _on_a_steward(host: str) -> bool:
+    return any(
+        host == d or host.endswith("." + d)
+        for d in ("creativecommons.org", "opendatacommons.org", "nationalarchives.gov.uk")
+    )
+
+
 @_FAST
-@given(_PATH_JUNK, st.sampled_from(_STEWARD_PATHS), st.sampled_from(["", "https://"]))
-@example(",", _STEWARD_PATHS[0], "")
-@example("\\", _STEWARD_PATHS[0], "")
-@example(":8080/", _STEWARD_PATHS[0], "")
-@example("é", _STEWARD_PATHS[0], "")
+@given(
+    st.sampled_from(_OTHER_URLS),
+    _JUNK,
+    st.sampled_from(_STEWARD_PATHS),
+    st.sampled_from(["", "https://"]),
+)
+@example("https://evil.example.com/", ",", _STEWARD_PATHS[0], "")
+@example("https://evil.example.com/", "\\", _STEWARD_PATHS[0], "")
+@example("https://evil.example.com/", ":8080/", _STEWARD_PATHS[0], "")
+@example("https://", "\u00e9", _STEWARD_PATHS[0], "")
+@example("evil.example.com", ":", _STEWARD_PATHS[0], "")
+@example("evil.example.com", "(", _STEWARD_PATHS[0], "")
+@example("https://localhost", "(", _STEWARD_PATHS[0], "")
+@example("https://evil.example.com/", "x)(", _STEWARD_PATHS[0], "")
 def test_a_steward_url_inside_another_url_is_never_read(
-    junk: str, steward: str, scheme: str
+    other: str, junk: str, steward: str, scheme: str
 ) -> None:
-    """Whatever follows another host's URL without a break, a licence steward's URL inside
-    it is part of that URL: no steward host is seen, no licence is read, nothing is allowed."""
-    text = f"https://evil.example.com/{junk}{scheme}{steward}"
-    assert set(lc.url_hosts(text)) <= {"evil.example.com"}, text
+    """Whatever follows another URL without a break, a licence steward's URL after it is
+    part of that URL: no steward host is seen, no licence is read, nothing is allowed.
+
+    Left out: a host with no path followed by junk that carries the host on (nothing, or a
+    host character). Then the two make ONE host, and ``evil.example.comwww.nationalarchives
+    .gov.uk`` is a real subdomain of the steward's, so reading it as the steward is right."""
+    if not other.endswith("/") and re.match(r"[a-z0-9.-]|\Z", junk, re.I):
+        return
+    text = f"{other}{junk}{scheme}{steward}"
+    assert not any(_on_a_steward(h) for h in lc.url_hosts(text)), text
     assert lc.normalize_spdx(text) is None, text
     assert lc.identify_cc_family(text) is None, text
     assert all(lc.check(text, use).verdict != "ALLOW" for use in _INTENTS)

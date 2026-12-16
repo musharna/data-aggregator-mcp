@@ -600,7 +600,9 @@ _URLISH_RE = re.compile(
 # ",;)]" (the path ends there and goes on), "\" (a path separator in an http URL), "/"
 # after a port, and a letter, digit or "_" (the host goes on: "écreativecommons.org" is a
 # different, registrable domain). A character not listed here costs a REVIEW, never a
-# fabricated licence. See _token_is_a_real_host.
+# fabricated licence. See _token_is_a_real_host. A listed character is necessary, not
+# enough: ":" or "(" may also be what the scanner left of another URL, which is
+# _begins_inside_another_url's question.
 _URL_MAY_FOLLOW = frozenset("\"'`(<[>:“‘«")
 
 # A licence identifier is short. Past this, we are looking at a licence TEXT, and scanning
@@ -650,6 +652,31 @@ def _token_is_a_real_host(text: str, start: int, end: int) -> bool:
     return start == 0 or text[start - 1].isspace() or text[start - 1] in _URL_MAY_FOLLOW
 
 
+_WHITESPACE_RE = re.compile(r"\s")
+
+
+def _in_the_run_before(scanned: str, at: int, start: int) -> bool:
+    """True when position *at* lies in the whitespace-free run that ends at *start*."""
+    return at >= 0 and _WHITESPACE_RE.search(scanned, at, start) is None
+
+
+def _begins_inside_another_url(scanned: str, start: int, prev_end: int) -> bool:
+    """True when the token at *start* continues a URL that began earlier in its run.
+
+    The character just before a token cannot tell an opening mark in prose
+    (``Licence: (https://creativecommons.org/…)``) from the first byte the scanner left of
+    another URL (``evil.example.com(creativecommons.org/…``, ``evil.example.com:…``): both
+    are ``(`` or ``:``. What tells them apart is the run of non-whitespace text before the
+    token. When the previous scanner match ends in it, or a ``//`` sits in it (an authority
+    whose host the scanner could not read, as in ``https://localhost(…`` or the
+    scheme-relative ``//localhost(…``), the token is part of that URL, never one of its
+    own. A URL of its own is set apart by whitespace.
+    """
+    return _in_the_run_before(scanned, prev_end, start) or _in_the_run_before(
+        scanned, scanned.rfind("//", 0, start), start
+    )
+
+
 def _urls(text: str) -> list[tuple[str, str]]:
     """``(host, path)`` of every URL-ish token in *text*, host lowercased.
 
@@ -657,11 +684,18 @@ def _urls(text: str) -> list[tuple[str, str]]:
     scheme (``creativecommons.org/publicdomain/zero/1.0``), or prose that merely
     mentions one. All three need to work, which is why this scans for tokens rather
     than parsing the whole string as a single URL — and why each token has to be checked
-    against its neighbours before it counts as a host (``_token_is_a_real_host``).
+    against what comes before it (``_begins_inside_another_url``) and its neighbours
+    (``_token_is_a_real_host``) before it counts as a host.
     """
     urls: list[tuple[str, str]] = []
-    for m in _URLISH_RE.finditer(text[:_MAX_SCAN_CHARS]):
-        if not _token_is_a_real_host(text, m.start(), m.end()):
+    scanned = text[:_MAX_SCAN_CHARS]
+    # Where the previous match ended, accepted or not. -1 is "nowhere", as rfind says it; any
+    # other negative reads the same, so a mutant of the literal is equivalent.
+    prev_end = -1  # pragma: no mutate
+    for m in _URLISH_RE.finditer(scanned):
+        inside = _begins_inside_another_url(scanned, m.start(), prev_end)
+        prev_end = m.end()
+        if inside or not _token_is_a_real_host(text, m.start(), m.end()):
             continue
         token = m.group(0)
         candidate = token if "://" in token else "//" + token

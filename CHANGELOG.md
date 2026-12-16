@@ -169,9 +169,11 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   counted as a host when the scanner stopped short of it at `,`, `;`, `)`, `]`, `\`, a
   port, or a letter, digit or `_` that continues the host
   (`https://evil.example.com/x,creativecommons.org/licenses/by/4.0/`,
-  `https://écreativecommons.org/…`). A licence is now read only from the path of a URL
-  whose own host is the steward's, and a URL counts only when it stands on its own:
-  at the start, after whitespace, or after an opening quote, bracket or `:`.
+  `https://écreativecommons.org/…`, `evil.example.com:creativecommons.org/…`,
+  `evil.example.com(creativecommons.org/…`). A licence is now read only from the path of
+  a URL whose own host is the steward's, and a URL counts only when it stands on its
+  own: at the start, or after whitespace or an opening quote, bracket or `:`, with no
+  other URL earlier in the same whitespace-free run.
 - **`operate`'s `head`, `sql` and `peek` stop downloading a source at the 100 MB
   ceiling.** The ceiling was checked against the size the server declares, and the
   download that followed had no limit, so a source that declared no size, or whose

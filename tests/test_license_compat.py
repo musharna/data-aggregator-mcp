@@ -1553,6 +1553,17 @@ def test_the_userinfo_check_reads_to_the_scan_cap_and_no_further() -> None:
         # The token is the tail of a longer host the scanner could not read whole.
         "https://écreativecommons.org/licenses/by/4.0/",
         "https://x_creativecommons.org/licenses/by/4.0/",
+        # An opening mark that is really the first byte the scanner left of another URL's
+        # authority or path: the run before the token began another URL.
+        "evil.example.com:creativecommons.org/licenses/by/4.0/",
+        "evil.example.com(creativecommons.org/licenses/by/4.0/)",
+        'evil.example.com"creativecommons.org/licenses/by/4.0/"',
+        "evil.example.com<creativecommons.org/licenses/by/4.0/>",
+        "evil.example.com:https://creativecommons.org/licenses/by/4.0/",
+        "https://evil.example.com:creativecommons.org/licenses/by/4.0/",
+        "https://localhost(creativecommons.org/licenses/by/4.0/",
+        "//localhost(creativecommons.org/licenses/by/4.0/",
+        "https://evil.example.com/x)(creativecommons.org/licenses/by/4.0/",
     ],
 )
 def test_a_licence_is_read_only_from_a_url_on_the_licence_host(spoofed: str) -> None:
