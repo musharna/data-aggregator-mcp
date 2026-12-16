@@ -31,20 +31,23 @@ _OPENSSL_3_0_REFUSED = (
 )
 # httpx upper-cases the method, so "get" would send the same request.
 _GET = "GET"
-_ARTICLE_ID = re.compile(r"figshare\.(\d+)")
+# Article ids and versions are ASCII integers, so every pattern here reads ``[0-9]``:
+# ``\d`` also matches Arabic-Indic, fullwidth and every other Unicode digit, which were
+# sent percent-encoded as an id and their 404 reported as a withdrawn article.
+_ARTICLE_ID = re.compile(r"figshare\.([0-9]+)")
 # Institutional portals: the id is the final all-digit segment, after a dot or the prefix
 # slash, before an optional ``.vN`` version suffix. Only reached for DOIs DataCite
 # attributes to a figshare client or whose landing page is a Figshare portal's.
-_TRAILING_ID = re.compile(r"[./](\d+)(?:\.v\d+)?$", re.IGNORECASE)
+_TRAILING_ID = re.compile(r"[./]([0-9]+)(?:\.v[0-9]+)?$", re.IGNORECASE)
 # ``10.6084/m9.figshare.c.8708104.v1``, ``10.25383/city.c.8323077``, and straight after
 # the prefix on some portals (``10.17034/c.8718502``, Queen's Belfast): a collection id
 # (its own id space), which /articles answers with 404 or with some unrelated article.
-_COLLECTION = re.compile(r"[./]c\.\d+(?:\.v\d+)?$", re.IGNORECASE)
-_VERSION = re.compile(r"\.v(\d+)$", re.IGNORECASE)
+_COLLECTION = re.compile(r"[./]c\.[0-9]+(?:\.v[0-9]+)?$", re.IGNORECASE)
+_VERSION = re.compile(r"\.v([0-9]+)$", re.IGNORECASE)
 # The article id a portal page ends with, before its optional version: older portal DOIs
 # do not carry one (Monash's ``10.4225/03/58b649e4e0755`` is article 4705483 at
 # ``bridges.monash.edu/articles/thesis/<slug>/4705483/1``, 5 of 200 sampled 2026-10-17).
-_PAGE_ARTICLE_ID = re.compile(r"/articles/[^/\s]+/[^/\s]+/(\d+)(?:/\d+)?/?$")
+_PAGE_ARTICLE_ID = re.compile(r"/articles/[^/\s]+/[^/\s]+/([0-9]+)(?:/[0-9]+)?/?$")
 
 logger = logging.getLogger(__name__)
 

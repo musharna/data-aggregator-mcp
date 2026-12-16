@@ -239,6 +239,11 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   names the process's OpenSSL and says to run the server under a Python with a newer
   OpenSSL (a uv-managed Python works). On another OpenSSL it reports the refusal
   without a cause.
+- **A Figshare DOI or landing page with non-ASCII digits names no article.** The id
+  and version were read with `\d`, which matches Arabic-Indic, fullwidth and every
+  other Unicode digit, so such a DOI asked Figshare for `/articles/%D9%A1%D9%A2…` and
+  its 404 was reported as an article "withdrawn or removed upstream". Only ASCII digits
+  are read as an id or version now; such a DOI lists no files and asks Figshare nothing.
 - **OpenAIRE publication search and resolve work again.** OpenAIRE retired Graph
   API v1, which answered HTTP 405 to every request from 2026-11-25, so every
   `literature` search reported `literature/openaire` as failed and every
