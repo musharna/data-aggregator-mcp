@@ -583,15 +583,21 @@ async def test_model_endpoints_are_off_when_the_base_is_unset_or_empty(monkeypat
             monkeypatch.setenv("EMBEDDING_API_KEY", "sk-2")
             assert llm._config() is None and embeddings._config() is None
             assert embeddings.is_configured() is False
-            assert await llm.complete_json(client, system="s", user="u") is None
-            assert await embeddings.embed(client, ["q"]) is None
+            assert (await llm.complete_json(client, system="s", user="u")) == (
+                None,
+                "no LLM endpoint configured (LLM_API_BASE is unset)",
+            )
+            assert (await embeddings.embed(client, ["q"])) == (
+                None,
+                "no embedding endpoint configured (EMBEDDING_API_BASE is unset)",
+            )
         assert seen == []
         # Positive control: a base turns both on.
         monkeypatch.setenv("LLM_API_BASE", "http://models.example/v1")
         monkeypatch.setenv("EMBEDDING_API_BASE", "http://models.example/v1")
         assert embeddings.is_configured() is True
-        assert await llm.complete_json(client, system="s", user="u") == {"ok": 1}
-        assert await embeddings.embed(client, ["q"]) == [[1.0, 0.0]]
+        assert (await llm.complete_json(client, system="s", user="u")) == ({"ok": 1}, None)
+        assert (await embeddings.embed(client, ["q"])) == ([[1.0, 0.0]], None)
     assert [str(r.url) for r in seen] == [
         "http://models.example/v1/chat/completions",
         "http://models.example/v1/embeddings",
@@ -609,15 +615,15 @@ async def test_model_endpoint_defaults_slashes_and_optional_key(monkeypatch) -> 
                     monkeypatch.delenv(name, raising=False)
                 else:
                     monkeypatch.setenv(name, key)
-            assert await llm.complete_json(client, system="s", user="u") == {"ok": 1}
-            assert await embeddings.embed(client, ["q"]) == [[1.0, 0.0]]
+            assert (await llm.complete_json(client, system="s", user="u")) == ({"ok": 1}, None)
+            assert (await embeddings.embed(client, ["q"])) == ([[1.0, 0.0]], None)
         # Positive control: a key and a model are sent as given.
         monkeypatch.setenv("LLM_API_KEY", "sk-llm")
         monkeypatch.setenv("EMBEDDING_API_KEY", "sk-emb")
         monkeypatch.setenv("LLM_MODEL", "llama3.1")
         monkeypatch.setenv("EMBEDDING_MODEL", "nomic-embed-text")
-        assert await llm.complete_json(client, system="s", user="u") == {"ok": 1}
-        assert await embeddings.embed(client, ["q"]) == [[1.0, 0.0]]
+        assert (await llm.complete_json(client, system="s", user="u")) == ({"ok": 1}, None)
+        assert (await embeddings.embed(client, ["q"])) == ([[1.0, 0.0]], None)
     sent = [
         (str(r.url), r.headers.get("authorization"), json.loads(r.content)["model"]) for r in seen
     ]
@@ -643,9 +649,9 @@ async def test_an_empty_llm_model_falls_back_to_the_default(monkeypatch) -> None
     monkeypatch.setenv("LLM_API_BASE", "http://models.example/v1")
     async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
         monkeypatch.delenv("LLM_MODEL", raising=False)  # positive control: unset
-        assert await llm.complete_json(client, system="s", user="u") == {"ok": 1}
+        assert (await llm.complete_json(client, system="s", user="u")) == ({"ok": 1}, None)
         monkeypatch.setenv("LLM_MODEL", "")
-        assert await llm.complete_json(client, system="s", user="u") == {"ok": 1}
+        assert (await llm.complete_json(client, system="s", user="u")) == ({"ok": 1}, None)
     assert [json.loads(r.content)["model"] for r in seen] == ["gpt-4o-mini", "gpt-4o-mini"]
 
 
@@ -660,9 +666,9 @@ async def test_an_empty_embedding_model_falls_back_to_the_default(monkeypatch) -
     monkeypatch.setenv("EMBEDDING_API_BASE", "http://models.example/v1")
     async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
         monkeypatch.delenv("EMBEDDING_MODEL", raising=False)  # positive control: unset
-        assert await embeddings.embed(client, ["q"]) == [[1.0, 0.0]]
+        assert (await embeddings.embed(client, ["q"])) == ([[1.0, 0.0]], None)
         monkeypatch.setenv("EMBEDDING_MODEL", "")
-        assert await embeddings.embed(client, ["q"]) == [[1.0, 0.0]]
+        assert (await embeddings.embed(client, ["q"])) == ([[1.0, 0.0]], None)
     assert [json.loads(r.content)["model"] for r in seen] == [
         "text-embedding-3-small",
         "text-embedding-3-small",
@@ -686,8 +692,11 @@ async def test_a_model_base_that_is_not_an_http_url_is_skipped_with_its_name(
     monkeypatch.setenv("EMBEDDING_API_BASE", base)
     async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
         with caplog.at_level(logging.WARNING):
-            assert await llm.complete_json(client, system="s", user="u") is None
-            assert await embeddings.embed(client, ["q"]) is None
+            assert (await llm.complete_json(client, system="s", user="u")) == (
+                None,
+                f"LLM_API_BASE is {why}",
+            )
+            assert (await embeddings.embed(client, ["q"])) == (None, f"EMBEDDING_API_BASE is {why}")
         assert seen == []
         assert caplog.messages == [
             f"query understanding skipped: LLM_API_BASE is {why}",
@@ -695,7 +704,7 @@ async def test_a_model_base_that_is_not_an_http_url_is_skipped_with_its_name(
         ]
         # Positive control: the same client reaches a well-formed base.
         monkeypatch.setenv("LLM_API_BASE", "http://models.example/v1")
-        assert await llm.complete_json(client, system="s", user="u") == {"ok": 1}
+        assert (await llm.complete_json(client, system="s", user="u")) == ({"ok": 1}, None)
     assert len(seen) == 1
 
 
