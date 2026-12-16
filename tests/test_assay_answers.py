@@ -146,6 +146,54 @@ async def test_a_doc_missing_an_optional_field_is_read(body, synonyms):
     assert len(sent) == 1
 
 
+# ``is_obsolete`` is requested in ``_ols._QUERY``'s fieldList and read by every OLS lookup,
+# but ``_ols._is_doc`` does not check its type, so a non-boolean one is read for its
+# truthiness: ``"false"`` or ``1`` makes the doc obsolete and the lookup "no match",
+# cached for an hour, against the CHANGELOG ("a wrong-typed field is ... no longer
+# remembered as 'no match' for an hour"). The fix belongs in ``_ols._is_doc`` (shared with
+# anatomy and chemistry), outside this module's review; remove the xfail with it.
+_KNOWN_GAP = pytest.mark.xfail(
+    strict=True,
+    raises=pytest.fail.Exception,  # "DID NOT RAISE": read as a match-less answer instead
+    reason="_ols._is_doc does not check is_obsolete's type",
+)
+_OBSOLETE = {
+    "string false": pytest.param("false", marks=_KNOWN_GAP),
+    "string x": pytest.param("x", marks=_KNOWN_GAP),
+    "number one": pytest.param(1, marks=_KNOWN_GAP),
+    "list": pytest.param([False], marks=_KNOWN_GAP),
+    "object": pytest.param({"x": 1}, marks=_KNOWN_GAP),
+}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("value", _OBSOLETE.values(), ids=_OBSOLETE.keys())
+async def test_a_wrong_typed_is_obsolete_is_an_outage_and_is_not_cached(value):
+    sent: list[httpx.Request] = []
+    body = _with_doc(is_obsolete=value)
+    async with _serving(sent, body, body, CHIPSEQ) as c:
+        with pytest.raises(UpstreamUnavailableError):
+            await assay.resolve_edam(c, "ChIP-seq")
+        info = await assay.resolve_edam(c, "ChIP-seq")
+    assert info is not None and info.edam_id == "EDAM:topic_3169"
+    assert len(sent) == 3
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("value", "found"), [(False, True), (None, True), (True, False)])
+async def test_a_boolean_or_null_is_obsolete_is_read(value, found):
+    # Positive control for the test above: the types OLS really sends are read, and an
+    # obsolete term is a cached no-match (one request for two lookups).
+    sent: list[httpx.Request] = []
+    async with _serving(sent, _with_doc(is_obsolete=value)) as c:
+        first = await assay.resolve_edam(c, "ChIP-seq")
+        second = await assay.resolve_edam(c, "chip-seq")
+    assert first == second
+    assert (first is not None) is found
+    assert first is None or first.edam_id == "EDAM:topic_3169"
+    assert len(sent) == 1
+
+
 _JSON_VALUES = [None, True, 0, 1.5, "", "x", [], ["x"], [1], {}, {"x": 1}]
 
 
