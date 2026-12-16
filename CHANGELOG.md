@@ -51,6 +51,11 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **A cursor carrying `"variants": null` is refused as a corrupt cursor.** `search`
+  took the multi-query path on the key alone and failed with a bare `TypeError`
+  ("object of type 'NoneType' has no len()") instead of the `ValidationError` every
+  other malformed cursor gets. No search writes that state; only an edited or
+  corrupted cursor could carry it.
 - **An EBI OLS term whose obsolete flag is not a true/false value is an outage, not
   "no match".** `tissue=`, `chemical=` and `assay=` skip a term OLS flags obsolete,
   and read any non-empty flag as set, so an answer whose `is_obsolete` was `"false"`,
