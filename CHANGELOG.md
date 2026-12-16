@@ -281,6 +281,24 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `ValidationError`. Each is now retried, then reported as `UpstreamUnavailableError`
   naming the CELLxGENE call. Search still drops a row that is not an object or names
   no collection.
+- **An RO-Crate's `datePublished` is always a four-digit year.** A record from before
+  the year 1000 got `"999"`, and one whose source gave the placeholder date
+  `0001-01-01` got `"1"`, which rocrate-validator's RO-Crate 1.1 profile refuses
+  (REQUIRED check 8.4) because ISO 8601 writes a year in four digits. Such a year is
+  now written `"0999"` or `"0001"`, in `resolve(format="ro-crate")` and in the
+  `format="provenance"` dossier built on it. A year no four digits can hold (0, a
+  negative year, one past 9999) is treated as no year: the crate's own date stands in.
+- **An RO-Crate never names a blank licence.** A record whose licence was only
+  whitespace got a licence entity named `"  "` and described as "Licence as zenodo
+  states it", while the licence verdict of the same `resolve` called it "licence not
+  stated". It now gets "No licence stated", as a record with no licence does. A blank
+  description likewise gets the stand-in that names the source and id. A licence or
+  description with text is kept exactly as stated.
+- **An RO-Crate lists a file once.** A record listing one file twice (the same URL,
+  or the same name where there is no URL) got two `File` entries with one `@id` and
+  two `hasPart` references, so the graph was not flattened as RO-Crate 1.1 requires
+  and a JSON-LD reader merged them into one file with two names. The first listing is
+  now the file's one entry, as the first of two authors with one ORCID already was.
 - **A NASA CMR collection's DOI is the bare DOI in every spelling, and its licence
   is found past a Creative Commons page that names none.** A DOI written
   `doi: 10.5067/…` kept the space as its first character, and one written
