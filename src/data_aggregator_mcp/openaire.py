@@ -41,13 +41,15 @@ _ESCAPE_ALL = ""  # quote(safe=...): an id is one path segment, so even "/" is e
 # and their answers failed the record check as an OpenAIRE outage. No record id is one.
 _DOT_SEGMENTS = frozenset({".", ".."})
 
-# A tag opens as an HTML tokenizer reads one: "<" then a letter ("<i>", "</jats:p>"), or
-# "<!" / "<?" then a non-space (a comment, a declaration). "p < 0.05" and "x<0.5" are
-# text: `<[^>]+>` took everything from such a "<" to the next ">" as one tag. The body
-# stops at the next "<" too, so a stray "<" cannot swallow the real tag after it, and each
-# scan ends there. A stripped tag leaves a space, which opens no tag after a "<", "</",
-# "<!" or "<?" before it, so stripping twice changes nothing ("<?<?>>" stays as it is).
-_TAG = re.compile(r"<(?:/?[A-Za-z]|[!?][^\s<>])[^<>]*>")
+# A tag is read as an HTML tokenizer reads one: it opens with "<" then a letter ("<i>",
+# "</jats:p>"), "<!" or "<?" (a comment, a declaration), and runs to the first ">", any
+# "<" inside included (``<a<b>`` is one tag). "p < 0.05" and "x<0.5" open nothing:
+# `<[^>]+>` took everything from such a "<" to the next ">" as one tag. A body that
+# stopped at "<" instead left an open with no close behind ("<a" of "<a<b>b>"), and the
+# space its stripped neighbour left joined it to the next ">" as a new tag ("<a b>").
+# Here an open that is not stripped has no ">" after it at all, so nothing it leaves can
+# close: stripping twice changes nothing.
+_TAG = re.compile(r"<(?:/?[A-Za-z]|[!?])[^>]*>")
 _WS = re.compile(r"\s+")
 
 # The Graph API's four research-product types, each also a DataResource kind. Search
@@ -76,7 +78,11 @@ _ACCESS_FIELDS = {"label": str}
 
 
 def _strip_tags(text: str) -> str:
-    return _WS.sub(" ", _TAG.sub(" ", text)).strip()
+    # Nothing after the last ">" can be a tag, so the pattern runs only up to it: there,
+    # every open finds its ">" at the first it meets and each scan ends at one, where over
+    # the whole text each unclosed "<a" of "<a<a<a..." scanned to the end (quadratic).
+    closed = text.rfind(">") + 1
+    return _WS.sub(" ", _TAG.sub(" ", text[:closed]) + text[closed:]).strip()
 
 
 def _typed(item: object, kinds: Mapping[str, type]) -> bool:

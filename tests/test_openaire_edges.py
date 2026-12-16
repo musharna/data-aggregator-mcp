@@ -203,11 +203,29 @@ async def test_a_negative_hit_count_is_an_outage_not_a_total():
         assert await openaire.search(c, "q") == (0, [])
 
 
-@pytest.mark.parametrize("raw", ["<?<?>>", "<!<!-- c -->>", "a <? b"])
-def test_stripping_reaches_a_fixed_point(raw):
-    """Found by the Hypothesis property: "<?<?>>" stripped to "<? >", itself a tag, so a
-    second strip changed it again. "<!" and "<?" open a tag only before a non-space."""
+@pytest.mark.parametrize(
+    ("raw", "read"),
+    [
+        ("<?<?>>", ">"),
+        ("<!<!-- c -->>", ">"),
+        ("a <? b", "a <? b"),
+        # Review finding on #457: an unclosed open ("<a", "</a", "<?a") before a stripped
+        # tag met the space it left and the ">" after it, and became a tag: "<a b>".
+        ("<a<b>b>", "b>"),
+        ("</a<b>b>", "b>"),
+        ("<a<!c>b>", "b>"),
+        ("<?a<b>c>", "c>"),
+        ("<a<b>>", ">"),
+        ("x <a<i>y</i> z", "x y z"),
+    ],
+)
+def test_stripping_reaches_a_fixed_point(raw, read):
+    """A tag runs from its open to the first ">", "<" included, as an HTML tokenizer
+    reads ``<a<b>``. A body that stopped at "<" left the open behind, and the space a
+    stripped tag leaves joined it to a later ">": "<?<?>>" became "<? >", then the
+    guard for that shape missed "<a<b>b>" becoming "<a b>"."""
     once = openaire._strip_tags(raw)
+    assert once == read
     assert openaire._TAG.search(once) is None
     assert openaire._strip_tags(once) == once
     # Control: a comment and a processing instruction are still markup.

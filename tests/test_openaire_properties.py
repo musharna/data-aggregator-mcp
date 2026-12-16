@@ -68,6 +68,13 @@ _tags = st.sampled_from(
     ["<i>", "</i>", "<jats:p>", "</jats:p>", "<br/>", '<a href="x">', "<!-- c -->", "<?xml?>"]
 )
 _markupish = st.text(st.sampled_from("<>/!?ab =\"'\n"), max_size=40)
+# Tag opens, closes, whole tags and text as tokens, so nesting an unclosed open before a
+# tag ("<a" + "<b>" + "b>") is a few draws, not a character-level coincidence: 200
+# character-level examples never drew "<a<b>b>" (review finding on #457).
+_fragments = st.lists(
+    st.sampled_from(["<a", "</a", "<!", "<?", "<?a", "<", "<b>", "</b>", ">", "b>", " ", "x"]),
+    max_size=10,
+).map("".join)
 
 
 @_SETTINGS
@@ -87,9 +94,13 @@ def test_stripping_tags_keeps_the_words_between_them(pieces, tail):
 
 
 @_SETTINGS
-@given(st.one_of(_markupish, st.text(max_size=40)))
+@given(st.one_of(_fragments, _markupish, st.text(max_size=40)))
 @example("<<a>b>")
 @example("a < b <i>c</i>")
+@example("<?<?>>")
+@example("<a<b>b>")
+@example("</a<b>b>")
+@example("<?a<b>c>")
 def test_stripped_text_holds_no_tag_and_strips_to_itself(text):
     out = openaire._strip_tags(text)
     assert openaire._TAG.search(out) is None
