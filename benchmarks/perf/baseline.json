@@ -15,6 +15,7 @@
    "_merge.py:interleave": 4,
    "_merge.py:interleave.<locals>.<genexpr>": 4,
    "_mirror.py:_dedup_by": 4,
+   "_mirror.py:_doi_key": 370,
    "_mirror.py:dedup_by_deposit": 4,
    "_mirror.py:deposit_key": 370,
    "_mirror.py:deposit_key.<locals>.<genexpr>": 220,
@@ -133,7 +134,7 @@
    "zenodo.py:_opt": 900,
    "zenodo.py:search": 12
   },
-  "calls_total": 13508,
+  "calls_total": 13878,
   "http": {
    "api.datacite.org": 16,
    "zenodo.org": 12
@@ -352,6 +353,7 @@
    "_merge.py:interleave": 1,
    "_merge.py:interleave.<locals>.<genexpr>": 1,
    "_mirror.py:_dedup_by": 1,
+   "_mirror.py:_doi_key": 248,
    "_mirror.py:dedup_by_deposit": 1,
    "_mirror.py:deposit_key": 248,
    "_mirror.py:deposit_key.<locals>.<genexpr>": 164,
@@ -478,7 +480,7 @@
    "zenodo.py:_opt": 450,
    "zenodo.py:search": 3
   },
-  "calls_total": 7282,
+  "calls_total": 7530,
   "http": {
    "api.datacite.org": 4,
    "huggingface.co": 1,
