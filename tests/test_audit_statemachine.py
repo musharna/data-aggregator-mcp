@@ -184,13 +184,6 @@ async def test_the_ncbi_schedules_move_to_per_process_pacing_is_one_way(tmp_path
     assert (broken._local.rate, broken._local.capacity) == (4.0, 1.0)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "SharedSchedule's per-process fallback paces on the wall clock with no "
-        "_MAX_AHEAD guard: a clock stepped back N seconds stalls the next NCBI request ~N s"
-    ),
-)
 async def test_a_wall_clock_step_back_does_not_stall_the_per_process_ncbi_fallback(tmp_path):
     # Positive control: the shared schedule treats a slot far ahead of a clock that
     # jumped back as a broken clock, not a queue, and grants the request at once.

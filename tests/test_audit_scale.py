@@ -102,11 +102,6 @@ def test_balance_query_without_quotes_does_no_index_comparisons(monkeypatch) -> 
     assert calls == 1
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="balance_query tests each character's index against the LIST of quote "
-    "positions, so its work grows as length x quotes (quadratic in a quoted query)",
-)
 def test_balance_query_work_is_linear_in_quotes(monkeypatch) -> None:
     # Positive control: one quoted phrase comes back as written, in a handful of
     # comparisons (one per quote position the scan meets).

@@ -127,11 +127,6 @@ def test_year_from_reads_the_leading_year_of_each_upstream_format(
     assert year_from(value, "1999-01-01") == (1999 if year is None else year)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="year_from: str.isdigit() accepts superscript digits that int() rejects, so a "
-    "date like '²⁰²⁴-01-01' raises ValueError out of the adapter's _normalize",
-)
 def test_a_date_in_superscript_digits_does_not_crash_normalize() -> None:
     doc = {
         "identifier": "doi:10.5063/F1X",

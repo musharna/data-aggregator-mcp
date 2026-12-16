@@ -77,11 +77,6 @@ def _shared(a: Any, b: Any) -> list[str]:
 # --- module-level objects handed out by reference ---------------------------------------
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="croissant.render returns the module-level _CONTEXT dict itself as @context, so "
-    "editing one rendered document's @context edits every later rendering",
-)
 def test_croissant_render_does_not_hand_out_the_module_context() -> None:
     snapshot = copy.deepcopy(croissant._CONTEXT)
     try:
