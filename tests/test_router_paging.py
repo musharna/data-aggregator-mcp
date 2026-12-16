@@ -189,7 +189,9 @@ async def test_multi_query_walk_returns_every_record_once(monkeypatch) -> None:
     from unittest.mock import AsyncMock
 
     monkeypatch.delenv("EMBEDDING_API_BASE", raising=False)
-    monkeypatch.setattr(router.query_understanding_mod, "expand", AsyncMock(return_value=["alt"]))
+    monkeypatch.setattr(
+        router.query_understanding_mod, "expand", AsyncMock(return_value=(["alt"], None))
+    )
     held = {q: [_rec(f"zenodo-{q}", i) for i in range(5)] for q in ("orig", "alt")}
 
     async def search(client, q, *, size=10, offset=0):
