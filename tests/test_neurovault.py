@@ -860,3 +860,59 @@ async def test_an_empty_query_pages_the_whole_table_with_one_request(query) -> N
         {"draw": "1", "start": "3", "length": "2", "search[value]": text}
         for text in ("stutter", "")
     ]
+
+
+# --- correctness review 2026-12-15 --------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("authors", "names"),
+    [
+        # positive controls: the forms the module already read right
+        ("Philippe Pinel and Stanislas Dehaene", ["Philippe Pinel", "Stanislas Dehaene"]),
+        ("Ann Lee, Bob Ray and Cy Day", ["Ann Lee", "Bob Ray", "Cy Day"]),
+        ("Ann Lee", ["Ann Lee"]),
+        ("", []),
+        (None, []),
+        # the serial ("Oxford") comma: "and Cy Day" was kept as a name
+        ("Ann Lee, Bob Ray, and Cy Day", ["Ann Lee", "Bob Ray", "Cy Day"]),
+        ("Ann Lee,\nand Bob Ray", ["Ann Lee", "Bob Ray"]),
+        # padding around a name was kept in it
+        (" Ann Lee ,Bob Ray ", ["Ann Lee", "Bob Ray"]),
+        ("Ann Lee ,  Bob Ray,\tCy Day\n", ["Ann Lee", "Bob Ray", "Cy Day"]),
+    ],
+)
+def test_an_author_list_splits_into_trimmed_names_with_no_and(authors, names) -> None:
+    assert neurovault._creators(authors) == [Creator(name=n) for n in names]
+
+
+async def test_an_author_list_with_a_serial_comma_resolves_to_its_names() -> None:
+    """The same split through ``resolve``: the collection's creators, not "and ..."."""
+    body = {**_load("collection_657"), "authors": "Philippe Pinel, Ann Lee, and Stanislas Dehaene"}
+    async with _site() as c:  # positive control: the served "A and B" list
+        assert [a.name for a in (await neurovault.resolve(c, "neurovault:657")).creators] == [
+            "Philippe Pinel",
+            "Stanislas Dehaene",
+        ]
+    async with _site(**{"/api/collections/657/": httpx.Response(200, json=body)}) as c:
+        r = await neurovault.resolve(c, "neurovault:657")
+    assert [a.name for a in r.creators] == ["Philippe Pinel", "Ann Lee", "Stanislas Dehaene"]
+
+
+async def test_a_number_too_long_to_be_a_collection_is_malformed_not_an_http_error() -> None:
+    """A collection number is a database integer: one of 70,000 digits named no collection
+    and was put into the URL whole, so httpx refused to build the request and its bare
+    ``InvalidURL`` escaped ``resolve`` (and the router) instead of a ``NotFoundError``."""
+    seen: list[httpx.Request] = []
+    async with _site(seen) as c:
+        assert (await neurovault.resolve(c, "neurovault:657")).id == "neurovault:657"  # control
+        with pytest.raises(NotFoundError, match=r"^\[NotFoundError\] NeuroVault has no collection"):
+            await neurovault.resolve(c, "neurovault:" + "9" * 20)  # the longest still asked
+        seen.clear()
+        for digits in (70_000, 21):
+            with pytest.raises(NotFoundError, match=r"^\[NotFoundError\] malformed NeuroVault id"):
+                await neurovault.resolve(c, "neurovault:" + "9" * digits)
+        router._RESOLVE_CACHE.clear()
+        with pytest.raises(NotFoundError, match=r"malformed NeuroVault id"):
+            await router.resolve(c, "neurovault:" + "9" * 70_000)
+    assert seen == []  # a malformed id asks for nothing

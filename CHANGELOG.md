@@ -51,6 +51,13 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **A NeuroVault collection's authors are its names, not "and ...".** An author list
+  written with a serial comma ("A, B, and C") gave the creator "and C", and spaces
+  around a name were kept in it; both now read as the bare names.
+- **An over-long `neurovault:` number is refused as malformed.** A collection number
+  too long for a URL let httpx's bare `InvalidURL` out of `resolve` instead of a
+  not-found error; a number of more than 20 digits now names no collection and asks
+  nothing of NeuroVault.
 - **A date that starts with superscript digits no longer fails the record.** The
   year reader shared by the omics, PubMed and OpenAIRE adapters took any four
   "digits" (`str.isdigit`), which includes `²⁰²⁶`, then could not convert them, so
