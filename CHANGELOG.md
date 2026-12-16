@@ -51,6 +51,13 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **A Dataverse record whose landing URL is malformed resolves.** A landing URL with
+  a non-numeric port (`https://host:abc/`), or a control character or a broken `xn--`
+  label in its host, failed the whole `resolve` with a bare "Invalid port" or
+  "Invalid A-label"; one with port 0 or 99999, or naming no host (`https://:80/`), was
+  tried three times and reported as an outage. Each is now a malformed landing URL,
+  logged and passed over as a missing one was. A user and password in a landing URL
+  are no longer copied into every listed file URL.
 - **`--transport http` answers on every loopback bind it accepts.** The allowlist a
   loopback bind derives named only `127.0.0.1`, `localhost` and `[::1]` on the port
   given, so three accepted binds refused every request with `421 Invalid Host header`:
