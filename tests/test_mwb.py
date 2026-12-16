@@ -577,3 +577,30 @@ async def test_license_words_naming_nothing_are_no_words(blank):
         "CC-BY-NC-ND-4.0"
     )
     assert (await _resolved(dict(_STUDY_NCND, license="CC BY"))).license is None
+
+
+@pytest.mark.asyncio
+async def test_the_fill_searches_a_term_whose_words_are_all_short():
+    # "LC-MS liver": the term "lc ms" has no word of three letters, so only "liver" was
+    # sent. The every-word search loses nothing by that (a study it keeps names "liver"),
+    # but the some_words fill keeps a study naming "LC-MS" alone, and none was fetched.
+    studies = [
+        _study(
+            study_id="ST000201",
+            analysis_type="GC-MS",
+            study_title="LC-MS profiling of plasma metabolites",
+        ),
+        _study(study_id="ST000202", analysis_type="GC-MS", study_title="Liver lipidomics in mice"),
+        _study(study_id="ST000203", analysis_type="GC-MS", study_title="LC-MS of liver tissue"),
+    ]
+    sent: list[str] = []
+    async with _substring_client(sent, studies) as c:
+        total, recs = await mwb.search(c, "LC-MS liver", some_words=True)
+    assert (total, [r.id for r in recs]) == (2, ["mwb:ST000202", "mwb:ST000201"])
+    assert sorted(sent) == ["lc", "liver"]
+    # Positive control: the every-word search still sends the long word alone, and finds
+    # the study naming both.
+    sent.clear()
+    async with _substring_client(sent, studies) as c:
+        total, recs = await mwb.search(c, "LC-MS liver")
+    assert (total, [r.id for r in recs], sent) == (1, ["mwb:ST000203"], ["liver"])

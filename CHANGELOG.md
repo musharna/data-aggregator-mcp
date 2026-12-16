@@ -56,7 +56,9 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   the Workbench's title search as its words joined by a space, a substring no
   title writing "COVID-19" or "Heat-stress" holds, so those studies were never
   fetched and `mwb` answered 0. Each term's search now sends its longest word,
-  and the term is still required whole of every study kept. A study whose
+  and the term is still required whole of every study kept. The any-word fill
+  sends every term's, short ones too, so a study naming only "LC-MS" of
+  "LC-MS liver" is in it. A study whose
   `license` field is blank or "-" no longer reads as disagreeing with its
   `license_url`: the URL's license is reported. When one word's title search
   fails, the others are cancelled instead of running on after the search has

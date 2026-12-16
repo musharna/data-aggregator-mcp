@@ -58,7 +58,8 @@ ANY_WORD_FILL = True
 FILLS_IN_CODE = True
 # A substring of one or two letters is in most titles, and the answer's cost grows with
 # its size ("metabolomics" 912 studies in 5.9 s, the whole list 91 s; 2026-10-11). Such a
-# word is still required of every study kept; it is sent only when it is all there is.
+# word is still required of every study kept; the every-word search sends it only when it
+# is all there is. The some_words fill sends it: a study it keeps may name that term alone.
 _MIN_SENT = 3
 # The search reads the summaries of every word's matches: the slowest of them decides.
 DEFAULT_TIMEOUT = 60.0
@@ -200,12 +201,16 @@ def _text(s: dict) -> str:
     return _normalize_words(" ".join(v for f in _TEXT_FIELDS if isinstance(v := s.get(f), str)))
 
 
-def _sent(terms: list[str]) -> list[str]:
+def _sent(terms: list[str], *, some_words: bool) -> list[str]:
     """The title searches for ``terms``: each term's longest word, so that every title
-    naming the term holds it as a substring. A word shorter than ``_MIN_SENT`` is sent
-    only when no term has a longer one."""
-    words = [max(_WORD.findall(t), key=len) for t in terms]
-    return list(dict.fromkeys([w for w in words if len(w) >= _MIN_SENT] or words))
+    naming the term holds it as a substring. A study the every-word search keeps names
+    every term, so any one term's search reaches it, and a word shorter than
+    ``_MIN_SENT`` is sent only when no term has a longer one. A study the some_words fill
+    keeps may name one term alone ("LC-MS" in "LC-MS liver"), so every term's is sent."""
+    words = list(dict.fromkeys(max(_WORD.findall(t), key=len) for t in terms))
+    if some_words:
+        return words
+    return [w for w in words if len(w) >= _MIN_SENT] or words
 
 
 async def _pages(client: httpx.AsyncClient, words: list[str]) -> list[list[dict]]:
@@ -242,7 +247,7 @@ async def search(
         raise ValueError(
             f"Metabolomics Workbench search needs a word to look for in titles; {query!r} has none"
         )
-    pages = await _pages(client, _sent(terms))
+    pages = await _pages(client, _sent(terms, some_words=some_words))
     studies = {s["study_id"]: s for page in pages for s in page}
     newest = sorted(studies.values(), key=lambda s: s["study_id"], reverse=True)
     matched = holding_words(newest, lambda s, t: _names(_text(s), t), terms, some_words=some_words)

@@ -154,7 +154,11 @@ def test_every_study_whose_title_names_every_term_is_found_and_nothing_else(stud
 
 @_FAST
 @given(studies=_corpus(), query=_query())
-def test_some_words_keeps_only_studies_naming_some_but_not_every_term(studies, query):
+@example(
+    studies=[_study("ST000201", "LC-MS profiling of plasma"), _study("ST000202", "Liver lipids")],
+    query="LC-MS liver",
+)
+def test_some_words_keeps_every_study_naming_some_but_not_every_term(studies, query):
     terms = query_terms(query)
     (_, every), _ = _search(studies, query, size=mwb.MAX_SIZE)
     (total, some), _ = _search(studies, query, size=mwb.MAX_SIZE, some_words=True)
@@ -162,6 +166,14 @@ def test_some_words_keeps_only_studies_naming_some_but_not_every_term(studies, q
     for r in some:
         named = [t for t in terms if _names(normalize_words(by_id[r.id]["study_title"]), t)]
         assert 0 < len(named) < len(terms), (r.id, named, terms)
+    # And every such study is found: a term whose words are all short ("LC-MS") is
+    # searched too, since a study of the fill may name that term alone (#452 review).
+    partial = {
+        f"mwb:{s['study_id']}"
+        for s in studies
+        if 0 < sum(_names(normalize_words(s["study_title"]), t) for t in terms) < len(terms)
+    }
+    assert {r.id for r in some} == partial and total == len(partial)
     assert not {r.id for r in every} & {r.id for r in some}
     assert len(some) == min(total, mwb.MAX_SIZE)
     # Ordered by how many terms each names, the most first.
