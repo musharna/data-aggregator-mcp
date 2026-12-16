@@ -128,22 +128,21 @@ async def test_ca81efe_a_key_straddling_the_excerpt_cut_leaves_no_character_behi
     monkeypatch.setenv("EMBEDDING_API_BASE", "https://embed.test/v1")
     monkeypatch.setenv("EMBEDDING_API_KEY", key)
     filler = "e" * 150
+    # embed() answers (None, why) and logs the same why; the caller shows it as
+    # errors.semantic, so neither may hold any character of the key.
+    why = f"[UpstreamUnavailableError] embeddings → HTTP 401: {filler}<EMBEDDING_API_KEY> tail"
     async with _answering(httpx.Response(401, text=filler + key + " tail")) as c:
         with caplog.at_level(logging.WARNING, logger="data_aggregator_mcp.embeddings"):
-            assert await embeddings.embed(c, ["a"]) is None
-    assert caplog.messages == [
-        "semantic re-rank skipped: [UpstreamUnavailableError] embeddings → HTTP 401: "
-        f"{filler}<EMBEDDING_API_KEY> tail"
-    ]
+            assert await embeddings.embed(c, ["a"]) == (None, why)
+    assert caplog.messages == [f"semantic re-rank skipped: {why}"]
     assert "Q7" not in caplog.text and "sk-" not in caplog.text
     # Positive control: with no key in it the answer is quoted to exactly 200 characters.
     caplog.clear()
+    plain = "[UpstreamUnavailableError] embeddings → HTTP 401: " + "x" * 200
     async with _answering(httpx.Response(401, text="x" * 300)) as c:
         with caplog.at_level(logging.WARNING, logger="data_aggregator_mcp.embeddings"):
-            assert await embeddings.embed(c, ["a"]) is None
-    assert caplog.messages == [
-        "semantic re-rank skipped: [UpstreamUnavailableError] embeddings → HTTP 401: " + "x" * 200
-    ]
+            assert await embeddings.embed(c, ["a"]) == (None, plain)
+    assert caplog.messages == [f"semantic re-rank skipped: {plain}"]
 
 
 # --- a5912d3 fix(embeddings): keep EMBEDDING_API_KEY out of the re-rank warning ---------
@@ -157,19 +156,20 @@ async def test_a5912d3_an_endpoint_echoing_the_key_is_logged_without_it(
     monkeypatch.setenv("EMBEDDING_API_KEY", key)
     seen: list[httpx.Request] = []
     refusal = httpx.Response(401, text=f"Incorrect API key provided: {key}")
+    why = (
+        "[UpstreamUnavailableError] embeddings → HTTP 401: "
+        "Incorrect API key provided: <EMBEDDING_API_KEY>"
+    )
     async with _answering(refusal, seen=seen) as c:
         with caplog.at_level(logging.WARNING, logger="data_aggregator_mcp.embeddings"):
-            assert await embeddings.embed(c, ["a"]) is None
-    assert caplog.messages == [
-        "semantic re-rank skipped: [UpstreamUnavailableError] embeddings → HTTP 401: "
-        "Incorrect API key provided: <EMBEDDING_API_KEY>"
-    ]
+            assert await embeddings.embed(c, ["a"]) == (None, why)
+    assert caplog.messages == [f"semantic re-rank skipped: {why}"]
     assert key not in caplog.text
     # Positive control: the key is the one sent, and a good answer is read.
     assert seen[0].headers["Authorization"] == f"Bearer {key}"
     ok = httpx.Response(200, json={"data": [{"index": 0, "embedding": [0.5, 1.0]}]})
     async with _answering(ok) as c:
-        assert await embeddings.embed(c, ["a"]) == [[0.5, 1.0]]
+        assert await embeddings.embed(c, ["a"]) == ([[0.5, 1.0]], None)
 
 
 # --- b717e86 fix(operate): hold the source download to the ceiling ----------------------
