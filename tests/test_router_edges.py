@@ -41,7 +41,7 @@ async def test_the_original_query_is_variant_0_even_when_blank(monkeypatch, quer
     boolean source at all, and the echo listed variants that were not the ones searched."""
     monkeypatch.delenv("EMBEDDING_API_BASE", raising=False)
     monkeypatch.setattr(
-        router.query_understanding_mod, "expand", AsyncMock(return_value=["alpha", "beta"])
+        router.query_understanding_mod, "expand", AsyncMock(return_value=(["alpha", "beta"], None))
     )
     seen: dict[str, list[str]] = {"zenodo": [], "huggingface": []}
     monkeypatch.setattr(router, "_ADAPTERS", {n: _adapter([_rec(n, 0)], seen[n]) for n in seen})
@@ -178,7 +178,7 @@ async def test_understand_without_a_keyword_core_searches_the_query_as_written(
     monkeypatch.setattr(
         router.query_understanding_mod,
         "rewrite",
-        AsyncMock(return_value=ParsedRewrite(year_min=2020, confidence=0.5)),
+        AsyncMock(return_value=(ParsedRewrite(year_min=2020, confidence=0.5), None)),
     )
     seen: list[str] = []
     recs = [_rec("zenodo", 0, year=2019), _rec("zenodo", 1, year=2021)]
