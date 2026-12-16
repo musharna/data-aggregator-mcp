@@ -16,7 +16,10 @@ async def test_rewrite_none_when_unconfigured(monkeypatch) -> None:
     called = AsyncMock()
     monkeypatch.setattr(llm, "complete_json", called)
     async with httpx.AsyncClient() as client:
-        assert await query_understanding.rewrite(client, "q") is None
+        assert await query_understanding.rewrite(client, "q") == (
+            None,
+            "no LLM endpoint configured (LLM_API_BASE is unset)",
+        )
     called.assert_not_awaited()  # never even calls the LLM when disabled
 
 
@@ -26,22 +29,25 @@ async def test_rewrite_maps_fields_and_coerces_years(monkeypatch) -> None:
         llm,
         "complete_json",
         AsyncMock(
-            return_value={
-                "keyword_core": "rna degradation",
-                "organism": "Zea mays",
-                "disease": None,
-                "tissue": "leaf",
-                "chemical": "",
-                "assay": "RNA-seq",
-                "kind": "dataset",
-                "year_min": "2015",
-                "year_max": 2020.0,
-            }
+            return_value=(
+                {
+                    "keyword_core": "rna degradation",
+                    "organism": "Zea mays",
+                    "disease": None,
+                    "tissue": "leaf",
+                    "chemical": "",
+                    "assay": "RNA-seq",
+                    "kind": "dataset",
+                    "year_min": "2015",
+                    "year_max": 2020.0,
+                },
+                None,
+            )
         ),
     )
     async with httpx.AsyncClient() as client:
-        ru = await query_understanding.rewrite(client, "maize rna decay in leaves since 2015")
-    assert ru is not None
+        ru, why = await query_understanding.rewrite(client, "maize rna decay in leaves since 2015")
+    assert ru is not None and why is None
     assert ru.keyword_core == "rna degradation"
     assert ru.organism == "Zea mays"
     assert ru.disease is None
@@ -58,19 +64,20 @@ async def test_rewrite_drops_invalid_kind(monkeypatch) -> None:
     monkeypatch.setattr(
         llm,
         "complete_json",
-        AsyncMock(return_value={"keyword_core": "x", "kind": "spreadsheet"}),
+        AsyncMock(return_value=({"keyword_core": "x", "kind": "spreadsheet"}, None)),
     )
     async with httpx.AsyncClient() as client:
-        ru = await query_understanding.rewrite(client, "x")
-    assert ru is not None
+        ru, why = await query_understanding.rewrite(client, "x")
+    assert ru is not None and why is None
     assert ru.kind is None  # invalid kind dropped, not passed downstream
 
 
 async def test_rewrite_none_when_llm_returns_none(monkeypatch) -> None:
     _enable(monkeypatch)
-    monkeypatch.setattr(llm, "complete_json", AsyncMock(return_value=None))
+    monkeypatch.setattr(llm, "complete_json", AsyncMock(return_value=(None, "HTTP 503")))
     async with httpx.AsyncClient() as client:
-        assert await query_understanding.rewrite(client, "x") is None
+        # The LLM's own reason is passed through, not replaced by a generic one.
+        assert await query_understanding.rewrite(client, "x") == (None, "HTTP 503")
 
 
 async def test_rewrite_none_when_nothing_usable(monkeypatch) -> None:
@@ -79,16 +86,22 @@ async def test_rewrite_none_when_nothing_usable(monkeypatch) -> None:
         llm,
         "complete_json",
         AsyncMock(
-            return_value={
-                "keyword_core": None,
-                "organism": "",
-                "kind": "not-a-kind",
-                "year_min": "abc",
-            }
+            return_value=(
+                {
+                    "keyword_core": None,
+                    "organism": "",
+                    "kind": "not-a-kind",
+                    "year_min": "abc",
+                },
+                None,
+            )
         ),
     )
     async with httpx.AsyncClient() as client:
-        assert await query_understanding.rewrite(client, "x") is None
+        assert await query_understanding.rewrite(client, "x") == (
+            None,
+            "the rewrite held nothing usable",
+        )
 
 
 async def test_rewrite_never_raises_on_garbage_types(monkeypatch) -> None:
@@ -97,16 +110,19 @@ async def test_rewrite_never_raises_on_garbage_types(monkeypatch) -> None:
         llm,
         "complete_json",
         AsyncMock(
-            return_value={
-                "keyword_core": ["a", "list"],  # wrong type
-                "year_min": {"nested": 1},  # wrong type
-                "organism": "Homo sapiens",
-            }
+            return_value=(
+                {
+                    "keyword_core": ["a", "list"],  # wrong type
+                    "year_min": {"nested": 1},  # wrong type
+                    "organism": "Homo sapiens",
+                },
+                None,
+            )
         ),
     )
     async with httpx.AsyncClient() as client:
-        ru = await query_understanding.rewrite(client, "x")
-    assert ru is not None
+        ru, why = await query_understanding.rewrite(client, "x")
+    assert ru is not None and why is None
     assert ru.keyword_core is None  # non-str dropped
     assert ru.year_min is None  # non-coercible dropped
     assert ru.organism == "Homo sapiens"
@@ -118,11 +134,11 @@ async def test_rewrite_captures_confidence(monkeypatch) -> None:
     monkeypatch.setattr(
         llm,
         "complete_json",
-        AsyncMock(return_value={"keyword_core": "liver scRNA", "confidence": 0.8}),
+        AsyncMock(return_value=({"keyword_core": "liver scRNA", "confidence": 0.8}, None)),
     )
     async with httpx.AsyncClient() as client:
-        ru = await query_understanding.rewrite(client, "single cell liver")
-    assert ru is not None
+        ru, why = await query_understanding.rewrite(client, "single cell liver")
+    assert ru is not None and why is None
     assert ru.confidence == 0.8
 
 
@@ -131,11 +147,11 @@ async def test_rewrite_confidence_clamped_to_unit(monkeypatch) -> None:
     monkeypatch.setattr(
         llm,
         "complete_json",
-        AsyncMock(return_value={"keyword_core": "x", "confidence": 1.5}),
+        AsyncMock(return_value=({"keyword_core": "x", "confidence": 1.5}, None)),
     )
     async with httpx.AsyncClient() as client:
-        ru = await query_understanding.rewrite(client, "x")
-    assert ru is not None
+        ru, why = await query_understanding.rewrite(client, "x")
+    assert ru is not None and why is None
     assert ru.confidence == 1.0
 
 
@@ -144,11 +160,11 @@ async def test_rewrite_confidence_invalid_is_none(monkeypatch) -> None:
     monkeypatch.setattr(
         llm,
         "complete_json",
-        AsyncMock(return_value={"keyword_core": "x", "confidence": "high"}),
+        AsyncMock(return_value=({"keyword_core": "x", "confidence": "high"}, None)),
     )
     async with httpx.AsyncClient() as client:
-        ru = await query_understanding.rewrite(client, "x")
-    assert ru is not None
+        ru, why = await query_understanding.rewrite(client, "x")
+    assert ru is not None and why is None
     assert ru.confidence is None
 
 
@@ -158,10 +174,13 @@ async def test_rewrite_confidence_alone_is_not_usable(monkeypatch) -> None:
     monkeypatch.setattr(
         llm,
         "complete_json",
-        AsyncMock(return_value={"confidence": 0.9}),
+        AsyncMock(return_value=({"confidence": 0.9}, None)),
     )
     async with httpx.AsyncClient() as client:
-        assert await query_understanding.rewrite(client, "x") is None
+        assert await query_understanding.rewrite(client, "x") == (
+            None,
+            "the rewrite held nothing usable",
+        )
 
 
 async def test_rewrite_never_raises_on_non_finite_numbers(monkeypatch) -> None:
@@ -177,8 +196,8 @@ async def test_rewrite_never_raises_on_non_finite_numbers(monkeypatch) -> None:
         return httpx.Response(200, json={"choices": [{"message": {"content": body}}]})
 
     async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
-        ru = await query_understanding.rewrite(client, "rna from forever")
-    assert ru is not None
+        ru, why = await query_understanding.rewrite(client, "rna from forever")
+    assert ru is not None and why is None
     assert ru.keyword_core == "rna"
     assert ru.year_min is None and ru.year_max is None
     assert ru.confidence is None
