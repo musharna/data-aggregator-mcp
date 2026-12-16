@@ -51,6 +51,17 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **`--transport http` answers on every loopback bind it accepts.** The allowlist a
+  loopback bind derives named only `127.0.0.1`, `localhost` and `[::1]` on the port
+  given, so three accepted binds refused every request with `421 Invalid Host header`:
+  a loopback address other than those (`--host 127.0.0.2`, reachable only as
+  127.0.0.2), `--port 80` (clients leave the default port out of `Host` and `Origin`)
+  and `--port 0` (the allowlist named port 0, not the port the system picked). Each
+  now admits the address and port a client actually sends. `--host [::1]`, which the
+  loopback check accepts, was handed to uvicorn with its brackets and died at startup
+  with "Name or service not known"; the address inside is now bound. A port outside
+  0–65535 now exits 2 with a one-line message instead of an `OverflowError` traceback
+  after the app had started. Explicit `--allow-host` lists are unchanged.
 - **An OpenML search for `.` or `..` searches for that name.** The query went
   out as a dot segment, which the HTTP client removes, so `..` asked OpenML for its
   unfiltered dataset list and returned its first datasets as name matches, and `.`
