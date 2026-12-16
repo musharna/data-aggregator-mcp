@@ -383,11 +383,6 @@ def _serve_zenodo_to_the_cli(monkeypatch) -> None:
     monkeypatch.setattr(server, "_http_client", empty_zenodo)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="`data-aggregator-mcp search --size 0` exits 1 printing per-source "
-    "'ZeroDivisionError: integer division or modulo by zero' and 'every source failed'",
-)
 def test_the_search_cli_refuses_a_non_positive_size_naming_it(monkeypatch, capsys) -> None:
     """The CLI passes --size straight to _dispatch with no schema in between, so the
     search_page gap above is what a shell user sees. Positive control: --size 1 prints

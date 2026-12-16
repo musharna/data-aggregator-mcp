@@ -161,11 +161,6 @@ def test_search_prints_one_ascii_json_line_of_dense_hits(httpx_mock, capsys) -> 
     assert all(v not in (None, [], {}) for v in results[0].values())
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="search CLI reads every errors key as a failed source, so a zero-hit search "
-    "carrying an advisory note (unbalanced quote, archive alias) exits 1 'every source failed'",
-)
 def test_a_zero_hit_search_with_an_advisory_note_is_not_an_outage(httpx_mock, capsys) -> None:
     httpx_mock.add_response(url=_ZENODO_SEARCH, json=_ZENODO_EMPTY, is_reusable=True)
     httpx_mock.add_response(url=_DATACITE_SEARCH, json=_DATACITE_EMPTY, is_reusable=True)
@@ -188,11 +183,6 @@ def test_a_zero_hit_search_with_an_advisory_note_is_not_an_outage(httpx_mock, ca
     assert seen == [("zenodo", 0, "[]\n", False), ("figshare", 0, "[]\n", False)], seen
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="search CLI skips the tool schema's 1-50 size range: --size 0 is reported as a "
-    "ZeroDivisionError outage, --size -3 is sent upstream as size=-3",
-)
 def test_search_refuses_an_out_of_range_size_before_any_request(httpx_mock, capsys) -> None:
     httpx_mock.add_response(url=_ZENODO_SEARCH, json=_ZENODO_EMPTY, is_reusable=True)
     # Positive control: both ends of the range the MCP tool accepts.
