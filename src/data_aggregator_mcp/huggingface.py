@@ -88,16 +88,14 @@ def _license(tags: list[str], card: dict | None) -> str | None:
     return next((x for x in listed if isinstance(x, str) and x), None)
 
 
-def _count(v: object) -> int | None:
-    """A count the Hub reports, or None. ``bool`` subclasses ``int``, so ``true`` passes
-    the type check in ``_FIELDS``; it is no number of downloads or likes."""
-    return v if isinstance(v, int) and not isinstance(v, bool) else None
-
-
 def _metrics(d: dict[str, Any]) -> Metrics | None:
     """Pull HF's downloads/likes. Returns None when neither is present so the
-    field stays absent rather than a zero-filled object."""
-    dls, likes = _count(d.get("downloads")), _count(d.get("likes"))
+    field stays absent rather than a zero-filled object. ``bool`` subclasses ``int``,
+    so ``true`` passes the type check in ``_FIELDS``; it is no number of downloads or
+    likes, and is read as absent (that count only)."""
+    dls, likes = d.get("downloads"), d.get("likes")
+    dls = None if isinstance(dls, bool) else dls
+    likes = None if isinstance(likes, bool) else likes
     if dls is None and likes is None:
         return None
     return Metrics(downloads=dls, likes=likes)
@@ -110,7 +108,23 @@ def _normalize(d: dict[str, Any]) -> DataResource:
     m = _YEAR_RE.match(created) if created else None
     year = int(m.group()) if m else None
     author = d.get("author")
-    files, unnamed = _files(ds_id, d.get("siblings") or [])
+    # The path is escaped as huggingface_hub's own hf_hub_url escapes it: a space made
+    # the URL invalid, and '#', '?' or '%' in a name requested a different file. JSON can
+    # escape a lone surrogate ("\\ud800"), which has no UTF-8 form, so that one file is
+    # left out and named, not the record. Inline, not a helper: the perf ratchet counts
+    # calls per record.
+    files: list[FileEntry] = []
+    unnamed: list[str] = []
+    for s in d.get("siblings") or []:
+        name = s.get("rfilename")
+        if not name or name == ".gitattributes":
+            continue
+        try:
+            path = quote(name)
+        except UnicodeEncodeError:
+            unnamed.append(name)
+            continue
+        files.append(FileEntry(name=name, url=f"{FILE_BASE}/{ds_id}/resolve/main/{path}"))
     truncated = (
         {"files": f"{len(unnamed)} file(s) left out, their names not UTF-8: {unnamed!a:.200}"}
         if unnamed
@@ -131,26 +145,6 @@ def _normalize(d: dict[str, Any]) -> DataResource:
         files=files,
         truncated=truncated,
     )
-
-
-def _files(ds_id: str, siblings: list[dict[str, Any]]) -> tuple[list[FileEntry], list[str]]:
-    """The listed files, and the names no URL can carry. The path is escaped as
-    huggingface_hub's own hf_hub_url escapes it: a space made the URL invalid, and '#',
-    '?' or '%' in a name requested a different file. JSON can escape a lone surrogate
-    ("\\ud800"), which has no UTF-8 form, so that one file is left out, not the record."""
-    files: list[FileEntry] = []
-    unnamed: list[str] = []
-    for s in siblings:
-        name = s.get("rfilename")
-        if not name or name == ".gitattributes":
-            continue
-        try:
-            path = quote(name)
-        except UnicodeEncodeError:
-            unnamed.append(name)
-            continue
-        files.append(FileEntry(name=name, url=f"{FILE_BASE}/{ds_id}/resolve/main/{path}"))
-    return files, unnamed
 
 
 async def search(
