@@ -8,9 +8,13 @@ stream or a redirect loop is a property of httpx, which a fixture cannot vouch f
 
 from __future__ import annotations
 
+import asyncio
 import gzip
 import json
+import threading
+from collections.abc import Callable
 from http.server import BaseHTTPRequestHandler
+from typing import Any
 
 import httpx
 import pytest
@@ -172,31 +176,91 @@ async def test_a_body_that_is_not_utf8_is_quoted_by_position_not_whole(
     assert got["echo"] == f"é {_KEY}"
 
 
-@pytest.mark.parametrize("opener", ["[", '{"a":'])
-async def test_json_nested_past_the_parser_is_a_malformed_body(
-    waits: list[float], opener: str
-) -> None:
-    """JSON nested deeper than Python's recursion limit raised ``RecursionError`` out of
-    `_http`: not a ``DataAggregatorError``, so no caller's fail-soft catch saw it, and
-    the model endpoints' "skip on any upstream failure" sank the search instead."""
+def _on_a_thread_with_stack(stack_bytes: int, fn: Callable[[], Any]) -> Any:
+    """``fn()`` run on a new thread whose C stack is exactly ``stack_bytes``; its value,
+    or the exception it raised, re-raised here."""
+    box: dict[str, Any] = {}
+
+    def run() -> None:
+        try:
+            box["value"] = fn()
+        except BaseException as exc:  # handed back to the test thread as it was
+            box["error"] = exc
+
+    previous = threading.stack_size(stack_bytes)
+    try:
+        thread = threading.Thread(target=run)
+        thread.start()
+        thread.join()
+    finally:
+        threading.stack_size(previous)
+    if "error" in box:
+        raise box["error"]
+    return box["value"]
+
+
+def _nested(opener: str, depth: int) -> bytes:
     closer = "]" if opener == "[" else "}"
-    deep = (opener * 100_000 + "1" + closer * 100_000).encode()
-    c, seen = _answering(httpx.Response(200, content=deep))
-    async with c:
-        with pytest.raises(UpstreamUnavailableError) as err:
-            await _http.request_json(c, "GET", _URL, service="t", expect=object)
-    assert "t returned an unparseable 200 body after 3 tries: UnexpectedShapeError(" in str(
-        err.value
-    )
-    assert "nested deeper than the JSON parser reads" in str(err.value)
-    assert len(str(err.value)) < 400
+    return (opener * depth + "1" + closer * depth).encode()
+
+
+_PARSER_STACK = 8 * 1024 * 1024
+_PAST_THE_PARSER = 1_000_000
+
+
+@pytest.mark.parametrize("opener", ["[", '{"a":'])
+def test_json_nested_past_the_parser_is_a_malformed_body(waits: list[float], opener: str) -> None:
+    """JSON nested deeper than the parser reads raised ``RecursionError`` out of `_http`:
+    not a ``DataAggregatorError``, so no caller's fail-soft catch saw it, and the model
+    endpoints' "skip on any upstream failure" sank the search instead.
+
+    How deep that is depends on the interpreter: a fixed count up to 3.13, the C stack
+    from 3.14, which read 100,000 levels on a CI runner with no stack limit and not on
+    an 8 MB one. So the parse runs on a thread whose stack is 8 MB, and a million levels
+    are past the parser on every supported Python."""
+    deep = _nested(opener, _PAST_THE_PARSER)
+
+    async def go() -> tuple[Any, list[httpx.Request]]:
+        c, seen = _answering(httpx.Response(200, content=deep))
+        async with c:
+            with pytest.raises(UpstreamUnavailableError) as err:
+                await _http.request_json(c, "GET", _URL, service="t", expect=object)
+        return err.value, seen
+
+    error, seen = _on_a_thread_with_stack(_PARSER_STACK, lambda: asyncio.run(go()))
+    assert "t returned an unparseable 200 body after 3 tries: UnexpectedShapeError(" in str(error)
+    assert "nested deeper than the JSON parser reads" in str(error)
+    assert len(str(error)) < 400
     assert len(seen) == 3
+
     # Positive control: deep but readable nesting is returned as it is.
-    ok = (opener * 50 + "1" + closer * 50).encode()
-    c, _ = _answering(httpx.Response(200, content=ok))
-    async with c:
-        got = await _http.request_json(c, "GET", _URL, service="t", expect=object)
+    ok = _nested(opener, 50)
+
+    async def read() -> Any:
+        c, _ = _answering(httpx.Response(200, content=ok))
+        async with c:
+            return await _http.request_json(c, "GET", _URL, service="t", expect=object)
+
+    got = _on_a_thread_with_stack(_PARSER_STACK, lambda: asyncio.run(read()))
     assert json.dumps(got, separators=(",", ":")) == ok.decode()
+
+
+async def test_deep_json_on_this_thread_is_read_whole_or_a_typed_error(
+    waits: list[float],
+) -> None:
+    """On the test's own thread, whatever its stack, 100,000 levels are either read
+    whole (3.14 with a large stack) or a malformed body; never a raw exception."""
+    deep = _nested("[", 100_000)
+    c, _ = _answering(httpx.Response(200, content=deep))
+    async with c:
+        try:
+            got = await _http.request_json(c, "GET", _URL, service="t", expect=object)
+        except UpstreamUnavailableError as exc:
+            assert "nested deeper than the JSON parser reads" in str(exc)
+        else:
+            for _ in range(100_000):
+                (got,) = got
+            assert got == 1
 
 
 async def test_each_unreadable_json_body_is_a_data_aggregator_error(waits: list[float]) -> None:

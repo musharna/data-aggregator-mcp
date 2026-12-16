@@ -318,8 +318,9 @@ def _json_body(resp: httpx.Response) -> Any:
     Each failure is a ``ValueError`` that quotes no byte of the body: a
     ``UnicodeDecodeError``'s ``repr`` holds the whole body, which `_retrying` quotes, so
     an endpoint echoing an API key put it in the error unredacted; it is reported by its
-    position instead. JSON nested past the recursion limit raised ``RecursionError``,
-    which no caller's ``except DataAggregatorError`` catches; it is a malformed body."""
+    position instead. JSON nested past what the parser reads (a fixed depth up to 3.13,
+    the thread's C stack from 3.14) raised ``RecursionError``, which no caller's
+    ``except DataAggregatorError`` catches; it is a malformed body."""
     try:
         try:
             return resp.json()

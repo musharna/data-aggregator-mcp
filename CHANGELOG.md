@@ -57,8 +57,8 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   doi.org or Unpaywall for `/admin`, not for the DOI. Those segments are now sent as
   `%2E` and `%2E%2E`.
 - **A JSON answer nested too deeply to parse is reported as that source's error.**
-  Nesting past Python's recursion limit raised `RecursionError` out of the HTTP
-  layer, which no source's error handling caught; it is now retried, then reported
+  Nesting deeper than Python's JSON parser reads (a fixed depth up to Python 3.13,
+  the C stack from 3.14) raised `RecursionError` out of the HTTP layer, which no source's error handling caught; it is now retried, then reported
   as `UpstreamUnavailableError`, like any other unparseable answer.
 - **A corrupt compressed answer or a redirect loop is reported as that source's
   error.** httpx raises `DecodingError` for a body its `Content-Encoding` cannot
