@@ -238,11 +238,6 @@ async def test_a_record_file_named_like_the_sidecar_is_not_overwritten(tmp_path:
 # --- the pagination cursor: a serialized state read back by a later call ---------------
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="_cursor.decode accepts 'variants': null, which no search mints; search_page "
-    "then raises a bare TypeError from _multi_query_page instead of a ValidationError",
-)
 async def test_a_cursor_with_null_variants_is_refused_as_corrupt(monkeypatch) -> None:
     """``decode`` "refuses every state a search could not have minted, field by field,
     before the router reads it". It lets ``variants`` be null (the check is

@@ -171,11 +171,6 @@ def test_a_missing_engine_is_the_install_hint_for_every_op(missing):
 # --- bugs ---------------------------------------------------------------------------------
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="operate gate checks duckdb+pyarrow but not fsspec, which head/sql/peek import "
-    "(sourceio.open_source on the downloaded copy): ModuleNotFoundError, not the install hint",
-)
 def test_without_fsspec_head_sql_peek_answer_or_name_the_extra():
     """MISSING_EXTRA_MSG says the extra is duckdb + pyarrow + fsspec, but the gate imports
     only the first two. Without fsspec, head on an http CSV downloads it and then

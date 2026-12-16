@@ -492,19 +492,19 @@ def _run_crate_identifier(doi: str) -> str:
     return next(e for e in graph if e["@id"] == "#hit-0")["identifier"]
 
 
-_EXPORTS = [
-    pytest.param(_croissant_identifier, id="croissant.identifier"),
-    pytest.param(_croissant_derived, id="croissant.wasDerivedFrom"),
-    pytest.param(_ro_crate_identifier, id="ro_crate.identifier"),
-    pytest.param(_run_crate_identifier, id="run_crate.identifier"),
-]
-
-
-@pytest.mark.xfail(
+_RAW_DOI_IRI = pytest.mark.xfail(
     strict=True,
     reason="exports build https://doi.org/{doi} raw (not via _http.doi_path), so a DOI "
     "holding '#' or '?' names a different DOI in the published IRI",
 )
+_EXPORTS = [
+    pytest.param(_croissant_identifier, id="croissant.identifier"),
+    pytest.param(_croissant_derived, id="croissant.wasDerivedFrom"),
+    pytest.param(_ro_crate_identifier, id="ro_crate.identifier", marks=_RAW_DOI_IRI),
+    pytest.param(_run_crate_identifier, id="run_crate.identifier", marks=_RAW_DOI_IRI),
+]
+
+
 @pytest.mark.parametrize("export", _EXPORTS)
 def test_an_exported_doi_iri_names_the_records_doi(export: Any) -> None:
     """croissant/ro_crate/run_crate vs _http.doi_path: read back as a URL, the doi.org IRI
@@ -570,11 +570,6 @@ def test_with_plurals_leaves_a_balanced_phrase_with_an_escaped_quote_as_written(
 # --- models.year_from (every dated adapter) <-> router.resolve ---------------------------
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="models.year_from tests str.isdigit, which accepts superscript digits int() "
-    "rejects, so a resolve of such a date leaks a bare ValueError",
-)
 def test_a_dated_record_resolves_to_an_int_year_or_none() -> None:
     record = _zenodo_record(rtype="dataset", published="2020-05-01")
     record["doi"] = "10.5281/zenodo.1"
