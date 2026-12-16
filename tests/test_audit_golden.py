@@ -75,21 +75,31 @@ async def test_csl_json_of_a_record_without_a_doi_is_exact() -> None:
         creators=[Creator(name="Kull, F.J."), Creator(name="Vale, R.D.")],
         year=1996,
     )
-    # No DOI: render never touches the client, so None stands in for it.
+    # No DOI: render never touches the client, so None stands in for it. render returns
+    # (citation, None) or (None, why there is none).
     out = await citation.render(None, r, "  CSL-JSON ")  # type: ignore[arg-type]
     assert out == (
         '{"id": "pdb:1BG2", "type": "software", "title": "Kinesin motor", '
         '"author": [{"literal": "Kull, F.J."}, {"literal": "Vale, R.D."}], '
-        '"issued": {"date-parts": [[1996]]}}'
+        '"issued": {"date-parts": [[1996]]}}',
+        None,
     )
     # A kind with no CSL mapping is a dataset; no creators, no year: no keys for them.
     bare = r.model_copy(update={"kind": "other", "creators": [], "year": None})
     assert await citation.render(None, bare, "csl-json") == (  # type: ignore[arg-type]
-        '{"id": "pdb:1BG2", "type": "dataset", "title": "Kinesin motor"}'
+        '{"id": "pdb:1BG2", "type": "dataset", "title": "Kinesin motor"}',
+        None,
     )
-    # Refusals: every other format needs a DOI, and a blank format is no format.
-    assert await citation.render(None, r, "bibtex") is None  # type: ignore[arg-type]
-    assert await citation.render(None, r, "   ") is None  # type: ignore[arg-type]
+    # Refusals, with their reasons: every other format needs a DOI, and a blank format
+    # is no format.
+    assert await citation.render(None, r, "bibtex") == (  # type: ignore[arg-type]
+        None,
+        "format 'bibtex' needs a DOI; pdb:1BG2 has none",
+    )
+    assert await citation.render(None, r, "   ") == (  # type: ignore[arg-type]
+        None,
+        "cite names no format",
+    )
 
 
 async def test_doi_citation_sends_the_style_and_returns_the_stripped_text() -> None:
@@ -118,11 +128,14 @@ async def test_doi_citation_sends_the_style_and_returns_the_stripped_text() -> N
         apa = await citation.render(client, r, "APA")
         ris = await citation.render(client, r, "ris")
         bib = await citation.render(client, r, "bibtex")
-    assert apa == "Doe, J. (2020). T."
+    assert apa == ("Doe, J. (2020). T.", None)
     # The media type is read case-insensitively (KISTI's spelling) and the body stripped.
-    assert ris == "TY  - DATA\nER  -"
-    # Refusal: an HTML landing page is no BibTeX, whatever its status.
-    assert bib is None
+    assert ris == ("TY  - DATA\nER  -", None)
+    # Refusal: an HTML landing page is no BibTeX, whatever its status, and says so.
+    assert bib == (
+        None,
+        "doi.org has no 'bibtex' citation of 10.5281/zenodo.7 (zenodo:7); it answered 'text/html'",
+    )
     assert [str(q.url) for q in seen] == ["https://doi.org/10.5281/zenodo.7"] * 3
     assert [q.headers["Accept"] for q in seen] == [
         "text/x-bibliography; style=apa",
