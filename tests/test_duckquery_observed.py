@@ -290,6 +290,12 @@ async def test_every_value_reaches_the_caller_as_json() -> None:
     json.loads(json.dumps(out, allow_nan=False))
 
 
+# A struct whose two member names differ only in case: ``a`` holds the JSON value ``v`` as
+# type ``a``, ``A`` holds 1 as type ``A``. DuckDB's own struct syntax refuses such names
+# (and refuses them in a UNION outright); json_transform builds them.
+_CASE_TWINS = 'json_transform(\'{{"a": {v}, "A": 1}}\', \'{{"a": "{a}", "A": "{A}"}}\')'
+
+
 @pytest.mark.parametrize(
     ("expr", "wire"),
     [
@@ -309,12 +315,43 @@ async def test_every_value_reaches_the_caller_as_json() -> None:
         ("(1, 2)", "STRUCT(INTEGER, INTEGER)"),
         # An unnamed struct has no names to rebuild it with: the whole value is text.
         ("(1, DATE '2024-01-02')", "VARCHAR"),
+        # A struct whose names differ only in case is one name twice to DuckDB's binder,
+        # which casts it to no type at all: None, written by to_json, and so is anything
+        # holding one. Left as it is when nothing in it needs a cast.
+        (_CASE_TWINS.format(v='"2024-01-02"', a="DATE", A="INTEGER"), None),
+        ("[" + _CASE_TWINS.format(v='"2024-01-02"', a="DATE", A="INTEGER") + "]", None),
+        (_CASE_TWINS.format(v="2", a="INTEGER", A="INTEGER"), "STRUCT(a INTEGER, A INTEGER)"),
     ],
 )
 def test_wire_type_casts_each_leaf_json_cannot_hold_and_keeps_the_shape(expr, wire) -> None:
     [t] = duckdb.sql(f"SELECT {expr}").types
-    assert str(duckquery._wire_type(t)) == wire
-    assert (duckquery._wire_type(t) == t) is (str(t) == wire)
+    w = duckquery._wire_type(t)
+    assert (None if w is None else str(w)) == wire
+    assert (w == t) is (str(t) == wire)
+
+
+async def test_a_struct_whose_member_names_differ_only_in_case_is_answered() -> None:
+    """The rebuilt type of a struct with members ``a`` and ``A`` was refused by DuckDB's
+    binder ("Duplicate STRUCT type argument name"), which compares names without case,
+    so one such column failed the whole call (review of #433); a cast to VARCHAR is
+    refused too. Such a struct, and a list of them, is now written as DuckDB's JSON text
+    for it; one that needs no cast, and one whose names are distinct, keep their shape."""
+    dated = _CASE_TWINS.format(v='"2024-01-02"', a="DATE", A="INTEGER")
+    plain = _CASE_TWINS.format(v="2", a="INTEGER", A="INTEGER")
+    query = (
+        f"SELECT {dated} AS dated, [{dated}] AS listed, {plain} AS plain, "
+        "{'a': DATE '2024-01-02', 'b': 1} AS distinct_names"
+    )
+    out = await duckquery.run_sql(PARQUET_URL, "sample.parquet", query)
+    assert out["rows"] == [
+        {
+            "dated": '{"a":"2024-01-02","A":1}',
+            "listed": '[{"a":"2024-01-02","A":1}]',
+            "plain": {"a": 2, "A": 1},
+            "distinct_names": {"a": "2024-01-02", "b": 1},
+        }
+    ]
+    json.loads(json.dumps(out, allow_nan=False))
 
 
 async def test_a_union_an_array_and_an_unnamed_struct_reach_the_caller_as_json() -> None:

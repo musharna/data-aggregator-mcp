@@ -238,7 +238,8 @@ def _run(
 def _wire_type(t: Any) -> Any:
     """The type a result column is cast to before Python reads it: ``t`` itself when
     DuckDB hands Python its values as ones ``json.dumps`` writes, else the same shape
-    with every other leaf type as VARCHAR.
+    with every other leaf type as VARCHAR, or ``None`` when no type can hold it (see
+    ``_case_twins``).
 
     A DATE, TIMESTAMP, DECIMAL, BLOB, UUID or INTERVAL reached Python as an object
     ``json.dumps`` refuses, and a TIMESTAMPTZ failed to reach it at all without ``pytz``,
@@ -252,39 +253,55 @@ def _wire_type(t: Any) -> Any:
     kind = t.id
     if kind in _JSON_NATIVE:
         return t
-    if kind == "list":
-        [(_, child)] = t.children
-        return duckdb.list_type(_wire_type(child))
-    if kind == "array":
-        (_, child), (_, size) = t.children
-        return duckdb.array_type(_wire_type(child), size)
-    if kind == "map":
-        (_, key), (_, value) = t.children
-        return duckdb.map_type(_wire_type(key), _wire_type(value))
+    if kind in ("list", "array", "map"):
+        kids = [child for name, child in t.children if name != "size"]
+        wired = [_wire_type(child) for child in kids]
+        if None in wired:
+            return None
+        if kind == "map":
+            key, value = wired
+            return duckdb.map_type(key, value)
+        [child] = wired
+        if kind == "array":
+            return duckdb.array_type(child, dict(t.children)["size"])
+        return duckdb.list_type(child)
     if kind in ("struct", "union"):
-        # A union's first child is its tag. An unnamed struct, ``(1, 2)``, has no names
-        # to rebuild it with, so it falls through to its text.
+        # A union's first child is its tag.
         members = t.children[1:] if kind == "union" else t.children
+        names = [name for name, _ in members]
         wired = [(name, _wire_type(child)) for name, child in members]
         if all(w == child for (_, w), (_, child) in zip(wired, members, strict=True)):
             return t
-        if all(name for name, _ in members):
+        if _case_twins(names) or any(w is None for _, w in wired):
+            return None
+        if all(names):
             fields = dict(wired)
             return duckdb.union_type(fields) if kind == "union" else duckdb.struct_type(fields)
+        # An unnamed struct, ``(1, 2)``, has no names to rebuild it with: it is its text.
     return duckdb.sqltype(_VARCHAR)
 
 
+def _case_twins(names: list[str]) -> bool:
+    """Whether two member names of a struct are one name to DuckDB's binder, which
+    compares them without case. DuckDB refuses such a struct in its own syntax, but
+    ``json_transform`` builds one (members ``a`` and ``A``), and the binder then refuses
+    to cast it to any type, VARCHAR included: the rebuilt type failed the whole call on
+    that one column. Such a column is written by ``to_json`` instead (``_as_json``)."""
+    folded = [name.lower() for name in names if name]
+    return len(set(folded)) != len(folded)
+
+
 def _as_json(rel: Any) -> Any:
-    """``rel`` with each column cast to its ``_wire_type``. Columns are named by position
-    (``#n``), since a result's names may repeat; a column already JSON-native is left as
-    it is."""
+    """``rel`` with each column cast to its ``_wire_type``, or written as JSON text by
+    ``to_json`` when no type can hold it. Columns are named by position (``#n``), since a
+    result's names may repeat; a column already JSON-native is left as it is."""
     types = rel.types
     wire = [_wire_type(t) for t in types]
     if wire == types:
         return rel
     return rel.project(
         ", ".join(
-            f"#{i}" if w == t else f"CAST(#{i} AS {w})"
+            f"#{i}" if w == t else f"to_json(#{i})" if w is None else f"CAST(#{i} AS {w})"
             for i, (t, w) in enumerate(zip(types, wire, strict=True), 1)
         )
     )
