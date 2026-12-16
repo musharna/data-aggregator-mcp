@@ -281,12 +281,6 @@ def test_an_unreadable_archive_leaves_no_descriptor(
     assert (held, after) == ([], [])
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="archive.extract_archive leaves a zip's file descriptor open after refusing a "
-    "traversal member: the member reader _safe_dest rejected is never closed, so the "
-    "archive stays open for as long as the raised error is referenced",
-)
 def test_a_zip_refused_for_a_traversal_member_is_closed_before_the_error_returns(
     tmp_path: Path,
 ) -> None:
@@ -306,16 +300,10 @@ def test_a_zip_refused_for_a_traversal_member_is_closed_before_the_error_returns
     )
     assert not (dest / "ok.txt").exists()
     assert not (tmp_path / "escape.txt").exists()
-    assert after == []  # the descriptor goes once the error is collected...
-    assert held == []  # ...but the caller holding the error still holds the archive
+    assert after == []  # no descriptor once the error is collected...
+    assert held == []  # ...nor while the caller still holds the error
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="archive.extract_archive leaves a zip's file descriptor open when a member's "
-    "directory cannot be made (a file 'a' then a member 'a/b'): the open member reader "
-    "is never closed, and the mkdir's bare OSError escapes with the archive still open",
-)
 def test_a_zip_whose_member_directory_cannot_be_made_is_closed_before_the_error_returns(
     tmp_path: Path,
 ) -> None:
