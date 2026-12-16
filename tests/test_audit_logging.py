@@ -46,10 +46,12 @@ def _messages(caplog: pytest.LogCaptureFixture) -> list[str]:
     return [r.getMessage() for r in caplog.records]
 
 
-def _ncbi_key_invalid(key: str) -> dict:
+def _ncbi_key_invalid(key: str) -> str:
     """NCBI's answer to a request carrying a key it does not accept: HTTP 400 with the
-    key echoed back under ``api-key`` (the rate-limit answer echoes it the same way)."""
-    return {"error": "API key invalid", "api-key": key, "type": "invalid", "status": "unknown"}
+    key echoed back under ``api-key`` (the rate-limit answer echoes it the same way).
+    Served as text, byte for byte: a ``json=`` mock is serialized by whichever httpx is
+    installed, and httpx < 0.28 puts a space after every colon, 0.28 does not."""
+    return f'{{"error":"API key invalid","api-key":"{key}","type":"invalid","status":"unknown"}}'
 
 
 @pytest.fixture
@@ -89,7 +91,7 @@ async def test_an_ncbi_error_echoing_the_api_key_is_logged_without_it(
     httpx_mock.add_response(
         url=f"{EUTILS}/esummary.fcgi?db=pubmed&id=7&version=2.0&retmode=json&api_key={NCBI_KEY}",
         status_code=400,
-        json=_ncbi_key_invalid(NCBI_KEY),
+        text=_ncbi_key_invalid(NCBI_KEY),
     )
     with caplog.at_level(logging.WARNING, logger=server.logger.name):
         out = await server._call_tool(None, _call("resolve", {"id": "pubmed:7"}))
@@ -130,7 +132,7 @@ async def test_a_pubmed_abstract_failure_echoing_the_api_key_is_logged_without_i
     httpx_mock.add_response(
         url=url,
         status_code=400,
-        text=f'{{"error":"API key invalid","api-key":"{NCBI_KEY}","type":"invalid"}}',
+        text=_ncbi_key_invalid(NCBI_KEY),
     )
     with caplog.at_level(logging.WARNING, logger=pubmed.logger.name):
         async with httpx.AsyncClient() as client:
@@ -241,11 +243,11 @@ async def test_a_data_gov_key_with_a_trailing_newline_is_not_logged(
         with caplog.at_level(logging.WARNING, logger=server.logger.name):
             out = await server._call_tool(None, _call("resolve", {"id": "datagov:nope"}))
     assert out.is_error is True
+    # One failure line for the call, whatever the fix makes of the key (strip it and the
+    # gateway's 404 comes back, or refuse it before any request); today it is
+    # "... data.gov resolve unreachable after 3 tries: LocalProtocolError(<the key>)".
     (logged,) = _messages(caplog)
-    assert logged.startswith(
-        "tool resolve failed: UpstreamUnavailableError: [UpstreamUnavailableError] "
-        "data.gov resolve unreachable after 3 tries: "
-    ), logged
+    assert logged.startswith("tool resolve failed: "), logged
     assert key not in logged
     assert key not in out.content[0].text
 
