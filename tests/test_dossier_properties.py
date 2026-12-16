@@ -65,6 +65,8 @@ _files = st.lists(st.integers(0, 50), unique=True, max_size=3).flatmap(
     ).map(list)
 )
 
+_orcids = st.none() | st.sampled_from(["0000-0002-1825-0097", "0000-0001-5109-3700"])
+
 _records = st.builds(
     DataResource,
     id=_text,
@@ -81,7 +83,8 @@ _records = st.builds(
     identifiers=st.dictionaries(_text, _text, max_size=4),
     accessions=st.lists(_text, max_size=4),
     links=st.lists(st.builds(Link, rel=_text, target_id=_text), max_size=4),
-    creators=st.lists(st.builds(Creator, name=_text), max_size=3),
+    # a shared ORCID iD among them folds two creators into one Person (ro_crate)
+    creators=st.lists(st.builds(Creator, name=_text, orcid=_orcids), max_size=3),
     files=_files,
     trust=st.none()
     | st.builds(TrustSignals, retracted=_tristate, concern=_tristate, retraction_doi=_opt_text),
@@ -219,8 +222,13 @@ def test_an_unchecked_integrity_signal_is_never_reported_clean(
     assert r.trust is not None
     ent = _by_id(_render(r, now))["#retraction"]
     text = ent["value"]
-    assert text.startswith(_RETRACTION_TEXT[r.trust.retracted])
-    assert text.endswith("; " + _CONCERN_TEXT[r.trust.concern])
+    # the notice is named only for a retraction on record, in the text and as a field
+    doi = r.trust.retraction_doi
+    notice = f"; retraction notice {doi}" if r.trust.retracted and doi else ""
+    assert (
+        text == _RETRACTION_TEXT[r.trust.retracted] + notice + "; " + _CONCERN_TEXT[r.trust.concern]
+    )
+    assert ent.get("retraction_doi") == (doi or None)
     assert ent["retracted"] is r.trust.retracted
     assert ent["concern"] is r.trust.concern
     if r.trust.retracted is None:
@@ -228,9 +236,6 @@ def test_an_unchecked_integrity_signal_is_never_reported_clean(
         assert "not retracted" not in text.lower()
     if r.trust.concern is None:
         assert "no expression of concern" not in text
-    # the notice is named in the text only for a retraction on record
-    named = bool(r.trust.retracted and r.trust.retraction_doi)
-    assert ("; retraction notice " in text) == named
 
 
 @_PROPS
@@ -256,6 +261,37 @@ def test_a_licence_is_kept_verbatim_beside_its_spdx_id(r: DataResource, now: dat
     )
 
 
+@_PROPS
+@given(_records.filter(lambda r: r.fair is not None), _utc_clocks)
+def test_the_fair_assessment_carries_each_score_under_its_own_name(
+    r: DataResource, now: datetime
+) -> None:
+    fa = r.fair
+    assert fa is not None
+    ent = _by_id(_render(r, now))["#fair"]
+    fields = {k: v for k, v in ent.items() if k not in ("@id", "@type", "name", "value")}
+    assert fields == {
+        "score": fa.score,
+        "findable": fa.findable,
+        "accessible": fa.accessible,
+        "interoperable": fa.interoperable,
+        "reusable": fa.reusable,
+        "assessed": fa.assessed,
+        "gaps": fa.gaps,
+    }
+    # the text names each sub-score beside its own letter
+    text = ent["value"]
+    assert text.startswith(f"FAIR score {fa.score}/100 ")
+    for label, sub in (
+        ("F", fa.findable),
+        ("A", fa.accessible),
+        ("I", fa.interoperable),
+        ("R", fa.reusable),
+    ):
+        assert f"{label}={sub}" in text.replace("(", " ").replace(")", " ").split()
+    assert text.endswith(f"; {fa.assessed} indicators evaluated")
+
+
 # --- graph shape --------------------------------------------------------------------
 
 
@@ -273,6 +309,15 @@ def test_every_reference_resolves_and_every_id_is_unique(r: DataResource, now: d
     else:
         assert "dateModified" not in root
     assert g[dossier.AGENT_ID]["version"] == __version__
+    # one Person per ORCID iD, one per creator without one; the root names each once
+    people = list(
+        dict.fromkeys(
+            f"https://orcid.org/{c.orcid}" if c.orcid else f"#author-{i}"
+            for i, c in enumerate(r.creators)
+        )
+    )
+    assert [ref["@id"] for ref in root.get("author", [])] == people
+    assert all(g[pid]["@type"] == "Person" for pid in people)
     # controls: a reference to nothing and a repeated @id are both reported
     graph = crate["@graph"]
     assert _dangling(dict(crate, **{"@graph": [*graph, {"@id": "#x", "p": {"@id": "#y"}}]})) == {
