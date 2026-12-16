@@ -51,6 +51,11 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **`tissue_expansion.alternatives` no longer lists the chosen term, or a term
+  twice.** When EBI OLS answered with two copies of one UBERON term (UBERON's own
+  and another ontology's imported copy), the copy not chosen was echoed as an
+  alternative to itself, and a repeated other term was echoed once per copy.
+  Alternatives are now the other UBERON ids, each once, in OLS's order.
 - **`scripts/eval_understand.py` no longer counts an unmeasured query as zero lift.**
   When the LLM rewrite failed (endpoint down, a bad key, an answer that was not
   JSON), the router ran the raw query again and said so only in
