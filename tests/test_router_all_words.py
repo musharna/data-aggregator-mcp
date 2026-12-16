@@ -166,14 +166,14 @@ async def test_multi_query_names_a_source_only_if_every_variant_was_empty(monkey
         search=search, PREFIXES=frozenset(), REQUIRES_EVERY_WORD=True
     )
     monkeypatch.setattr(
-        router.query_understanding_mod, "expand", AsyncMock(return_value=["tardigrade"])
+        router.query_understanding_mod, "expand", AsyncMock(return_value=(["tardigrade"], None))
     )
     errors = await _errors(monkeypatch, {"omicsdi": every_word}, multi_query=True)
     assert sorted(calls) == ["tardigrade", "tardigrade dehydration tun"]  # both variants ran
     assert "all_words" not in errors
     # and when the second variant is empty too, the source is named once
     monkeypatch.setattr(
-        router.query_understanding_mod, "expand", AsyncMock(return_value=["tardigrade tun"])
+        router.query_understanding_mod, "expand", AsyncMock(return_value=(["tardigrade tun"], None))
     )
     errors = await _errors(monkeypatch, {"omicsdi": every_word}, multi_query=True)
     assert errors["all_words"].startswith("omicsdi matched nothing: it returns ")
