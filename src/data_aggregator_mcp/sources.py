@@ -216,9 +216,23 @@ def _spec(
     boolean_query: bool = True,
     aliases: Collection[str] = (),
 ) -> SourceSpec:
+    # A str is a Collection[str], so the type admits ``aliases="geo"``, and frozenset would
+    # turn it into the names "g", "e" and "o".
+    for field, names in (
+        ("PREFIXES", module.PREFIXES),
+        ("fetchable_prefixes", fetchable_prefixes),
+        ("aliases", aliases),
+    ):
+        if isinstance(names, str):
+            raise ValueError(
+                f"source {name!r} gives {field} as the string {names!r}; "
+                f"pass a collection of names, e.g. ({names!r},)"
+            )
     prefixes = frozenset(module.PREFIXES)
+    if not prefixes:
+        raise ValueError(f"source {name!r} declares no id prefix — no id would route to it")
     if fetchable is False:
-        if fetchable_prefixes is not None:  # contradictory input — don't silently pick one
+        if fetchable_prefixes:  # contradictory input — don't silently pick one
             raise ValueError(
                 f"source {name!r} is declared fetchable=False but also names "
                 f"fetchable_prefixes={sorted(fetchable_prefixes)!r}"
@@ -228,12 +242,32 @@ def _spec(
         fp = prefixes
     else:
         fp = frozenset(fetchable_prefixes)
+    # A fetchable prefix no row routes passes the fetch gate and then fails at resolve.
+    if stray := sorted(fp - prefixes):
+        raise ValueError(
+            f"source {name!r} names fetchable_prefixes {stray!r} that are not among its "
+            f"prefixes {sorted(prefixes)!r} — the fetch gate would pass ids no row routes"
+        )
     # Fail loud rather than advertise a fetchability the router won't honour — that
     # mismatch IS the uniprot bug class, just in the other direction.
     if bool(fp) != bool(fetchable):
         raise ValueError(
             f"source {name!r} advertises fetchable={fetchable!r} but its fetchable prefixes "
             f"are {sorted(fp)!r} — the advertised label and the fetch gate must agree"
+        )
+    # ``True`` is the label for "every prefix"; a partial source says so with a string.
+    if fetchable is True and (unfetchable := sorted(prefixes - fp)):
+        raise ValueError(
+            f"source {name!r} advertises fetchable=True (every prefix) but leaves "
+            f"{unfetchable!r} unfetchable — label a partial source with a string, as omics does"
+        )
+    # A blanket licence is a claim about someone else's data: it is never stated uncited,
+    # and a citation with no licence to back would be dropped from DEFAULT_LICENSES.
+    if bool(default_license) != bool(default_license_policy):
+        raise ValueError(
+            f"source {name!r} sets default_license={default_license!r} without "
+            "default_license_policy, or a policy without a licence — a blanket licence "
+            "is always cited"
         )
     return SourceSpec(
         name=name,
@@ -676,9 +710,15 @@ ALIASES: dict[str, tuple[str, ...]] = {
     a: tuple(s.name for s in SOURCES if a in s.aliases)
     for a in sorted({a for s in SOURCES for a in s.aliases})
 }
-if clash := sorted(ALIASES.keys() & _BY_NAME.keys()):
-    # A source name that is also an alias would make ``sources=[name]`` ambiguous.
-    raise ValueError(f"source aliases {clash!r} are also source names")
+
+
+def _check_aliases(aliases: Collection[str], names: Collection[str]) -> None:
+    """A source name that is also an alias would make ``sources=[name]`` ambiguous."""
+    if clash := sorted(set(aliases) & set(names)):
+        raise ValueError(f"source aliases {clash!r} are also source names")
+
+
+_check_aliases(ALIASES, _BY_NAME)
 
 # Sources whose search cannot parse the boolean ontology expansion (see SourceSpec).
 KEYWORD_ONLY: frozenset[str] = frozenset(s.name for s in SOURCES if not s.boolean_query)
@@ -712,12 +752,18 @@ CATALOG_ORDER: tuple[str, ...] = (
     "neurovault",
 )
 
-if set(CATALOG_ORDER) != set(_BY_NAME):  # a new source must be given a catalog position
-    raise RuntimeError(
-        "CATALOG_ORDER does not cover every registered source: "
-        f"missing={sorted(set(_BY_NAME) - set(CATALOG_ORDER))!r} "
-        f"unknown={sorted(set(CATALOG_ORDER) - set(_BY_NAME))!r}"
-    )
+
+def _check_catalog_order(order: Collection[str], names: Collection[str]) -> None:
+    """A new source must be given a catalog position, and a position must name a source."""
+    if set(order) != set(names):
+        raise RuntimeError(
+            "CATALOG_ORDER does not cover every registered source: "
+            f"missing={sorted(set(names) - set(order))!r} "
+            f"unknown={sorted(set(order) - set(names))!r}"
+        )
+
+
+_check_catalog_order(CATALOG_ORDER, _BY_NAME)
 
 # The list_sources payload (re-exported as server._SOURCES).
 CATALOG: list[dict[str, Any]] = [_BY_NAME[name].catalog_entry() for name in CATALOG_ORDER]

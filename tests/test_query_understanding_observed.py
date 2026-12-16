@@ -44,8 +44,8 @@ def _messages(body: dict) -> tuple[str, str]:
 async def test_rewrite_sends_the_structured_prompt_and_the_query(monkeypatch) -> None:
     seen: list[dict] = []
     async with _llm(monkeypatch, {"keyword_core": "liver scRNA-seq"}, seen) as client:
-        ru = await query_understanding.rewrite(client, "single-cell RNA-seq of human liver")
-    assert ru is not None and ru.keyword_core == "liver scRNA-seq"
+        ru, why = await query_understanding.rewrite(client, "single-cell RNA-seq of human liver")
+    assert ru is not None and why is None and ru.keyword_core == "liver scRNA-seq"
     assert len(seen) == 1
     system, user = _messages(seen[0])
     assert system == query_understanding._SYSTEM_PROMPT
@@ -68,15 +68,15 @@ async def test_rewrite_maps_every_entity_field_to_its_own_key(monkeypatch) -> No
         "confidence": 0.25,
     }
     async with _llm(monkeypatch, answer, []) as client:
-        ru = await query_understanding.rewrite(client, "q")
-    assert ru == query_understanding.ParsedRewrite(**answer)
+        ru, why = await query_understanding.rewrite(client, "q")
+    assert (ru, why) == (query_understanding.ParsedRewrite(**answer), None)
 
 
 async def test_rewrite_strips_and_drops_blank_entity_fields(monkeypatch) -> None:
     answer = {"keyword_core": "x", "disease": "  malaria ", "chemical": "   "}
     async with _llm(monkeypatch, answer, []) as client:
-        ru = await query_understanding.rewrite(client, "q")
-    assert ru is not None
+        ru, why = await query_understanding.rewrite(client, "q")
+    assert ru is not None and why is None
     assert ru.disease == "malaria"
     assert ru.chemical is None
 
@@ -86,13 +86,13 @@ async def test_rewrite_drops_a_boolean_year_or_confidence(monkeypatch) -> None:
     Positive control: the numeric fields of the same answer still land."""
     answer = {"keyword_core": "x", "year_min": True, "year_max": 2020, "confidence": False}
     async with _llm(monkeypatch, answer, []) as client:
-        ru = await query_understanding.rewrite(client, "q")
-    assert ru is not None
+        ru, why = await query_understanding.rewrite(client, "q")
+    assert ru is not None and why is None
     assert (ru.year_min, ru.year_max, ru.confidence) == (None, 2020, None)
     answer = {"keyword_core": "x", "year_min": 2010, "confidence": 1}
     async with _llm(monkeypatch, answer, []) as client:
-        ru = await query_understanding.rewrite(client, "q")
-    assert ru is not None
+        ru, why = await query_understanding.rewrite(client, "q")
+    assert ru is not None and why is None
     assert (ru.year_min, ru.confidence) == (2010, 1.0)
 
 
@@ -105,7 +105,7 @@ async def test_expand_sends_the_variant_prompt_and_the_query(monkeypatch) -> Non
     seen: list[dict] = []
     async with _llm(monkeypatch, {"variants": ["maize transcriptome"]}, seen) as client:
         out = await query_understanding.expand(client, "maize rna", n=4)
-    assert out == ["maize transcriptome"]
+    assert out == (["maize transcriptome"], None)
     assert len(seen) == 1
     system, user = _messages(seen[0])
     assert system == query_understanding._EXPAND_SYSTEM_PROMPT.format(n=3)
@@ -122,7 +122,7 @@ async def test_expand_asks_for_n_minus_one_variants_but_never_fewer_than_one(
     for n in (1, 2, 3, 5):
         seen: list[dict] = []
         async with _llm(monkeypatch, {"variants": ["alt"]}, seen) as client:
-            assert await query_understanding.expand(client, "q", n=n) == ["alt"]
+            assert await query_understanding.expand(client, "q", n=n) == (["alt"], None)
         asked[n] = _messages(seen[0])[0].split(" ALTERNATIVE")[0]
     assert asked == {
         1: "Generate up to 1",
@@ -186,6 +186,6 @@ async def test_live_years_stated_high_to_low_are_searched_in_order(live_env) -> 
 @_live_llm
 async def test_live_expand_returns_alternative_queries(live_env) -> None:
     async with httpx.AsyncClient() as client:
-        out = await query_understanding.expand(client, "maize drought RNA-seq", n=4)
-    assert out, "the endpoint answered no usable variants"
+        out, why = await query_understanding.expand(client, "maize drought RNA-seq", n=4)
+    assert out, f"the endpoint answered no usable variants: {why}"
     assert all(isinstance(v, str) and v.strip() == v and v for v in out)
