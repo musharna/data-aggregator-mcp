@@ -200,7 +200,8 @@ async def _links(monkeypatch, n: int, caplog) -> tuple[list[str], str | None, li
     monkeypatch.setattr(omics._eutils, "esummary", fake_esummary)
     caplog.clear()
     with caplog.at_level(logging.WARNING, logger=omics.logger.name):
-        links, note = await omics._bioproject_sra_links(None, "231221")
+        links, note, error = await omics._bioproject_sra_links(None, "231221")
+    assert error is None
     return [lnk.target_id for lnk in links], note, asked
 
 

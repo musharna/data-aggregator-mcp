@@ -51,6 +51,21 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **A date that starts with superscript digits no longer fails the record.** The
+  year reader shared by the omics, PubMed and OpenAIRE adapters took any four
+  "digits" (`str.isdigit`), which includes `²⁰²⁶`, then could not convert them, so
+  such a date escaped as a bare `ValueError`. It now reads decimal digits only; the
+  record is listed without a year.
+- **A PubMed resolve whose linked GEO/SRA/BioProject summary cannot be read reports
+  NCBI trouble.** It raised the omics adapter's private `_Unreadable` exception
+  instead of the `UpstreamUnavailableError` (naming the db and uid) that search and
+  resolve raise for the same summary.
+- **One unreadable NCBI summary no longer fails an omics resolve it is not part of.**
+  An accession search also returns related records (a GSM's parent series), and one
+  of them that could not be read failed the resolve of the record asked for, which
+  could. A BioProject whose linked SRA runs included one unreadable summary failed
+  to resolve at all; it now resolves with the other runs linked and
+  `errors.links` naming what was left out (such a record is not cached).
 - **OpenAIRE's shortened expansion no longer spends a name on a case variant.** When an
   expansion is cut to OpenAIRE's four AND/OR/NOT words, a term differing from one
   already kept only in case or spacing (EDAM lists ChIP-seq as both `ChIP-sequencing`
