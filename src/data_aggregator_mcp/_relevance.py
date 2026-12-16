@@ -25,8 +25,10 @@ query word also matches its plural with "s".
 
 from __future__ import annotations
 
+import itertools
 import math
 import re
+import unicodedata
 from collections import Counter
 from collections.abc import Callable, Iterable, Sequence
 from typing import TYPE_CHECKING, TypeVar
@@ -37,7 +39,29 @@ if TYPE_CHECKING:  # _ontology imports taxonomy, which imports this module
     from data_aggregator_mcp._ontology import FacetGroup
 
 _T = TypeVar("_T")
-_NON_WORD = re.compile(r"[\W_]+")
+
+
+def _mark_class() -> str:
+    """Every combining mark (Unicode category M), as the body of a character class. They
+    lie in planes 0 and 1 and the variation selectors of plane 14; scanning those, not
+    all 1.1M code points, keeps the import at milliseconds."""
+    marks = [
+        c
+        for c in itertools.chain(range(0x20000), range(0xE0000, 0xE1000))
+        if unicodedata.category(chr(c)).startswith("M")
+    ]
+    runs: list[list[int]] = []
+    for c in marks:
+        if runs and runs[-1][1] == c - 1:
+            runs[-1][1] = c
+        else:
+            runs.append([c, c])
+    return "".join(f"{chr(a)}-{chr(b)}" for a, b in runs)
+
+
+# Anything but a letter, digit or combining mark, and the underscore ``\w`` lets in. A mark
+# is part of its letter: read as a break, "Müller" was the words "mu" and "ller".
+_NON_WORD = re.compile(rf"(?:[^\w{_mark_class()}]|_)+")
 # A double-quoted phrase or a run of non-space characters; neither nests a quantifier.
 _PHRASE_OR_WORD = re.compile(r'"([^"]*)"|(\S+)')
 _OPERATORS = frozenset({"AND", "OR", "NOT"})
@@ -50,8 +74,10 @@ _STOP_WORDS = frozenset(
 
 def _normalize(text: str) -> str:
     """Case-folded words joined by single spaces, padded so ``f" {term} "`` tests a
-    whole-word match."""
-    words = _NON_WORD.sub(" ", text.casefold()).split()
+    whole-word match. Folded as Unicode's canonical caseless match (decompose, fold,
+    compose), so an accent written precomposed or as a combining mark reads the same."""
+    folded = unicodedata.normalize("NFC", unicodedata.normalize("NFD", text).casefold())
+    words = _NON_WORD.sub(" ", folded).split()
     return f" {' '.join(words)} "
 
 
@@ -99,8 +125,9 @@ def with_plurals(query: str) -> str:
     return _QUERY_TOKEN.sub(plural, query)
 
 
-# A colon closing a word, before a space or the end: a field needs its value attached.
-_STRAY_COLON = re.compile(r"(?<=[^\s\\]):(?=\s|$)")
+# The colons closing a word, before a space or the end: a field needs its value attached.
+# A run goes whole: only its last colon ends the word, and the others are still syntax.
+_STRAY_COLON = re.compile(r"(?<=[^\s\\]):+(?=\s|$)")
 
 
 def escape_stray_colons(query: str) -> str:
@@ -108,22 +135,32 @@ def escape_stray_colons(query: str) -> str:
     language reads ``word:`` as a field. A pasted title "BEEHIVE: a public dataset of
     Apis mellifera images ..." found nothing on DataCite, which searched a field named
     BEEHIVE; escaped, the study ranked first (probed 2026-10-15). A field with its value
-    attached (``title:wolf``), a URL and a time are sent as written."""
-    return _STRAY_COLON.sub(r"\\:", query)
+    attached (``title:wolf``), a URL and a time are sent as written; a run of colons
+    ending a word is escaped whole."""
+    return _STRAY_COLON.sub(lambda m: "\\:" * len(m[0]), query)
 
 
 def balance_query(query: str) -> tuple[str, list[str]]:
     """``query`` without its unmatched quote and parentheses, and the marks dropped. An
     odd count of quotes drops the last; a ``)`` with nothing open, or a ``(`` never
-    closed, outside quotes, is dropped. A quote after a backslash is text. Probed
-    2026-10-17: an unmatched quote broke 8 sources and a parenthesis 5, each reported as an
-    outage. A balanced query comes back as written."""
-    quotes = [i for i, c in enumerate(query) if c == '"' and (i == 0 or query[i - 1] != "\\")]
+    closed, outside quotes, is dropped. A quote or parenthesis after a backslash is text
+    (after two, the backslash is). Probed 2026-10-17: an unmatched quote broke 8 sources
+    and a parenthesis 5, each reported as an outage. A balanced query comes back as
+    written."""
+    escaped: set[int] = set()
+    backslashes = 0  # the run of backslashes before i
+    for i, c in enumerate(query):
+        if backslashes % 2:
+            escaped.add(i)
+        backslashes = backslashes + 1 if c == "\\" else 0
+    quotes = [i for i, c in enumerate(query) if c == '"' and i not in escaped]
     drop = {quotes[-1]} if len(quotes) % 2 else set()
     open_parens: list[int] = []
     in_quote = False  # pragma: no mutate: None reads alike (only `not in_quote` reads it)
     for i, c in enumerate(query):
-        if i in quotes and i not in drop:
+        if i in escaped:
+            continue
+        if c == '"' and i not in drop:
             in_quote = not in_quote
         elif not in_quote and c == "(":
             open_parens.append(i)
@@ -144,8 +181,9 @@ def drop_stray_marks(query: str, marks: str) -> str:
     it as syntax and takes no backslash escape. OmicsDI and NGDC found nothing for 5 of 5
     pasted titles with a colon each, as written and escaped, and each at rank 1 with the
     colon dropped; NGDC also found nothing for a semicolon (probed 2026-10-17). A mark
-    with its value attached (``TAXONOMY:9606``), a URL and a time are sent as written."""
-    return re.sub(rf"(?<=[^\s\\])[{re.escape(marks)}](?=\s|$)", "", query)
+    with its value attached (``TAXONOMY:9606``), a URL and a time are sent as written; a
+    run of them ending a word goes whole."""
+    return re.sub(rf"(?<=[^\s\\])[{re.escape(marks)}]+(?=\s|$)", "", query)
 
 
 def _pluralisable(word: str) -> bool:
@@ -214,8 +252,10 @@ def holding_words(
     some = [h for h in held if 0 < len(h[0]) < len(terms)]
     df = Counter(t for words, _ in some for t in words)
 
-    def rank(h: tuple[list[str], _T]) -> tuple[int, float]:
-        return len(h[0]), -sum(math.log(df[t]) for t in h[0])
+    # Rarer is a smaller product of how many hold each word, in integers: as a sum of
+    # float logs, equal products did not tie (log 1 + log 10 > log 2 + log 5).
+    def rank(h: tuple[list[str], _T]) -> tuple[int, int]:
+        return len(h[0]), -math.prod(df[t] for t in h[0])
 
     # Stable: items holding words as many and as rare keep their order.
     return [item for _, item in sorted(some, key=rank, reverse=True)]

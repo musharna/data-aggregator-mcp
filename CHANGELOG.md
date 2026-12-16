@@ -51,6 +51,28 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **An accented word matches however its accent is encoded.** The default ranking,
+  `unshown_terms` and the word matching of CELLxGENE, MassIVE and Metabolomics
+  Workbench read a combining accent as a word break, so a record writing "Müller" as
+  "u" plus a combining diaeresis was the words "mu" and "ller": a query for "Müller"
+  did not name it, and "ller" did. Text is now compared as Unicode's canonical
+  caseless match, with a combining mark part of its word.
+- **An escaped parenthesis in a query is sent as written.** The repair of unmatched
+  quotes and parentheses read `\(` and `\)` as syntax, so `foo \)` was searched as
+  `foo \`, a trailing backslash Lucene sources cannot parse, and a quote after an
+  escaped backslash (`\\"`) was read as text. A parenthesis after a backslash is now
+  text, as a quote was, and a long query of quotes is repaired in linear time
+  (40,000 quotes took ~14 s, stalling the server).
+- **A word ending in two colons is searched for, not read as a field.** DataCite and
+  Zenodo escape, and OmicsDI and NGDC drop, a colon ending a word, but only the last
+  of a run: "BEEHIVE:: a dataset" went to OmicsDI as "BEEHIVE: a dataset" and to
+  DataCite as a field named BEEHIVE searched for a colon. The whole run is now
+  escaped or dropped.
+- **Any-word fill hits holding words as rare keep their order.** CELLxGENE, MassIVE
+  and Metabolomics Workbench order the hits holding some of the query's words by how
+  rare those words are, as a sum of float logarithms, so two hits equally rare could
+  swap on rounding (words held by 1 and 10 hits against 2 and 5). Rarity is now
+  compared exactly, and equally rare hits keep their upstream order, as documented.
 - **One MassIVE dataset with a malformed PI no longer empties MassIVE's results.** A
   PI whose name was not text raised out of the search, and every MassIVE hit of the
   page was lost to it; that name is now left out and the dataset kept. A blank PI name
