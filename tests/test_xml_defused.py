@@ -9,6 +9,7 @@ import pytest
 from defusedxml import DefusedXmlException
 
 from data_aggregator_mcp import _http, dataone, omics, pubmed, taxonomy
+from data_aggregator_mcp.errors import UpstreamUnavailableError
 
 BOMB = (
     '<?xml version="1.0"?><!DOCTYPE a [<!ENTITY x "xxxxxxxxxx">'
@@ -24,7 +25,11 @@ def test_xml_parser_rejects_entities_and_parses_plain(mod):
 
 
 def test_dataone_first_url_treats_entity_payload_as_unparseable():
-    # _first_url's contract is "None on unparseable"; defusedxml's rejection is a
-    # ValueError, not ParseError, so without the widened except it escapes
-    assert dataone._first_url("<r><url>https://x/a</url></r>") == "https://x/a"
-    assert dataone._first_url(BOMB) is None
+    # An unparseable locator is upstream trouble naming the object; defusedxml's
+    # rejection is a ValueError, not ParseError, so without the widened except it would
+    # escape as a bare DefusedXmlException instead.
+    assert dataone._first_url("<r><url>https://x/a</url></r>", "p") == "https://x/a"
+    with pytest.raises(
+        UpstreamUnavailableError, match=r"for 'p' with not XML \(EntitiesForbidden\("
+    ):
+        dataone._first_url(BOMB, "p")

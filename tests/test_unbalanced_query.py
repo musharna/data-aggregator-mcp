@@ -90,7 +90,7 @@ async def test_a_multi_query_variant_is_repaired_too(monkeypatch) -> None:
 
     monkeypatch.delenv("EMBEDDING_API_BASE", raising=False)
     monkeypatch.setattr(
-        router.query_understanding_mod, "expand", AsyncMock(return_value=['alt "query'])
+        router.query_understanding_mod, "expand", AsyncMock(return_value=(['alt "query'], None))
     )
     seen: list[str] = []
 
