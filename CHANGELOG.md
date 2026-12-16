@@ -296,6 +296,12 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `ValidationError`. Each is now retried, then reported as `UpstreamUnavailableError`
   naming the CELLxGENE call. Search still drops a row that is not an object or names
   no collection.
+- **A GWAS id with an impossibly long accession is malformed, not an httpx error.**
+  `resolve` accepted `GCST` followed by any number of digits, so an id of tens of
+  thousands of digits failed with httpx's bare "URL too long", and a shorter overlong
+  one spent a 60-second request on a study no accession can name. A GWAS accession is
+  now `GCST` and 1 to 12 digits (the Catalog's have 6 or 8); a longer one is refused as
+  a malformed id, as other malformed ids are, before any request.
 - **An RO-Crate's `datePublished` is always a four-digit year.** A record from before
   the year 1000 got `"999"`, and one whose source gave the placeholder date
   `0001-01-01` got `"1"`, which rocrate-validator's RO-Crate 1.1 profile refuses
