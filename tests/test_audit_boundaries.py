@@ -612,12 +612,12 @@ def _llm_answers(monkeypatch, content: str) -> None:
 )
 async def test_rewrite_survives_a_confidence_too_large_for_a_float(monkeypatch) -> None:
     _llm_answers(monkeypatch, '{"keyword_core": "x", "confidence": 1' + "0" * 300 + "}")
-    ok = await query_understanding.rewrite(None, "q")  # positive control: 10**300 fits
-    assert (ok.keyword_core, ok.confidence) == ("x", 1.0)
+    ok, why = await query_understanding.rewrite(None, "q")  # positive control: 10**300 fits
+    assert (ok.keyword_core, ok.confidence, why) == ("x", 1.0, None)
 
     _llm_answers(monkeypatch, '{"keyword_core": "x", "confidence": 1' + "0" * 400 + "}")
-    out = await query_understanding.rewrite(None, "q")
-    assert out is not None
+    out, why = await query_understanding.rewrite(None, "q")
+    assert out is not None, why
     assert out.keyword_core == "x"
     assert out.confidence in (None, 1.0)
 
@@ -629,7 +629,8 @@ async def test_rewrite_orders_reversed_years_and_reads_a_nan_confidence_as_none(
         monkeypatch,
         '{"keyword_core": " x ", "year_min": 2018, "year_max": 2016, "confidence": NaN}',
     )
-    out = await query_understanding.rewrite(None, "q")
+    out, why = await query_understanding.rewrite(None, "q")
+    assert why is None
     assert (out.keyword_core, out.year_min, out.year_max, out.confidence) == (
         "x",
         2016,
@@ -637,7 +638,10 @@ async def test_rewrite_orders_reversed_years_and_reads_a_nan_confidence_as_none(
         None,
     )
     _llm_answers(monkeypatch, '{"keyword_core": "   ", "year_min": Infinity}')
-    assert await query_understanding.rewrite(None, "q") is None
+    assert await query_understanding.rewrite(None, "q") == (
+        None,
+        "the rewrite held nothing usable",
+    )
 
 
 # --- semantic ranking: zero vectors and float extremes ---------------------------------
