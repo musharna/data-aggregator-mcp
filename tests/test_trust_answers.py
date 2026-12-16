@@ -134,6 +134,24 @@ async def test_a_retraction_notice_without_a_doi_is_still_a_retraction():
     assert await _verdict(body) == (True, None, False)
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize("notice_doi", [12, ["10.1/r"], {"DOI": "10.1/r"}])
+async def test_a_retraction_notice_whose_doi_is_not_a_string_is_still_a_retraction(notice_doi):
+    """The notice's DOI went into ``TrustSignals.retraction_doi`` as it came, so a notice
+    DOI of another type failed pydantic's validation and the whole lookup read as failed:
+    the retraction on record came back unknown. Only the notice DOI is unreadable."""
+    body = _work(
+        "10.1/x", _update("10.1/c", "correction"), {"type": "retraction", "DOI": notice_doi}
+    )
+    assert await _verdict(body) == (True, None, False)
+    # positive control: a string notice DOI is reported
+    assert await _verdict(_work("10.1/x", _update("10.1/r", "retraction"))) == (
+        True,
+        "10.1/r",
+        False,
+    )
+
+
 def _without_message() -> dict:
     body = copy.deepcopy(_CLEAN)
     del body["message"]
