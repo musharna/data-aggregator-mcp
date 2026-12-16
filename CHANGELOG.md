@@ -51,6 +51,23 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **`scripts/eval_understand.py` no longer counts an unmeasured query as zero lift.**
+  When the LLM rewrite failed (endpoint down, a bad key, an answer that was not
+  JSON), the router ran the raw query again and said so only in
+  `errors['understand']`. The eval printed that query's lift as `+0.00` and averaged
+  it in, so an unreachable endpoint read as "understanding does nothing". Such a
+  query is now printed with `n/a` and the reason, and left out of the mean, which
+  states how many queries it is over (`n/a` when none was measured). The sources that
+  failed in either run are printed under the row, since a one-sided outage can move
+  the lift. A malformed fixture entry is named by position and skipped, and the eval
+  exits 1. A missing key used to stop the run with a `KeyError`, and a string
+  `relevant` was read character by character.
+- **`scripts/eval_understand.py` scores the top 20, not the first page.** The router
+  stops a search page at its ~38,000-character budget (`errors['page_size']`) and
+  continues it through `next_cursor`. The eval read only the first page, so a cut run
+  was scored over its first 12 or so rows and still called recall@20, and the off and
+  on runs could be cut at different depths. It now follows the cursor until 20 rows
+  are read or the results end.
 - A HuggingFace datasets-server file is named by its path on the conversion branch
   alone. A query or fragment on its URL stayed in the name
   (`c/s/0000.parquet?download=true`), so the file no longer read as Parquet and
