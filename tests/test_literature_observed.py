@@ -8,7 +8,7 @@ import httpx
 import pytest
 
 from data_aggregator_mcp import literature
-from data_aggregator_mcp.errors import NotFoundError, UpstreamUnavailableError
+from data_aggregator_mcp.errors import NotFoundError, UpstreamUnavailableError, ValidationError
 from data_aggregator_mcp.models import DataResource
 
 LIVE = os.environ.get("DATA_AGGREGATOR_MCP_LIVE") == "1"
@@ -126,3 +126,87 @@ async def test_live_both_backends_answer_a_page_at_the_cap() -> None:
             )
             assert total > 50 and len(recs) == 50, sub
             assert all(r.id.startswith(f"{sub}:") for r in recs), sub
+
+
+def _counting_backends(monkeypatch) -> list[str]:
+    """Both backends faked; each call is recorded, so a refusal can be checked to send
+    nothing."""
+    seen: list[str] = []
+
+    def backend(name: str):
+        async def search(client, query, *, size, offset):
+            seen.append(name)
+            return 3, _recs(name, size)
+
+        return search
+
+    monkeypatch.setattr(literature.pubmed, "search", backend("pubmed"))
+    monkeypatch.setattr(literature.openaire, "search", backend("openaire"))
+    return seen
+
+
+async def test_an_unknown_subsource_is_refused_by_name(monkeypatch) -> None:
+    """``search_subsource`` read its sub-source with a bare ``_BACKENDS[...]``, so a name
+    it does not page raised ``KeyError: 'europepmc'``, not one of the package's errors."""
+    seen = _counting_backends(monkeypatch)
+    async with httpx.AsyncClient() as client:
+        total, recs = await literature.search_subsource(client, "pubmed", "q", size=2)
+        for bad in ("europepmc", "PubMed", "", "literature/pubmed"):
+            with pytest.raises(
+                ValidationError,
+                match=rf"^\[ValidationError\] literature has no sub-source {bad!r}; "
+                r"it pages 'pubmed' and 'openaire'$",
+            ):
+                await literature.search_subsource(client, bad, "q")
+    assert (total, [r.id for r in recs]) == (3, ["pubmed:0", "pubmed:1"])
+    assert seen == ["pubmed"]
+
+
+@pytest.mark.parametrize("entry", ["search", "search_subsource"])
+@pytest.mark.parametrize(
+    ("kwargs", "message"),
+    [
+        ({"size": -1}, "size must not be negative, got -1"),
+        ({"offset": -1}, "offset must not be negative, got -1"),
+        ({"size": -5, "offset": -3}, "size must not be negative, got -5"),
+    ],
+)
+async def test_a_negative_size_or_offset_is_refused_before_any_request(
+    monkeypatch, entry: str, kwargs: dict[str, int], message: str
+) -> None:
+    """A negative size or offset went upstream as ``retmax=-1`` / ``pageSize=-1`` /
+    ``retstart=-1`` / ``page=0``, and ``search`` answered ``(total, [])`` with no error;
+    after the cut ``[:capped]``, a negative size also dropped the page's tail."""
+    seen = _counting_backends(monkeypatch)
+    call = (
+        literature.search
+        if entry == "search"
+        else lambda client, q, **kw: literature.search_subsource(client, "openaire", q, **kw)
+    )
+    async with httpx.AsyncClient() as client:
+        with pytest.raises(ValidationError, match=rf"^\[ValidationError\] literature: {message}$"):
+            await call(client, "q", **kwargs)
+        assert seen == []
+        total, recs = await call(client, "q", size=1, offset=0)  # the edge that is valid
+    assert total in (3, 6) and len(recs) == 1
+    assert seen
+
+
+async def test_a_negative_size_reaching_the_real_backends_sends_nothing() -> None:
+    """The same refusal against the real backend modules: no request leaves the client
+    (before, ``retmax=-1`` and ``pageSize=-1`` did)."""
+    sent: list[httpx.URL] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        sent.append(request.url)
+        return httpx.Response(200, json={"header": {"numFound": 0}, "results": []})
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        with pytest.raises(ValidationError, match="size must not be negative"):
+            await literature.search(client, "q", size=-1)
+        with pytest.raises(ValidationError, match="offset must not be negative"):
+            await literature.search_subsource(client, "openaire", "q", offset=-1)
+        assert sent == []
+        total, recs = await literature.search_subsource(client, "openaire", "q", size=1)
+    assert (total, recs) == (0, [])
+    assert [(u.host, u.params.get("pageSize")) for u in sent] == [("api.openaire.eu", "1")]
