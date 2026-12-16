@@ -51,6 +51,12 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **`fetch` refuses an id of non-ASCII digits at its gate.** The gate took any id
+  for which `str.isdigit()` is true as a bare Zenodo id, which includes `²`, `①`,
+  `１２３` and other scripts' digits. Such an id went on to Zenodo's resolve and
+  failed as `NotFoundError: malformed Zenodo id`; it now gets the gate's
+  `FetchNotSupportedError` naming the id prefixes that have a fetch backend. Bare
+  ASCII-digit Zenodo ids are unchanged.
 - **`search(rank="semantic")` reads embedding vectors of any finite scale.** The
   re-rank summed raw squares for each vector's length, so coordinates near 1e200
   overflowed to infinity and near 1e-200 underflowed to zero: the page kept its
