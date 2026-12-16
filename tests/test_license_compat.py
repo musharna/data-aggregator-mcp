@@ -1741,15 +1741,21 @@ def test_a_token_urlsplit_refuses_or_finds_no_host_in_is_skipped_not_fatal(
     handler is reached only by forcing it. Its contract: that token is skipped, and the
     scan goes on to the next one rather than failing the licence."""
     real = lc.urlsplit
+    seen: list[str] = []
 
+    # Each token is matched by the exact string _urls hands urlsplit ("//" + a scheme-less
+    # token), never by a substring of it.
     def refusing(url: str) -> object:
-        if "bad.example.org" in url:
+        seen.append(url)
+        if url == "//bad.example.org":
             raise ValueError("refused")
-        if "nohost.example.org" in url:
+        if url == "//nohost.example.org":
             return real("/no/host")
         return real(url)
 
     monkeypatch.setattr(lc, "urlsplit", refusing)
     text = "bad.example.org nohost.example.org https://creativecommons.org/licenses/by/4.0/"
     assert lc.url_hosts(text) == ["creativecommons.org"]
+    # Both forced cases were reached: the test exercised the handler, not only the URL after.
+    assert seen[:2] == ["//bad.example.org", "//nohost.example.org"]
     assert lc.normalize_spdx(text) == "CC-BY-4.0"
