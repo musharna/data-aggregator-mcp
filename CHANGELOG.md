@@ -51,6 +51,11 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- `list_sources(check_health=true)` gives each probe one 5-second limit for its whole
+  answer. The limit applied to each step of a request on its own, so an upstream that
+  sent its answer a few bytes at a time, or a slow DNS lookup by the egress check,
+  could hold the call for as long as it took and then report the source as up. Such a
+  source is now reported down with the detail `no answer within 5 s`.
 - **`tissue_expansion.alternatives` no longer lists the chosen term, or a term
   twice.** When EBI OLS answered with two copies of one UBERON term (UBERON's own
   and another ontology's imported copy), the copy not chosen was echoed as an
