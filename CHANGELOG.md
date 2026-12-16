@@ -51,6 +51,13 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **A `disease=` name MeSH matched but could not read back is an outage, not "no
+  match".** When NCBI's MeSH search found a descriptor and its summary call answered
+  "cannot get document summary" for that same record, the name was read as matching
+  nothing and remembered for an hour: the search ran un-expanded with nothing in
+  `errors`, and a client that supports elicitation was asked for another disease
+  name. The failure is now reported in `errors["mesh"]`, nothing is remembered, and
+  the next search with that name looks it up again.
 - **`operate` `schema` and `preview` read a CSV with `\r` line endings.** A file
   saved with classic-Mac line endings, which `head` and `sql` already read, failed
   both with "new-line character seen in unquoted field". A header wider than the
