@@ -5,6 +5,7 @@ quoted in ``test_dataone_answers.py``, and a CN resolve answer (below) taken ver
 """
 
 import logging
+import re
 
 import httpx
 import pytest
@@ -19,6 +20,9 @@ def no_sleep(monkeypatch):
         return None
 
     monkeypatch.setattr(_http.asyncio, "sleep", _ns)
+    # A package at the manifest cap sends 1,000 CN resolves, which the default
+    # 10-per-second pacing spreads over 100 s; pacing is not what these tests read.
+    monkeypatch.setattr(_http._ratelimit, "acquire", _ns)
 
 
 def _answer(*docs: dict, found: int | None = None) -> dict:
@@ -179,10 +183,56 @@ def test_year_is_the_publication_year_over_the_upload_year():
 
 def test_the_locator_url_is_read_from_the_live_object_location_list():
     url = "https://arcticdata.io/metacat/d1/mn/v2/object/urn:uuid:875cb8ca-d83e-4822-af08-11b44a17e6d6"
-    assert dataone._first_url(_OBJLOC) == url
+    assert dataone._first_url(_OBJLOC, "p") == url
     namespaced = '<l xmlns="http://ns.dataone.org/service/types/v1"><identifier>x</identifier><url> u </url></l>'
-    assert dataone._first_url(namespaced) == "u"
-    assert dataone._first_url("<l><identifier>x</identifier></l>") is None
+    assert dataone._first_url(namespaced, "p") == "u"
+
+
+@pytest.mark.parametrize(
+    ("body", "why"),
+    [
+        # A list with no location: the schema requires one; a CN with none answers 404.
+        ("<l><identifier>x</identifier></l>", "no <url>"),
+        ("<l><url> </url></l>", "no <url>"),
+        # A proxy's error page in place of the list.
+        ("<html>Service Unavailable", "not XML (no element found: line 1, column 25)"),
+    ],
+)
+async def test_a_locator_answer_without_a_url_fails_naming_the_object(body: str, why: str):
+    """A 200 locator list the adapter cannot read a URL from used to give None, which
+    ``_file_entry`` reads as "not locatable" and drops: the package resolved with one file
+    fewer and nothing said so. It is upstream trouble naming the object, like a 5xx."""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, text=body)
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as c:
+        with pytest.raises(UpstreamUnavailableError) as exc:
+            await dataone._object_url(c, "urn:uuid:x")
+        assert str(exc.value) == (
+            "[UpstreamUnavailableError] DataONE resolve answered an object location list "
+            f"for 'urn:uuid:x' with {why}"
+        )
+
+    # Positive control: the live list, answered 200 rather than 303, gives its URL.
+    def live(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, text=_OBJLOC)
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(live)) as c:
+        assert (await dataone._object_url(c, "urn:uuid:x")).startswith(_MN_URL)
+
+
+async def test_a_package_whose_locator_is_unreadable_does_not_resolve_one_file_short():
+    def handler(request: httpx.Request) -> httpx.Response:
+        if "/resolve/" in request.url.path:
+            return httpx.Response(200, text="<html>Service Unavailable")
+        if request.url.params["q"].startswith("resourceMap:"):
+            return httpx.Response(200, json=_answer(_WIND))
+        return httpx.Response(200, json=_answer(_CORAL))
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as c:
+        with pytest.raises(UpstreamUnavailableError, match=re.escape(repr(_WIND["identifier"]))):
+            await dataone.resolve(c, "dataone:x")
 
 
 @pytest.mark.asyncio
@@ -209,3 +259,23 @@ async def test_a_package_over_the_cap_reads_exactly_the_cap_and_says_so(caplog):
         'DataONE package resourceMap:"rm" AND formatType:DATA holds 1200 data objects; '
         "attaching the first 1000"
     ]
+    # The cut is the caller's to see, not only the log's: an empty ``truncated`` says
+    # every list on the record is complete.
+    assert r.truncated == {"files": "first 1000 of 1200 data objects in the package"}
+
+
+@pytest.mark.asyncio
+async def test_a_package_at_the_cap_is_whole_and_says_nothing():
+    def handler(request: httpx.Request) -> httpx.Response:
+        if "/resolve/" in request.url.path:
+            return httpx.Response(303, headers={"location": _MN_URL})
+        q = request.url.params["q"]
+        if not q.startswith("resourceMap:"):
+            return httpx.Response(200, json=_answer({**_CORAL, "resourceMap": ["rm"]}))
+        start = int(request.url.params["start"])
+        page = [{"identifier": f"obj{i}"} for i in range(start, min(start + 50, 1000))]
+        return httpx.Response(200, json=_answer(*page, found=1000))
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as c:
+        r = await dataone.resolve(c, "dataone:x")
+    assert len(r.files) == 1000 and r.truncated == {}

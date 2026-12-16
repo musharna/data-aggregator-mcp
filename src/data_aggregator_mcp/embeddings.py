@@ -1,8 +1,9 @@
 """Optional semantic re-rank via a remote OpenAI-compatible embeddings endpoint.
 
-Disabled (returns None) unless ``EMBEDDING_API_BASE`` is set. An unreachable
-endpoint, an error status or a malformed answer never raises into the search path:
-it is logged and degrades to keyword order. No local model, no required key (a
+Disabled unless ``EMBEDDING_API_BASE`` is set. An unreachable endpoint, an error
+status or a malformed answer never raises into the search path: it is logged and
+degrades to keyword order, and the reason travels with it to ``errors.semantic``
+(with the key, if an endpoint echoes it, redacted). No local model, no required key (a
 keyless local server is supported by omitting the auth header).
 
 An answer is used only if it holds one finite, non-empty numeric vector per input,
@@ -114,18 +115,26 @@ def _checker(count: int, redact: Mapping[str, str] | None = None) -> Callable[[A
     return check
 
 
-async def embed(client: httpx.AsyncClient, texts: list[str]) -> list[list[float]] | None:
+def _skipped(why: str) -> tuple[None, str]:
+    logger.warning("semantic re-rank skipped: %s", why)
+    return None, why
+
+
+async def embed(
+    client: httpx.AsyncClient, texts: list[str]
+) -> tuple[list[list[float]] | None, str | None]:
+    """One vector per text and None, or None and why there are none. The reason is
+    the caller's to show: it used to be logged and dropped, so a refused key read the
+    same as an endpoint never configured."""
     cfg = _config()
     if cfg is None:
-        return None
+        return None, "no embedding endpoint configured (EMBEDDING_API_BASE is unset)"
     base, key, model = cfg
     url = f"{base}/embeddings"
     if not _is_http_url(url):
-        logger.warning("semantic re-rank skipped: EMBEDDING_API_BASE is not an http(s) URL")
-        return None
+        return _skipped("EMBEDDING_API_BASE is not an http(s) URL")
     if key and not _BEARER_TOKEN.fullmatch(key):
-        logger.warning("semantic re-rank skipped: EMBEDDING_API_KEY is not a bearer token")
-        return None
+        return _skipped("EMBEDDING_API_KEY is not a bearer token")
     headers = dict(_JSON_CONTENT)
     if key:
         headers[_AUTHORIZATION] = f"Bearer {key}"
@@ -149,9 +158,9 @@ async def embed(client: httpx.AsyncClient, texts: list[str]) -> list[list[float]
             redact=redact,
         )
     except DataAggregatorError as exc:
-        logger.warning("semantic re-rank skipped: %s", exc)
-        return None
-    return [row["embedding"] for row in body["data"]]
+        # _http and the check redacted the key from every excerpt before cutting it.
+        return _skipped(str(exc))
+    return [row["embedding"] for row in body["data"]], None
 
 
 def cosine_rank(query_vec: list[float], cand_vecs: list[list[float]]) -> list[int]:
@@ -187,10 +196,8 @@ async def rerank(
         return resources, None
     texts = [f"{r.title or ''}\n{r.description or ''}"[:_MAX_CHARS] for r in resources]
     # embed's check guarantees one vector per input, all of one dimension.
-    vecs = await embed(client, [query, *texts])
+    vecs, why = await embed(client, [query, *texts])
     if vecs is None:
-        return resources, (
-            "semantic re-rank unavailable (no embedding endpoint configured or embed failed)"
-        )
+        return resources, f"semantic re-rank unavailable: {why}"
     order = cosine_rank(vecs[0], vecs[1:])
     return [resources[i] for i in order], None
