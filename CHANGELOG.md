@@ -51,6 +51,18 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **One unreadable linked record no longer fails a PubMed resolve.** `resolve`
+  of `pubmed:<PMID>` read each GEO, SRA and BioProject record the paper links to
+  with the omics reader unwrapped, so one such summary missing its accession
+  failed the whole paper with a bare, untagged error (`no accession`). The
+  record is now left out of `links` and named in `errors["links"]`; the paper's
+  other links, abstract and full text resolve as before, and the record is not
+  cached while the error stands.
+- **A PubMed description is the paper's own abstract.** The abstract read every
+  `AbstractText` in the efetch XML, including those of `OtherAbstract`
+  (a translation, a plain-language summary), so the description ran on into a
+  second abstract, often in another language. It is now the article's own
+  `Abstract`; a record with none falls back to its first `OtherAbstract`.
 - `list_sources(check_health=true)` gives each probe one 5-second limit for its whole
   answer. The limit applied to each step of a request on its own, so an upstream that
   sent its answer a few bytes at a time, or a slow DNS lookup by the egress check,
