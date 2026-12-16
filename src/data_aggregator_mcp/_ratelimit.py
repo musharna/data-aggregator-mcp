@@ -86,6 +86,10 @@ class TokenBucket:
         self._now = now
         self._sleep = sleep
         self._updated = now()
+        # An unbroken run of paced grants: when it began (the bucket was empty) and how
+        # many it has granted. See acquire.
+        self._run_start = 0.0
+        self._run_grants = 0
         # One lock PER EVENT LOOP. The bucket is module-level and outlives any single
         # loop, but an asyncio.Lock binds to the loop of its first contended use, so a
         # single shared lock made the next ``asyncio.run`` raise RuntimeError. Token
@@ -104,18 +108,27 @@ class TokenBucket:
     async def acquire(self) -> None:
         async with self._lock():
             now = self._now()
+            since = now - self._updated
             # A clock stepped back (NTP on the wall clock SharedSchedule's fallback runs
             # on) refills nothing; it must not take tokens away either, or the next
             # request waits as long as the step.
-            elapsed = max(0.0, now - self._updated)
+            elapsed = max(0.0, since)
             self._tokens = min(self.capacity, self._tokens + elapsed * self.rate)
             self._updated = now
             # Epsilon: refill arithmetic lands on 0.9999999999999998 tokens, and the
             # remaining wait (~7e-17 s) is below a float clock's resolution at t~1.
             if self._tokens >= 1.0 - _EPS:
                 self._tokens = max(0.0, self._tokens - 1.0)
+                self._run_grants = 0
                 return
-            wait = (1.0 - self._tokens) / self.rate
+            # A caller back at the very instant its paced token was due continues a run.
+            # Each grant of a run is due at run start + k / rate, not at the previous one
+            # plus 1 / rate: summing the rounded period drifted late, and Zenodo search's
+            # 27th request of a minute (DataCite's 450th of five) fell just past its window.
+            if self._run_grants == 0 or since != 0.0:
+                self._run_start, self._run_grants = now - self._tokens / self.rate, 0
+            self._run_grants += 1
+            wait = max(0.0, self._run_start + self._run_grants / self.rate - now)
             await self._sleep(wait)
             # The sleep paid for the missing fraction: spend the token without reading
             # the clock again. At a wall clock's magnitude (~1.8e9 s, resolution ~2.4e-7 s)
