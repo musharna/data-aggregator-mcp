@@ -499,15 +499,12 @@ async def test_resolve_format_outside_its_enum_is_refused_and_each_value_fills_i
     monkeypatch,
 ) -> None:
     async def fake_resolve(client: Any, rid: str) -> DataResource:
-        return _record(rid, year=2024)
-
-    async def no_trust(client: Any, resource: DataResource) -> Any:
-        from data_aggregator_mcp.models import TrustSignals
-
-        return TrustSignals()
+        # No DOI anywhere, so the real trust.annotate has nothing to look up and answers
+        # "unknown" without a Crossref call. Faking annotate instead pinned its old return
+        # shape, and broke when it began returning (signals, why).
+        return _record(rid, year=2024).model_copy(update={"doi": None})
 
     monkeypatch.setattr(router, "resolve", fake_resolve)
-    monkeypatch.setattr(server.trust_mod, "annotate", no_trust)
     bad = await _call("resolve", {"id": "zenodo:1", "format": "rocrate"})
     assert bad.is_error is True
     assert _text(bad) == (
@@ -526,6 +523,10 @@ async def test_resolve_format_outside_its_enum_is_refused_and_each_value_fills_i
         assert (out["fair"] is not None, out["trust"] is not None) == (
             (True, True) if fmt == "provenance" else (False, False)
         )
+        if fmt == "provenance":
+            # Nothing to check is "unknown", never a clean claim, and not a lookup failure.
+            assert out["trust"] == {"retracted": None, "retraction_doi": None, "concern": None}
+            assert out["errors"] == {}
 
 
 # ---------------------------------------------------------------------------
