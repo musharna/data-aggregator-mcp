@@ -225,6 +225,15 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `ValidationError`. Each is now retried, then reported as `UpstreamUnavailableError`
   naming the CELLxGENE call. Search still drops a row that is not an object or names
   no collection.
+- **A GBIF id that is not a UUID no longer resolves as a different dataset.** A
+  `gbif:` key of 31 hex digits and a sign, an underscore or a space (`gbif:+6d27…`)
+  was read by Python's UUID parser as a key with every digit shifted one place, and
+  GBIF was asked for that dataset. It is now refused before any request, as every
+  other malformed key is; the dashed, undashed, braced and `urn:uuid:` spellings of a
+  key resolve as before. A key spelled in non-ASCII digits is refused too.
+- **GBIF subjects are trimmed.** A keyword with surrounding whitespace was kept as a
+  second subject beside the same word (`"Amphibia "` and `"Amphibia"`), and a
+  whitespace-only keyword as a blank subject.
 - **A DANDI manifest cut at 100 assets says so.** A dandiset with more assets than
   the manifest holds resolved with its first 100 files and an empty `truncated`, so
   nothing on the record said the rest exist. `truncated.files` now reads, e.g.,
