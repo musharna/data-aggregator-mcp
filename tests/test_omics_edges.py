@@ -7,6 +7,8 @@ Each test stubs ``_eutils`` (no network). The live summary shapes come from
 
 from __future__ import annotations
 
+import re
+
 import pytest
 
 from data_aggregator_mcp import omics, pubmed
@@ -103,8 +105,10 @@ def test_every_normalizer_in_the_shared_table_refuses_as_upstream_trouble() -> N
 
 async def test_pubmed_elink_refuses_an_unreadable_linked_summary_by_name(monkeypatch) -> None:
     """The caller's view: a paper whose elinked SRA summary cannot be read raised the
-    private ``_Unreadable`` out of ``pubmed._links_via_elink``. Positive control: a
-    readable link becomes the id the omics adapter resolves."""
+    private ``_Unreadable`` out of ``pubmed._links_via_elink``. It is now left out of the
+    links and named, by db and uid, in the note the function returns beside them (one bad
+    link is that link's failure, not the paper's). Positive control: a readable link
+    becomes the id the omics adapter resolves, with no note."""
     ncbi = _NCBI(monkeypatch, {}, {_SRA["uid"]: _SRA})
 
     async def sra_only(client, *, dbfrom, db, ids):
@@ -112,12 +116,14 @@ async def test_pubmed_elink_refuses_an_unreadable_linked_summary_by_name(monkeyp
 
     monkeypatch.setattr(pubmed._eutils, "elink", sra_only)
     monkeypatch.setattr(pubmed._eutils, "esummary", ncbi._esummary)
-    links, cut = await pubmed._links_via_elink(None, "1")
+    links, cut, unreadable = await pubmed._links_via_elink(None, "1")
     assert [link.target_id for link in links] == ["sra:SRX35511800"]
-    assert cut is None
+    assert cut is None and unreadable is None
     ncbi.docs[_SRA["uid"]] = {**_SRA, "expxml": "<Summary/>"}
-    with pytest.raises(UpstreamUnavailableError, match=r"uid '47143239': expxml names no"):
-        await pubmed._links_via_elink(None, "1")
+    links, cut, unreadable = await pubmed._links_via_elink(None, "1")
+    assert links == [] and cut is None
+    assert unreadable is not None
+    assert re.search(r"\bsra\b.*uid '47143239': expxml names no", unreadable), unreadable
 
 
 # --- resolve: one unreadable candidate --------------------------------------------------
