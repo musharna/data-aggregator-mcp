@@ -51,6 +51,25 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **`operate` answers for tables with date, timestamp, decimal, UUID or binary
+  columns.** `head` and `sql` return DuckDB's cells as they come, and the tool
+  layer encoded the result with `json.dumps`, which raised on the first such cell:
+  `head` of any CSV with an ISO date column, or `sql` with a decimal literal such
+  as `SELECT 0.5`, failed the whole call with "Object of type date is not JSON
+  serializable". These cells are now sent as the SDK already encodes
+  `structuredContent`: dates and times in ISO 8601, a decimal as its exact digits,
+  binary as base64; the text block and `structuredContent` agree.
+- **`search` CLI: a note in `errors` no longer reads as an outage.** The CLI
+  exited 1 with "every source failed" whenever a search with no hits had anything
+  in `errors`, but `errors` also carries notes on a search that ran: `search
+  'rice "tapetum'` found nothing on a healthy Zenodo, the router noted the
+  dropped quote, and the CLI reported a total failure. Every entry is still
+  printed on stderr; only a failed source (keyed by its name) makes an empty
+  result exit 1.
+- **`search` CLI: `--size` below 1 is refused.** The CLI skipped the `search`
+  tool's schema, so `--size 0` searched nothing and printed `[]` with exit 0, and
+  a negative size was sent to every source as is. It now exits 2 with
+  "argument --size: must be at least 1".
 - **A blank optional prompt argument no longer reaches the prompt text.** The
   `find_data` prompt given `organism="   "` told the model to pass `organism='   '`,
   a filter that matches nothing; it now renders as if no organism were given. Every
