@@ -79,10 +79,15 @@ def _run(answer: Callable[[httpx.Request], dict], call) -> tuple[Any, list[httpx
 
 def _group_closes_at_end(text: str) -> bool:
     """Whether the ``(`` at index 0 is closed only by the last character, reading quotes
-    and parentheses as ``balance_query`` does (a quote after a backslash is text)."""
-    depth, in_quote = 0, False
+    and parentheses as ``balance_query`` does: a quote or parenthesis after an odd run of
+    backslashes is text."""
+    depth, in_quote, backslashes = 0, False, 0
     for i, c in enumerate(text):
-        if c == '"' and (i == 0 or text[i - 1] != "\\"):
+        escaped = backslashes % 2 == 1
+        backslashes = backslashes + 1 if c == "\\" else 0
+        if escaped:
+            continue
+        if c == '"':
             in_quote = not in_quote
         elif not in_quote and c in "()":
             depth += 1 if c == "(" else -1
@@ -104,6 +109,7 @@ _queries = st.lists(_query_chars, max_size=16).map("".join) | st.text(max_size=2
 @example(raw="snow leopard", plurals=True)
 @example(raw='x) OR attrs.Center:"SRA" OR (y', plurals=False)
 @example(raw='"a ) OR ( b"', plurals=True)
+@example(raw="leopard \\", plurals=False)  # a trailing backslash would escape the ")"
 def test_the_native_filter_is_anded_onto_the_whole_of_any_balanced_query(raw, plurals):
     query, _ = balance_query(raw)  # the router balances every query before any adapter
     result, sent = _run(lambda _r: _EMPTY, lambda c: ngdc.search(c, query, plurals=plurals))
