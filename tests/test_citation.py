@@ -40,22 +40,31 @@ async def test_render_doi_content_negotiation(httpx_mock) -> None:
     )
     async with httpx.AsyncClient() as client:
         out = await citation.render(client, _DOI_REC, "bibtex")
-    assert out == "@article{x}"  # stripped
+    assert out == ("@article{x}", None)  # stripped
 
 
 async def test_render_doi_failure_returns_none(httpx_mock) -> None:
     httpx_mock.add_response(url="https://doi.org/10.1038/x", status_code=404)
     async with httpx.AsyncClient() as client:
         out = await citation.render(client, _DOI_REC, "nonsense-style")
-    assert out is None  # fail soft, no raise
+    assert out == (  # fail soft, no raise
+        None,
+        "citation render failed for datacite:10.1038/x (nonsense-style): NotFoundError: "
+        "[NotFoundError] DOI content negotiation → HTTP 404: ",
+    )
 
 
 async def test_render_doi_transport_error_fails_soft(httpx_mock) -> None:
     for _ in range(3):  # request_with_retry retries transport errors max_retries times
         httpx_mock.add_exception(httpx.ConnectError("boom"), url="https://doi.org/10.1038/x")
     async with httpx.AsyncClient() as client:
-        out = await citation.render(client, _DOI_REC, "bibtex")
+        out, why = await citation.render(client, _DOI_REC, "bibtex")
     assert out is None  # transport error must not raise out of enrichment
+    assert why == (
+        "citation render failed for datacite:10.1038/x (bibtex): UpstreamUnavailableError: "
+        "[UpstreamUnavailableError] DOI content negotiation unreachable after 3 tries: "
+        "ConnectError('boom')"
+    )
 
 
 async def test_render_malformed_doi_fails_soft() -> None:
@@ -67,12 +76,13 @@ async def test_render_malformed_doi_fails_soft() -> None:
     )
     async with httpx.AsyncClient() as client:
         out = await citation.render(client, bad, "bibtex")
-    assert out is None  # must not raise out of enrichment
+    assert out == (None, "DOI of datacite:bad is malformed: '10.1\\x00bad/y'")
 
 
 async def test_render_non_doi_csl_json_from_metadata() -> None:
     async with httpx.AsyncClient() as client:
-        out = await citation.render(client, _NO_DOI, "csl-json")
+        out, why = await citation.render(client, _NO_DOI, "csl-json")
+    assert why is None
     obj = json.loads(out)
     assert obj["title"] == "My Study"
     assert obj["type"] == "dataset"
@@ -82,8 +92,9 @@ async def test_render_non_doi_csl_json_from_metadata() -> None:
 
 async def test_render_non_doi_non_csl_returns_none() -> None:
     async with httpx.AsyncClient() as client:
-        out = await citation.render(client, _NO_DOI, "bibtex")
+        out, why = await citation.render(client, _NO_DOI, "bibtex")
     assert out is None  # bibtex/ris/styles need a DOI
+    assert why == f"format 'bibtex' needs a DOI; {_NO_DOI.id} has none"
 
 
 @live_only
@@ -92,8 +103,8 @@ async def test_live_render_crossref_bibtex_and_csl() -> None:
         id="x", source="datacite", kind="publication", title="t", doi="10.1038/171737a0"
     )
     async with httpx.AsyncClient(follow_redirects=True, timeout=30) as client:
-        bib = await citation.render(client, rec, "bibtex")
-        csl = await citation.render(client, rec, "csl-json")
+        bib, _ = await citation.render(client, rec, "bibtex")
+        csl, _ = await citation.render(client, rec, "csl-json")
     assert bib and "@article" in bib.lower()
     assert json.loads(csl)["DOI"].lower() == "10.1038/171737a0"
 
@@ -114,8 +125,8 @@ async def test_render_percent_encodes_the_doi_path() -> None:
 
     rec = _DOI_REC.model_copy(update={"doi": sici})
     async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
-        assert await citation.render(client, rec, "bibtex") == "@article{x}"
-        assert await citation.render(client, _DOI_REC, "bibtex") == "@article{x}"
+        assert await citation.render(client, rec, "bibtex") == ("@article{x}", None)
+        assert await citation.render(client, _DOI_REC, "bibtex") == ("@article{x}", None)
     from urllib.parse import unquote
 
     assert seen[0].fragment == ""
