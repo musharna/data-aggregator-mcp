@@ -1233,11 +1233,9 @@ async def search_page(
         original_query = query
         if understand:
             raw_query = query  # echo the original query, captured before any rewrite
-            ru = await query_understanding_mod.rewrite(client, query)
+            ru, why = await query_understanding_mod.rewrite(client, query)
             if ru is None:
-                errors["understand"] = (
-                    "query understanding unavailable (no LLM endpoint configured or rewrite failed)"
-                )
+                errors["understand"] = f"query understanding unavailable: {why}"
             else:
                 # understand=true NORMALIZES the query; it does NOT auto-impose structured
                 # filters. keyword_core (entity-rich, fluff-stripped) replaces the query, and
@@ -1345,12 +1343,11 @@ async def search_page(
             # `effective_query` (so the single-query hits are always among the candidates).
             # Ask the LLM for diverse reformulations; on failure, fall through to the
             # byte-identical single-query path below with a transparency note.
-            variants_raw = await query_understanding_mod.expand(client, query, n=MAX_QUERY_VARIANTS)
+            variants_raw, why = await query_understanding_mod.expand(
+                client, query, n=MAX_QUERY_VARIANTS
+            )
             if variants_raw is None:
-                errors["multi_query"] = (
-                    "multi-query expansion unavailable "
-                    "(no LLM endpoint configured or expansion failed)"
-                )
+                errors["multi_query"] = f"multi-query expansion unavailable: {why}"
             else:
                 # Raw variant list for the echo: original (post-understand) query first,
                 # ci-deduped, capped. Variant 0 is always the original.

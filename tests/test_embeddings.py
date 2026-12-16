@@ -26,7 +26,10 @@ def test_cosine_rank_with_a_zero_norm_query_keeps_the_original_order():
 async def test_embed_returns_none_when_unconfigured(monkeypatch):
     monkeypatch.delenv("EMBEDDING_API_BASE", raising=False)
     async with httpx.AsyncClient() as client:
-        assert await embeddings.embed(client, ["a", "b"]) is None
+        assert await embeddings.embed(client, ["a", "b"]) == (
+            None,
+            "no embedding endpoint configured (EMBEDDING_API_BASE is unset)",
+        )
 
 
 @pytest.mark.asyncio
@@ -39,8 +42,8 @@ async def test_embed_posts_and_parses(httpx_mock, monkeypatch):
         json={"data": [{"embedding": [1.0, 0.0]}, {"embedding": [0.0, 1.0]}]},
     )
     async with httpx.AsyncClient() as client:
-        vecs = await embeddings.embed(client, ["a", "b"])
-    assert vecs == [[1.0, 0.0], [0.0, 1.0]]
+        out = await embeddings.embed(client, ["a", "b"])
+    assert out == ([[1.0, 0.0], [0.0, 1.0]], None)
     req = httpx_mock.get_requests()[0]
     assert req.headers["authorization"] == "Bearer sk-x"
     assert json.loads(req.content) == {"model": "m", "input": ["a", "b"]}
@@ -56,7 +59,10 @@ async def test_rerank_unconfigured_returns_unchanged_with_reason(monkeypatch):
     async with httpx.AsyncClient() as client:
         out, reason = await embeddings.rerank(client, "fruit", rs)
     assert out == rs
-    assert reason is not None
+    assert reason == (
+        "semantic re-rank unavailable: "
+        "no embedding endpoint configured (EMBEDDING_API_BASE is unset)"
+    )
 
 
 @pytest.mark.asyncio
