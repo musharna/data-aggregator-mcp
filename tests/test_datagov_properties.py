@@ -251,7 +251,10 @@ def _serve(pages, afters, leads, seen):
     return handler
 
 
-async def _walk(handler, **kw):
+async def _walk(upstream, seen: list[httpx.Request] | None = None, **kw):
+    """One ``search`` against ``upstream``, with its own request list: ``_serve``'s bound
+    counts the requests of one walk, never those of an earlier walk."""
+    handler = _serve(*upstream, [] if seen is None else seen)
     async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as c:
         return await datagov.search(c, "q", **kw)
 
@@ -261,9 +264,9 @@ async def _walk(handler, **kw):
 @example(([["s0"], ["s1"]], ["a", "a"], {"a": 1, "b": 0, "c": 0, "d": 0}), 10, 0)  # self-loop
 @example(([["s0"], ["s1"]], ["a", "b"], {"a": 1, "b": 0, "c": 0, "d": 0}), 10, 0)  # cycle
 def test_the_walk_ends_and_lists_each_record_once(upstream, size, offset):
-    pages, afters, leads = upstream
+    pages, _afters, _leads = upstream
     seen: list[httpx.Request] = []
-    total, recs = asyncio.run(_walk(_serve(pages, afters, leads, seen), size=size, offset=offset))
+    total, recs = asyncio.run(_walk(upstream, seen, size=size, offset=offset))
     # Ends: the first request, then each distinct cursor at most once.
     sent = [r.url.params.get("after") for r in seen]
     assert sent[0] is None and len(sent[1:]) == len(set(sent[1:])) <= 4
@@ -277,17 +280,25 @@ def test_the_walk_ends_and_lists_each_record_once(upstream, size, offset):
         assert len(recs) == max(0, total - offset)
 
 
+# Five pages of two records in a chain: at size 1 the walks of one example send 40
+# requests in all, though none sends more than 5.
+_CHAIN = (
+    [["s0", "s1"], ["s2", "s3"], ["s4", "s5"], ["s6", "s7"], ["s8", "s9"]],
+    ["a", "b", "c", "d", None],
+    {"a": 1, "b": 2, "c": 3, "d": 4},
+)
+
+
 @_FAST
 @given(_upstreams(), st.integers(1, 12))
+@example(_CHAIN, 1)
 def test_router_pages_partition_one_long_walk(upstream, size):
     """Pages at offsets 0, size, 2*size, ... share no record and skip none: together they
     are the first records of one long walk, in its order."""
-    pages, afters, leads = upstream
-    handler = _serve(pages, afters, leads, [])
-    _total, long_walk = asyncio.run(_walk(handler, size=datagov.MAX_SIZE))
+    _total, long_walk = asyncio.run(_walk(upstream, size=datagov.MAX_SIZE))
     paged: list[str] = []
     for offset in range(0, datagov.MAX_SIZE, size):
-        _t, recs = asyncio.run(_walk(handler, size=size, offset=offset))
+        _t, recs = asyncio.run(_walk(upstream, size=size, offset=offset))
         paged += [r.id for r in recs]
         if len(recs) < size:
             break
@@ -299,7 +310,8 @@ def test_router_pages_partition_one_long_walk(upstream, size):
 
 
 @_FAST
-@given(st.text(max_size=20), st.booleans())
+# No lone surrogate: quote() cannot encode one, in every adapter (reported on #426).
+@given(st.text(alphabet=st.characters(exclude_categories=["Cs"]), max_size=20), st.booleans())
 @example("..", False)
 @example(".", True)
 @example("", False)
