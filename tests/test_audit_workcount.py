@@ -379,8 +379,11 @@ async def _search_with_organism(
     adapter = _Adapter([_rec(0)], total=1)
     monkeypatch.setitem(router._ADAPTERS, "fake", adapter)
 
-    async def expand(client: httpx.AsyncClient, query: str, *, n: int) -> list[str]:
-        return ["reef bleaching", "thermal stress corals", "coral heat tolerance"]
+    async def expand(
+        client: httpx.AsyncClient, query: str, *, n: int
+    ) -> tuple[list[str] | None, str | None]:
+        # (variants, why-unavailable), as query_understanding.expand answers.
+        return ["reef bleaching", "thermal stress corals", "coral heat tolerance"], None
 
     monkeypatch.setattr(query_understanding, "expand", expand)
     async with httpx.AsyncClient(transport=httpx.MockTransport(ncbi)) as client:
