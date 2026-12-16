@@ -51,6 +51,11 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- A HuggingFace datasets-server file is named by its path on the conversion branch
+  alone. A query or fragment on its URL stayed in the name
+  (`c/s/0000.parquet?download=true`), so the file no longer read as Parquet and
+  `operate` refused it, and a URL with the branch only in its query passed for a
+  converted file. No live answer has carried either shape.
 - **A record resource reads the id it was sent.** `dataresource://record/<id>` with an
   id sent unencoded took the id from the parsed URL, whose `.` and `..` segments the
   URL standard resolves, so `dataresource://record/10.1/a/../b` resolved `10.1/b`
