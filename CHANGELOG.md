@@ -203,6 +203,16 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   reported `uniprot` failed with that text, and a `resolve` answered only
   `'primaryAccession'`. A search page without its `results` list read as zero hits.
   Each is now retried, then reported as `UpstreamUnavailableError` naming UniProt.
+  Search drops (and logs) a row that is not an entry and answers the rest of the
+  page; only a page none of whose rows is an entry is an outage.
+- **UniProt search no longer fails on a hit count it cannot read.** An
+  `x-total-results` header holding a superscript digit (`²`) passed the digit check
+  and raised a bare `ValueError`; search now falls back to the page length, as it
+  does when the header is absent.
+- **A merged UniProt entry no longer points at `uniprot:None`.** Resolving an
+  inactive entry whose merge targets held a null or empty value named it as
+  `uniprot:None` (or `uniprot:`) among where the entry went; a target named twice was
+  listed twice. Only real targets are named, once each.
 - **A malformed DANDI answer is an outage, not a bare Python error.** A search row,
   dandiset detail, version-info or asset listing holding a field at a type the
   adapter does not read (a row that is `null`, a version that is a list, `metadata`
