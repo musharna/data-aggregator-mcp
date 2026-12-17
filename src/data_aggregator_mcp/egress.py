@@ -44,6 +44,7 @@ import asyncio
 import ipaddress
 import os
 import socket
+import threading
 from typing import Any
 from urllib.parse import SplitResult, urlsplit
 
@@ -68,11 +69,15 @@ _DEFAULT_PORTS = {"http": 80, "https": 443}
 #: last minutes.
 _APPROVAL_TTL_S = 30.0
 _approved: dict[str, float] = {}
+#: Serializes every write to ``_approved`` (see ``_remember``). A ``threading`` lock, not an
+#: ``asyncio`` one: the writers are the event loop and ``operate``'s worker threads.
+_approved_lock = threading.Lock()
 
 
 def _clear_cache() -> None:
     """Drop cached approvals. For tests that flip the env var between assertions."""
-    _approved.clear()
+    with _approved_lock:
+        _approved.clear()
 
 
 def _is_public(ip: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
@@ -211,7 +216,37 @@ async def assert_public_url(url: str, *, what: str) -> None:
 
     # Cached only after every address passed, so a rejection is never remembered as an
     # approval — and re-checked from scratch once the short TTL lapses.
-    _approved[host] = now
+    _remember(host, now)
+
+
+def _remember(host: str, now: float) -> None:
+    """Record an approval of *host* at *now* and drop the approvals that have lapsed.
+
+    The record picks the host, so without the drop every distinct name the server was
+    ever sent to stayed in the dict for the life of the process. Popping before the
+    insert moves the host to the end, which keeps the dict in roughly approval order, so
+    the lapsed ones are at the front and the sweep stops at the first live one: the cost
+    is the number dropped, not the number held. ``now`` is taken before the lookup, so
+    concurrent checks can land slightly out of order; an entry behind a live one waits
+    for the next sweep, at most about one window late.
+
+    Under ``_approved_lock``: the sync hook runs this in ``operate``'s worker threads while
+    the event loop runs it too, and the sweep reads the oldest entry through an iterator,
+    which raises "dictionary changed size during iteration" if another thread adds a host
+    between building it and advancing it. The lock is never held across an ``await`` or a
+    lookup, only for the pop, the insert and the sweep. Readers take no lock: a single
+    ``get`` is atomic, and a reader racing a sweep at worst re-resolves a host.
+
+    The sweep always ends: *host* was just inserted at *now*, so it is live.
+    """
+    with _approved_lock:
+        _approved.pop(host, None)
+        _approved[host] = now
+        while True:
+            oldest = next(iter(_approved))
+            if now - _approved[oldest] < _APPROVAL_TTL_S:
+                return
+            del _approved[oldest]
 
 
 async def enforce_on_request(request: Any) -> None:

@@ -51,6 +51,11 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **The egress guard's approval cache no longer grows for the life of the server.**
+  It remembers a host it judged public for 30 seconds, but a lapsed approval was
+  only ever replaced by a new check of the same host, never removed, so every
+  distinct host a record or a redirect named stayed in memory until the process
+  exited. Lapsed approvals are now dropped when the next one is recorded.
 - **`operate` head and sql keep every column of a result whose names repeat.** Each
   row maps column names to values, so `SELECT 1 AS x, 2 AS x` answered `{"x": 2}` and
   a self-join (`SELECT * FROM data a JOIN data b ...`) answered rows holding only the
