@@ -360,7 +360,16 @@ def _not_simple(line: str) -> str:
             _GOOD.replace("ok-skill", "Bad_Name"),
             None,
             "",
-            "skill name 'Bad_Name' breaks the naming rule ^[a-z0-9]+(-[a-z0-9]+)*$",
+            "skill name 'Bad_Name' breaks the naming rule ^[a-z0-9]+(-[a-z0-9]+)*\\Z",
+        ),
+        # A directory name ending in a newline: "$" let it past the naming rule, and only
+        # the frontmatter-name check (a frontmatter value cannot hold one) refused it.
+        (
+            "ok-skill\n",
+            _GOOD,
+            None,
+            "",
+            "skill name 'ok-skill\\n' breaks the naming rule ^[a-z0-9]+(-[a-z0-9]+)*\\Z",
         ),
         (
             "ok-skill",
@@ -403,7 +412,7 @@ def test_a_name_of_64_characters_loads_and_one_of_65_is_refused(tmp_path):
     long_name = "a" * 65
     assert str(refused.value) == (
         f"{tmp_path / '65' / long_name}: skill name '{long_name}' breaks the naming rule "
-        "^[a-z0-9]+(-[a-z0-9]+)*$"
+        "^[a-z0-9]+(-[a-z0-9]+)*\\Z"
     )
 
 
@@ -600,7 +609,7 @@ def test_load_skills_skips_a_pycache_directory_and_a_stray_file_but_not_a_bad_sk
         skills.load_skills(tmp_path / "bad")
     assert str(refused.value) == (
         f"{tmp_path / 'bad' / 'Bad_Dir'}: skill name 'Bad_Dir' breaks the naming rule "
-        "^[a-z0-9]+(-[a-z0-9]+)*$"
+        "^[a-z0-9]+(-[a-z0-9]+)*\\Z"
     )
 
 

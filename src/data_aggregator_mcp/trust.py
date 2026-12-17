@@ -58,7 +58,7 @@ _DESCRIBED_IN = "described_in"
 # ``info:doi/``, and a resolver URL with or without its scheme, on doi.org, dx.doi.org
 # or www.doi.org. Free-text paper fields (BioStudies, NeuroVault) carry any of them.
 _DOI_SCHEME_RE = re.compile(r"^(?:doi:\s*|info:doi/|(?:https?://)?(?:www\.|dx\.)?doi\.org/)", re.I)
-_DOI_RE = re.compile(r"^10\.\d{4,9}/\S+$")
+_DOI_RE = re.compile(r"^10\.\d{4,9}/\S+\Z")
 
 
 def _bare_doi(value: str) -> str:

@@ -27,7 +27,7 @@ PREFIXES = {"uniprot"}
 # UniProt accessions are 6 or 10 alnum chars; entry names (INS_HUMAN) add an
 # underscore. This charset also guards resolve's user-supplied id from path
 # traversal / injection before it reaches the URL.
-_ACC_RE = re.compile(r"^[A-Za-z0-9_]{1,15}$")
+_ACC_RE = re.compile(r"^[A-Za-z0-9_]{1,15}\Z")
 DEFAULT_SIZE = 10
 MAX_SIZE = 25
 # Matches words exactly, so search sends each word with its plural (``plurals``): "coral reef"

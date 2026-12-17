@@ -41,7 +41,7 @@ _PROFILE = resources.files("rocrate_validator") / "profiles/ro-crate/1.1/must"
 _TTL = (_PROFILE / "2_root_data_entity_metadata.ttl").read_text()
 [_TTL_PATTERN] = re.findall(r'sh:path schema_org:datePublished ;\s*sh:pattern "([^"]+)" ;', _TTL)
 _ISO_8601 = re.compile(_TTL_PATTERN.replace("\\\\", "\\"))
-_TIMESTAMP = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$")
+_TIMESTAMP = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z\Z")
 
 
 def test_the_validator_pattern_is_the_one_read() -> None:
