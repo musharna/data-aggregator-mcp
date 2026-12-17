@@ -9,6 +9,7 @@ contributes to page 1 only — offset>0 returns no rows. kind="dataset".
 
 from __future__ import annotations
 
+import logging
 import re
 
 import httpx
@@ -40,6 +41,8 @@ MAX_RETRIES = 2
 _GET = "GET"
 _ACCEPT_JSON = {"Accept": "application/json"}
 _TOTAL_RESULTS = "x-total-results"  # the corpus hit count; the body carries only the page
+
+logger = logging.getLogger(__name__)
 
 
 def _protein_name(entry: dict) -> str:
@@ -126,9 +129,11 @@ def _check_entry(body: dict) -> None:
 
 def _check_results(body: dict) -> None:
     """No hits is ``results: []`` (live, 2026-10-01), so a page without the list is
-    malformed, never zero hits."""
+    malformed, never zero hits. A row that is not an entry is dropped by ``search``, so
+    one bad row does not sink the page; a page none of whose rows is an entry is
+    malformed (retried, then an outage)."""
     results = body.get("results")
-    if not (isinstance(results, list) and all(_is_entry(r) for r in results)):
+    if not (isinstance(results, list) and (not results or any(map(_is_entry, results)))):
         raise _http.UpstreamEnvelopeError(f"no UniProtKB result list in {body!r:.200}")
 
 
@@ -172,7 +177,8 @@ def _inactive_message(acc: str, reason: dict) -> str:
     msg = f"UniProtKB entry {acc} is inactive ({kind})"
     if reason.get("deletedReason"):
         msg += f": {reason['deletedReason']}"
-    targets = reason.get("mergeDemergeTo") or []
+    # A null or empty target names no entry; one named twice is listed once.
+    targets = list(dict.fromkeys(t for t in reason.get("mergeDemergeTo") or [] if t))
     if targets:
         msg += "; now " + ", ".join(f"uniprot:{t}" for t in targets)
     return msg
@@ -205,10 +211,20 @@ async def search(
         expect=dict,
         check=_check_results,
     )
-    recs = [compact(_normalize(r)) for r in body["results"]]
-    # Fall back to the page length if the hit count is absent.
-    total_hdr = resp_headers.get(_TOTAL_RESULTS)
-    total = int(total_hdr) if total_hdr and total_hdr.isdigit() else len(recs)
+    rows = body["results"]
+    entries = [r for r in rows if _is_entry(r)]
+    if dropped := [r for r in rows if not _is_entry(r)]:
+        logger.warning(
+            "UniProt search dropped %d of %d rows that are not entries: %.200r",
+            len(dropped),
+            len(rows),
+            dropped,
+        )
+    recs = [compact(_normalize(r)) for r in entries]
+    # Fall back to the page length if the hit count is absent or not a count. ASCII
+    # only: str.isdigit is true of superscripts ("²"), which int() refuses.
+    total_hdr = resp_headers.get(_TOTAL_RESULTS, "")
+    total = int(total_hdr) if total_hdr.isascii() and total_hdr.isdigit() else len(recs)
     return total, recs
 
 

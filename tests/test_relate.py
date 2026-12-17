@@ -263,3 +263,112 @@ def test_version_lineage_resolves_landing_url() -> None:
     hints = [h for h in relate_mod.detect(rs) if h.kind == "version_lineage"]
     assert len(hints) == 1
     assert hints[0].resources == ["zenodo:2", "zenodo:1"]  # [newer, older]
+
+
+# --- a record naming itself, by an address a twin record shares ----------------------
+
+
+def _twins_and_a_successor(twins_first: str) -> list[DataResource]:
+    # One Zenodo deposit as two records (its Zenodo record and its DataCite record share
+    # one DOI). The Zenodo record names its own DOI as successor and link target, which
+    # is a self-reference, not a relation to its twin. zenodo:6 -> zenodo:7 is a real
+    # version edge and zenodo:5 -> zenodo:7 a real link (the positive controls).
+    zen = _res(
+        "zenodo:5",
+        doi="10.5281/zenodo.5",
+        superseded_by="https://doi.org/10.5281/zenodo.5",
+        links=[
+            Link(rel="is_identical_to", target_id="doi:10.5281/zenodo.5"),
+            Link(rel="references", target_id="10.5281/zenodo.7"),
+        ],
+    )
+    dc = _res("datacite:10.5281/zenodo.5", doi="10.5281/zenodo.5")
+    pair = [zen, dc] if twins_first == "zenodo" else [dc, zen]
+    return [
+        *pair,
+        _res("zenodo:6", superseded_by="10.5281/zenodo.7"),
+        _res("zenodo:7", doi="10.5281/zenodo.7"),
+    ]
+
+
+def test_a_record_naming_its_own_doi_is_not_related_to_its_twin_in_either_order() -> None:
+    # Whether the self-reference was dropped depended on which twin came first: with the
+    # DataCite record first, its DOI's first writer was the twin, so `relate` reported
+    # "datacite:10.5281/zenodo.5 is a newer version of zenodo:5" and a declared link.
+    for first in ("zenodo", "datacite"):
+        hints = relate_mod.detect(_twins_and_a_successor(first))
+        assert [h for h in hints if h.kind in ("explicit_link", "version_lineage")] == [
+            JoinHint(
+                kind="explicit_link",
+                resources=["zenodo:5", "zenodo:7"],
+                key="references",
+                evidence="zenodo:5 links to zenodo:7 via 'references' "
+                "(target_id='10.5281/zenodo.7')",
+                suggestion="zenodo:5 references zenodo:7 (declared in source metadata)",
+            ),
+            JoinHint(
+                kind="version_lineage",
+                resources=["zenodo:7", "zenodo:6"],
+                key="10.5281/zenodo.7",
+                evidence="zenodo:6.superseded_by -> zenodo:7",
+                suggestion="zenodo:7 is a newer version of zenodo:6 - dedupe, don't join, these",
+            ),
+        ], first
+        # the twins are still reported as one work, by the identifier detector
+        assert [set(h.resources) for h in hints if h.kind == "shared_identifier"] == [
+            {"zenodo:5", "datacite:10.5281/zenodo.5"}
+        ], first
+
+
+# --- `doi: 10.x`, the form PubMed citations write ------------------------------------
+
+
+def test_norm_strips_the_space_after_a_doi_scheme() -> None:
+    assert relate_mod._norm("doi: 10.1/X") == "10.1/x"
+    assert relate_mod._norm("https://doi.org/ 10.1/X ") == "10.1/x"
+    assert relate_mod._norm("doi:  ") is None
+    # positive control: the forms that already matched still do
+    assert relate_mod._norm(" doi:10.1/X") == "10.1/x"
+    assert relate_mod._norm("10.1/X") == "10.1/x"
+
+
+def test_shared_identifier_matches_a_doi_written_with_a_space_after_the_scheme() -> None:
+    rs = [
+        _res("pubmed:5", identifiers={"doi": "doi: 10.1/X"}),
+        _res("zenodo:2", doi="10.1/x"),
+        _res("zenodo:3", superseded_by="doi: 10.1/x"),
+    ]
+    hints = relate_mod.detect(rs)
+    assert [(h.kind, h.resources) for h in hints] == [
+        ("shared_identifier", ["pubmed:5", "zenodo:2"]),
+        ("version_lineage", ["zenodo:2", "zenodo:3"]),
+    ]
+
+
+# --- a landing-page URL whose scheme or host is not lower case -----------------------
+
+
+def test_url_to_id_folds_the_case_of_scheme_and_host_but_not_the_path() -> None:
+    # RFC 3986: scheme and host are case-insensitive, the path is not.
+    assert relate_mod._url_to_id("HTTPS://ZENODO.ORG/records/2") == "zenodo:2"
+    assert relate_mod._url_to_id("Zenodo.org/record/2") == "zenodo:2"
+    assert (
+        relate_mod._url_to_id("https://WWW.NCBI.nlm.nih.gov/geo/query/acc.cgi?acc=GSE1")
+        == "geo:GSE1"
+    )
+    assert relate_mod._url_to_id("https://HuggingFace.co/datasets/Owner/Name") == "hf:Owner/Name"
+    # the path keeps its case: a page Zenodo does not serve is not its record
+    assert relate_mod._url_to_id("https://zenodo.org/RECORDS/2") == "https://zenodo.org/RECORDS/2"
+    # positive control: lower case maps as it did, a non-URL passes through as given
+    assert relate_mod._url_to_id("https://zenodo.org/records/2") == "zenodo:2"
+    assert relate_mod._url_to_id("GSE5") == "GSE5"
+
+
+def test_explicit_link_resolves_an_upper_case_host() -> None:
+    rs = [
+        _res("pubmed:1", links=[Link(rel="has_data", target_id="HTTPS://Zenodo.org/records/2")]),
+        _res("zenodo:2"),
+    ]
+    assert [(h.kind, h.resources) for h in relate_mod.detect(rs)] == [
+        ("explicit_link", ["pubmed:1", "zenodo:2"])
+    ]

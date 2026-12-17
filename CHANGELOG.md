@@ -51,6 +51,279 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **One unreadable linked record no longer fails a PubMed resolve.** `resolve`
+  of `pubmed:<PMID>` read each GEO, SRA and BioProject record the paper links to
+  with the omics reader unwrapped, so one such summary missing its accession
+  failed the whole paper with a bare, untagged error (`no accession`). The
+  record is now left out of `links` and named in `errors["links"]`; the paper's
+  other links, abstract and full text resolve as before, and the record is not
+  cached while the error stands.
+- **A PubMed description is the paper's own abstract.** The abstract read every
+  `AbstractText` in the efetch XML, including those of `OtherAbstract`
+  (a translation, a plain-language summary), so the description ran on into a
+  second abstract, often in another language. It is now the article's own
+  `Abstract`; a record with none falls back to its first `OtherAbstract`.
+- `list_sources(check_health=true)` gives each probe one 5-second limit for its whole
+  answer. The limit applied to each step of a request on its own, so an upstream that
+  sent its answer a few bytes at a time, or a slow DNS lookup by the egress check,
+  could hold the call for as long as it took and then report the source as up. Such a
+  source is now reported down with the detail `no answer within 5 s`.
+- **`tissue_expansion.alternatives` no longer lists the chosen term, or a term
+  twice.** When EBI OLS answered with two copies of one UBERON term (UBERON's own
+  and another ontology's imported copy), the copy not chosen was echoed as an
+  alternative to itself, and a repeated other term was echoed once per copy.
+  Alternatives are now the other UBERON ids, each once, in OLS's order.
+- **`scripts/eval_understand.py` no longer counts an unmeasured query as zero lift.**
+  When the LLM rewrite failed (endpoint down, a bad key, an answer that was not
+  JSON), the router ran the raw query again and said so only in
+  `errors['understand']`. The eval printed that query's lift as `+0.00` and averaged
+  it in, so an unreachable endpoint read as "understanding does nothing". Such a
+  query is now printed with `n/a` and the reason, and left out of the mean, which
+  states how many queries it is over (`n/a` when none was measured). The sources that
+  failed in either run are printed under the row, since a one-sided outage can move
+  the lift. A malformed fixture entry is named by position and skipped, and the eval
+  exits 1. A missing key used to stop the run with a `KeyError`, and a string
+  `relevant` was read character by character.
+- **`scripts/eval_understand.py` scores the top 20, not the first page.** The router
+  stops a search page at its ~38,000-character budget (`errors['page_size']`) and
+  continues it through `next_cursor`. The eval read only the first page, so a cut run
+  was scored over its first 12 or so rows and still called recall@20, and the off and
+  on runs could be cut at different depths. It now follows the cursor until 20 rows
+  are read or the results end.
+- A HuggingFace datasets-server file is named by its path on the conversion branch
+  alone. A query or fragment on its URL stayed in the name
+  (`c/s/0000.parquet?download=true`), so the file no longer read as Parquet and
+  `operate` refused it, and a URL with the branch only in its query passed for a
+  converted file. No live answer has carried either shape.
+- **A record resource reads the id it was sent.** `dataresource://record/<id>` with an
+  id sent unencoded took the id from the parsed URL, whose `.` and `..` segments the
+  URL standard resolves, so `dataresource://record/10.1/a/../b` resolved `10.1/b`
+  and `…/record/x/.` resolved `x/`; and `…/record//x` dropped both slashes and
+  resolved `x`, where its encoded form `…/record/%2Fx` resolves `/x`. The id is
+  now the path as sent, after only the one slash that follows `record`. The ids `.`
+  and `..` now survive `record_uri` and back as well.
+- **`resolve(trust=true)` reads a paper DOI in every common spelling.** A
+  `described_in` paper written as `http://dx.doi.org/…`, `doi.org/…` or
+  `dx.doi.org/…` without a scheme, `https://www.doi.org/…`, `info:doi/…` or
+  `doi: …` with a space was not recognised as a DOI, so it was never checked: a
+  record built on a retracted paper was reported as not retracted. The record's own
+  DOI was sent to Crossref as written, so one written as a resolver URL, `doi:` or
+  with surrounding whitespace was looked up under a string that is not the DOI. Its
+  verdict was "unknown". A retraction notice whose DOI is not a string also turned a
+  retraction into "unknown". It is now reported as retracted, with no
+  `retraction_doi`.
+- **A `disease=` name MeSH matched but could not read back is an outage, not "no
+  match".** When NCBI's MeSH search found a descriptor and its summary call answered
+  "cannot get document summary" for that same record, the name was read as matching
+  nothing and remembered for an hour: the search ran un-expanded with nothing in
+  `errors`, and a client that supports elicitation was asked for another disease
+  name. The failure is now reported in `errors["mesh"]`, nothing is remembered, and
+  the next search with that name looks it up again.
+- **`operate` `schema` and `preview` read a CSV with `\r` line endings.** A file
+  saved with classic-Mac line endings, which `head` and `sql` already read, failed
+  both with "new-line character seen in unquoted field". A header wider than the
+  64 KB read is now flagged `truncated` when a quoted name in it holds a line break
+  (it was listed cut, unflagged, and preview named its last column with a stray
+  `_`), and no longer flagged when the read ends between the `\r` and `\n` of the
+  header's own line break.
+- **`operate` `preview` of a Parquet file with a date, time, timestamp, decimal,
+  duration, binary or UUID column is answered.** One such column failed the whole
+  page ("Object of type date is not JSON serializable"), and a nanosecond
+  timestamp, or a date past the year 9999, failed inside pyarrow. Dates, times and
+  timestamps are now Arrow's text of them (every digit kept), a duration its count
+  in the unit its column type names, binary its UTF-8 text, and any other value
+  (a decimal, a UUID) its text; the `columns` types are unchanged.
+- **An SRA FASTQ size too long for Python's `int()` is a malformed ENA answer.**
+  ENA's `fastq_bytes` was checked to be digits only, so a size of more than 4,300
+  digits (Python's default digit limit for `int()`) passed the check. Reading it then
+  raised a bare `ValueError` out of `resolve` on an `sra:` id. It is now refused like
+  any other malformed filereport answer: retried, then reported as
+  `UpstreamUnavailableError` naming the run and the field.
+- **A cursor carrying `"variants": null` is refused as a corrupt cursor.** `search`
+  took the multi-query path on the key alone and failed with a bare `TypeError`
+  ("object of type 'NoneType' has no len()") instead of the `ValidationError` every
+  other malformed cursor gets. No search writes that state; only an edited or
+  corrupted cursor could carry it.
+- **An EBI OLS term whose obsolete flag is not a true/false value is an outage, not
+  "no match".** `tissue=`, `chemical=` and `assay=` skip a term OLS flags obsolete,
+  and read any non-empty flag as set, so an answer whose `is_obsolete` was `"false"`,
+  `0` or `[false]` dropped the term, reported the name as unresolved and remembered
+  that for an hour. Such an answer is now retried, then reported in `errors` as a
+  lookup failure, and is not remembered.
+- **`fetch` refuses an id of non-ASCII digits at its gate.** The gate took any id
+  for which `str.isdigit()` is true as a bare Zenodo id, which includes `²`, `①`,
+  `１２３` and other scripts' digits. Such an id went on to Zenodo's resolve and
+  failed as `NotFoundError: malformed Zenodo id`; it now gets the gate's
+  `FetchNotSupportedError` naming the id prefixes that have a fetch backend. Bare
+  ASCII-digit Zenodo ids are unchanged.
+- **`search(rank="semantic")` reads embedding vectors of any finite scale.** The
+  re-rank summed raw squares for each vector's length, so coordinates near 1e200
+  overflowed to infinity and near 1e-200 underflowed to zero: the page kept its
+  keyword order (or an arbitrary one) while reporting the semantic ranking as done.
+  An integer coordinate past the float range, or one whose square passed it, made
+  the whole search fail with a bare `OverflowError`. Vectors are now scaled before
+  squaring, and an answer with an integer no float can hold is refused as
+  malformed, so the search degrades to keyword order with the usual
+  `errors["semantic"]`.
+- **One malformed RCSB PDB search hit no longer fails the whole `pdb` page.** A hit
+  with no `identifier`, or one that is not a PDB id (a quote or newline in it), raised
+  a bare `KeyError`/`TypeError` or broke the GraphQL query that fetches every hit's
+  record; it is now skipped and the hits beside it are returned.
+- **`resolve` refuses a non-ASCII PDB id instead of resolving a different entry.**
+  The id was upper-cased before it was checked, and upper-casing turns some non-ASCII
+  letters into ASCII ones, so `pdb:1ßA` returned entry 1SSA. It now fails as a
+  malformed id.
+- **A PDB source organism with a boolean taxid is skipped**, not read as taxon 1.
+- **`operate(file=...)` reads a file the record lists twice.** When a record named
+  a file once with no URL and again with one, `file=` judged only the first entry and
+  refused the file as not operable; it now selects the entry that can be read.
+- **`operate` returns rows from files with date, timestamp, decimal or binary
+  columns.** `head`, `sql` and `preview` handed the tool layer the date, Decimal and
+  bytes objects the engines produce, which JSON cannot encode, so any such file failed
+  with `Object of type date is not JSON serializable`; a MAP keyed by one failed with a
+  bare `TypeError`. Each such value, and such a MAP key, is now given the form the tool
+  layer sends (`2024-01-02`, `2024-01-02T03:04:05`, `1.25`, binary as base64) before
+  the byte cap measures the row, so the cap measures what is sent.
+- **A Dataverse record whose landing URL is malformed resolves.** A landing URL with
+  a non-numeric port (`https://host:abc/`), or a control character or a broken `xn--`
+  label in its host, failed the whole `resolve` with a bare "Invalid port" or
+  "Invalid A-label"; one with port 0 or 99999, or naming no host (`https://:80/`), was
+  tried three times and reported as an outage. Each is now a malformed landing URL,
+  logged and passed over as a missing one was. A user and password in a landing URL
+  are no longer copied into every listed file URL.
+- **`--transport http` answers on every loopback bind it accepts.** The allowlist a
+  loopback bind derives named only `127.0.0.1`, `localhost` and `[::1]` on the port
+  given, so three accepted binds refused every request with `421 Invalid Host header`:
+  a loopback address other than those (`--host 127.0.0.2`, reachable only as
+  127.0.0.2), `--port 80` (clients leave the default port out of `Host` and `Origin`)
+  and `--port 0` (the allowlist named port 0, not the port the system picked). Each
+  now admits the address and port a client actually sends. `--host [::1]`, which the
+  loopback check accepts, was handed to uvicorn with its brackets and died at startup
+  with "Name or service not known"; the address inside is now bound. A port outside
+  0–65535 now exits 2 with a one-line message instead of an `OverflowError` traceback
+  after the app had started. Explicit `--allow-host` lists are unchanged.
+- **An OpenML search for `.` or `..` searches for that name.** The query went
+  out as a dot segment, which the HTTP client removes, so `..` asked OpenML for its
+  unfiltered dataset list and returned its first datasets as name matches, and `.`
+  filtered on the name `limit`. The dots are now escaped inside the name segment.
+- **OpenML `resolve` of an id over 4,300 digits asks OpenML for it.** Stripping
+  the id's leading zeros went through `int()`, which raises past 4,300 digits, so
+  the call failed with a bare `ValueError` about integer conversion.
+- **OpenML `resolve` leaves out a `creator` or `tag` item that is not text** (an
+  object, a number) instead of reporting a creator or subject spelled as its
+  Python value. The other items of the list are kept.
+- **An accented word matches however its accent is encoded.** The default ranking,
+  `unshown_terms` and the word matching of CELLxGENE, MassIVE and Metabolomics
+  Workbench read a combining accent as a word break, so a record writing "Müller" as
+  "u" plus a combining diaeresis was the words "mu" and "ller": a query for "Müller"
+  did not name it, and "ller" did. Text is now compared as Unicode's canonical
+  caseless match, with a combining mark part of its word.
+- **An escaped parenthesis in a query is sent as written.** The repair of unmatched
+  quotes and parentheses read `\(` and `\)` as syntax, so `foo \)` was searched as
+  `foo \`, a trailing backslash Lucene sources cannot parse, and a quote after an
+  escaped backslash (`\\"`) was read as text. A parenthesis after a backslash is now
+  text, as a quote was, and a long query of quotes is repaired in linear time
+  (40,000 quotes took ~14 s, stalling the server).
+- **A word ending in two colons is searched for, not read as a field.** DataCite and
+  Zenodo escape, and OmicsDI and NGDC drop, a colon ending a word, but only the last
+  of a run: "BEEHIVE:: a dataset" went to OmicsDI as "BEEHIVE: a dataset" and to
+  DataCite as a field named BEEHIVE searched for a colon. The whole run is now
+  escaped or dropped.
+- **Any-word fill hits holding words as rare keep their order.** CELLxGENE, MassIVE
+  and Metabolomics Workbench order the hits holding some of the query's words by how
+  rare those words are, as a sum of float logarithms, so two hits equally rare could
+  swap on rounding (words held by 1 and 10 hits against 2 and 5). Rarity is now
+  compared exactly, and equally rare hits keep their upstream order, as documented.
+- **One MassIVE dataset with a malformed PI no longer empties MassIVE's results.** A
+  PI whose name was not text raised out of the search, and every MassIVE hit of the
+  page was lost to it; that name is now left out and the dataset kept. A blank PI name
+  is no longer listed as a creator, and a species given as a taxon id alone no longer
+  lists an organism named "". A count of "²" from MassIVE is reported as a malformed
+  MassIVE answer, not as a bare `ValueError`. Each dataset's text is now normalized
+  once a search rather than once per query word: on 5,000 rows and 6 words the
+  some-words fill held the event loop 0.20 s instead of 1.69 s.
+- **`operate` reads only the file, and reads a local file by the path its URL names.**
+  A source answering a status that is neither success nor error (a `300 Multiple
+  Choices` with no `Location`) had that answer's body sized, downloaded and parsed as
+  the file; it is now refused as `operate source → HTTP 300`. A `file://` URL was
+  handed to fsspec's and DuckDB's URL parsers, so a name with a space or a non-ASCII
+  character (`Path.as_uri()` writes `%20`) was not found, `file://localhost/...` was
+  read relative to the working directory, a `*` was globbed (a missing `x*.csv` raised
+  `IndexError`) and a `::` split the path; the URL's path is now percent-decoded and
+  opened as one path. A UTF-32 text
+  file was read as UTF-16, a NUL after every character, and is now read as UTF-32; a
+  file whose UTF-16 mark is followed by bytes that are not UTF-16 is refused by name
+  instead of with a bare `UnicodeDecodeError`. A source whose host does not answer
+  (no connection, a timeout, a 429 or a 5xx) now raises `UpstreamUnavailableError`
+  with `down` set, as `fetch` does, so the nightly live suite reports it as an
+  outage.
+- **A NeuroVault collection's authors are its names, not "and ...".** An author list
+  written with a serial comma ("A, B, and C") gave the creator "and C", and spaces
+  around a name were kept in it; both now read as the bare names.
+- **An over-long `neurovault:` number is refused as malformed.** A collection number
+  too long for a URL let httpx's bare `InvalidURL` out of `resolve` instead of a
+  not-found error; a number of more than 20 digits now names no collection and asks
+  nothing of NeuroVault.
+- **A date that starts with superscript digits no longer fails the record.** The
+  year reader shared by the omics, PubMed and OpenAIRE adapters took any four
+  "digits" (`str.isdigit`), which includes `²⁰²⁶`, then could not convert them, so
+  such a date escaped as a bare `ValueError`. It now reads decimal digits only; the
+  record is listed without a year.
+- **A PubMed resolve whose linked GEO/SRA/BioProject summary cannot be read reports
+  NCBI trouble.** It raised the omics adapter's private `_Unreadable` exception
+  instead of the `UpstreamUnavailableError` (naming the db and uid) that search and
+  resolve raise for the same summary.
+- **One unreadable NCBI summary no longer fails an omics resolve it is not part of.**
+  An accession search also returns related records (a GSM's parent series), and one
+  of them that could not be read failed the resolve of the record asked for, which
+  could. A BioProject whose linked SRA runs included one unreadable summary failed
+  to resolve at all; it now resolves with the other runs linked and
+  `errors.links` naming what was left out (such a record is not cached).
+- **OpenAIRE's shortened expansion no longer spends a name on a case variant.** When an
+  expansion is cut to OpenAIRE's four AND/OR/NOT words, a term differing from one
+  already kept only in case or spacing (EDAM lists ChIP-seq as both `ChIP-sequencing`
+  and `Chip-sequencing`), or made only of quotes, took a slot: `assay="chip-sequencing"`
+  with an organism searched OpenAIRE for both spellings and left out `ChIP-seq`
+  itself. Such terms now take no slot, and the next distinct name is kept. They are
+  still listed in `errors["operator_limit"]`, after the names left out. The name you
+  typed is also found among the terms when it differs from one only in case, spacing
+  or quotes. Other sources, and an expansion that already fits, are unchanged.
+- **A "<" that opens no tag no longer deletes description text.** GBIF, data.gov
+  and NeuroVault descriptions pass through `strip_html`, which treated every `<`
+  up to the next `>` as a tag, so "kept at <10 µM and >5 µM" read "kept at 5 µM".
+  A tag now needs a letter, `/`, `!` or `?` after its `<`, as in HTML, and text
+  full of unclosed `<` is stripped in linear time (400k characters took ~30 s).
+- **One date written in superscript digits no longer fails a whole search page.**
+  `year_from` read a leading `²⁰²⁰` as a year and `int` refused it, so the
+  `ValueError` lost every hit on that GBIF, data.gov, DataONE or other page; the
+  record now has no year and the rest of the page is returned.
+- **An ORCID iD in non-ASCII digits is dropped, not passed on.** Arabic-Indic or
+  full-width digits matched the iD pattern and became a broken `orcid.org` link in
+  Croissant and RO-Crate exports; such an iD is now treated as malformed.
+- **`operate` answers for tables with date, timestamp, decimal, UUID or binary
+  columns.** `head` and `sql` return DuckDB's cells as they come, and the tool
+  layer encoded the result with `json.dumps`, which raised on the first such cell:
+  `head` of any CSV with an ISO date column, or `sql` with a decimal literal such
+  as `SELECT 0.5`, failed the whole call with "Object of type date is not JSON
+  serializable". These cells are now sent as the SDK already encodes
+  `structuredContent`: dates and times in ISO 8601, a decimal as its exact digits,
+  binary as base64; the text block and `structuredContent` agree.
+- **`search` CLI: a note in `errors` no longer reads as an outage.** The CLI
+  exited 1 with "every source failed" whenever a search with no hits had anything
+  in `errors`, but `errors` also carries notes on a search that ran: `search
+  'rice "tapetum'` found nothing on a healthy Zenodo, the router noted the
+  dropped quote, and the CLI reported a total failure. Every entry is still
+  printed on stderr; only a failed source (keyed by its name) makes an empty
+  result exit 1.
+- **`search` CLI: `--size` below 1 is refused.** The CLI skipped the `search`
+  tool's schema, so `--size 0` searched nothing and printed `[]` with exit 0, and
+  a negative size was sent to every source as is. It now exits 2 with
+  "argument --size: must be at least 1".
+- **A blank optional prompt argument no longer reaches the prompt text.** The
+  `find_data` prompt given `organism="   "` told the model to pass `organism='   '`,
+  a filter that matches nothing; it now renders as if no organism were given. Every
+  prompt argument also renders trimmed, so a topic ending in a newline no longer
+  breaks its sentence.
 - **The README and docs match what the server serves.** The README's opening line
   said 21 sources where `list_sources` lists 23 (a test now pins every count in the
   README to the catalog). `docs/reference.md` named the Claude Code prompt commands
@@ -66,11 +339,21 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   names the process's OpenSSL and says to run the server under a Python with a newer
   OpenSSL (a uv-managed Python works). On another OpenSSL it reports the refusal
   without a cause.
+- **A Figshare DOI or landing page with non-ASCII digits names no article.** The id
+  and version were read with `\d`, which matches Arabic-Indic, fullwidth and every
+  other Unicode digit, so such a DOI asked Figshare for `/articles/%D9%A1%D9%A2…` and
+  its 404 was reported as an article "withdrawn or removed upstream". Only ASCII digits
+  are read as an id or version now; such a DOI lists no files and asks Figshare nothing.
 - **OpenAIRE publication search and resolve work again.** OpenAIRE retired Graph
   API v1, which answered HTTP 405 to every request from 2026-11-25, so every
   `literature` search reported `literature/openaire` as failed and every
   `openaire:` id failed to resolve. The adapter now calls v2, which serves the
   same records, paging limits and errors.
+- **`literature.search` and `literature.search_subsource` refuse bad input with
+  `ValidationError`.** Called directly (the MCP `search` tool never sends these), a
+  negative `size` or `offset` went to PubMed and OpenAIRE as `retmax=-1`,
+  `pageSize=-1` or `retstart=-1`, and `search` answered a total with no records;
+  a sub-source other than `pubmed`/`openaire` raised a bare `KeyError`.
 - **An OSF registration's DOI resolves again.** OSF now answers a registration's
   component and storage lists only under `/registrations/`, and the 404 from
   `/nodes/` failed the whole `resolve` as "not found" (osf.io/jyrua, 2026-12-10).
@@ -91,6 +374,16 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   reported `uniprot` failed with that text, and a `resolve` answered only
   `'primaryAccession'`. A search page without its `results` list read as zero hits.
   Each is now retried, then reported as `UpstreamUnavailableError` naming UniProt.
+  Search drops (and logs) a row that is not an entry and answers the rest of the
+  page; only a page none of whose rows is an entry is an outage.
+- **UniProt search no longer fails on a hit count it cannot read.** An
+  `x-total-results` header holding a superscript digit (`²`) passed the digit check
+  and raised a bare `ValueError`; search now falls back to the page length, as it
+  does when the header is absent.
+- **A merged UniProt entry no longer points at `uniprot:None`.** Resolving an
+  inactive entry whose merge targets held a null or empty value named it as
+  `uniprot:None` (or `uniprot:`) among where the entry went; a target named twice was
+  listed twice. Only real targets are named, once each.
 - **A malformed DANDI answer is an outage, not a bare Python error.** A search row,
   dandiset detail, version-info or asset listing holding a field at a type the
   adapter does not read (a row that is `null`, a version that is a list, `metadata`
@@ -113,6 +406,165 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `ValidationError`. Each is now retried, then reported as `UpstreamUnavailableError`
   naming the CELLxGENE call. Search still drops a row that is not an object or names
   no collection.
+- **A Kaggle id whose slug is `.` or `..` is refused, not sent.** httpx resolves dot
+  segments in a path, so `resolve("kaggle:owner/..")` asked Kaggle for
+  `/api/v1/datasets/view` and `kaggle:owner/.` for `/view/owner`: endpoints that are
+  not a dataset. Both are now a "malformed Kaggle dataset id" with no request sent.
+- **A Kaggle version date with no year no longer blanks a dataset's year.** The year
+  is the first version's, and the first was found as the least date string: a version
+  date sorting before the digits (a space, `-`, `/Date(...)/`) was taken as first, had
+  no year, and the record lost the year its other versions give. The year is now the
+  least year any version's date gives.
+- **A Kaggle licence name is read without the space around it.** A blank name was
+  reported as the licence `"   "`, and `" CC0: Public Domain "` missed its SPDX id.
+- **Every file in a `resolve(format="croissant")` manifest is its own FileObject.** Two
+  files with the same name (Figshare and DataONE list them) shared an `@id`, so
+  mlcroissant loaded them as one and a file vanished; the second now gets
+  `<name>#<position>`. A file with no name (Dryad lists them), a name with a `.` or
+  `..` segment (`./a.csv`) or an empty one (`a//b.csv`) failed the whole manifest in
+  mlcroissant, and a name holding a lone surrogate raised `UnicodeEncodeError`; each
+  now gets an `@id` of its own. A file whose name had none of these keeps the `@id` it
+  had.
+- **A Croissant manifest's derivation links and DOI URL are IRIs.** A
+  `prov:wasDerivedFrom` target holding whitespace failed the whole manifest in
+  mlcroissant, and one holding `<` or `>` (SICI DOIs do) made the manifest's RDF
+  unparseable; those characters are now percent-encoded. A `#` or `?` in a DOI, in
+  a derivation link or the dataset's `identifier`, is encoded too: in a doi.org URL
+  it started a fragment or a query, so the URL named another DOI. Other DOIs, URLs
+  and accessions are emitted as before.
+- A Croissant FileObject whose checksum names an algorithm and no digest (`md5:`) is
+  listed without a checksum; it carried `"md5": ""`, which no download matches.
+- **A PRIDE file listing that repeats a file is not taken as complete.** The page
+  walk for an `omicsdi:pride:` dataset was checked only against PRIDE's file count,
+  so a walk that served a file twice met the count with another file never listed:
+  PRIDE ignoring `page` (every page is page 0), or a file listed ahead of the
+  cursor between two page reads. `resolve` and `fetch` then returned the repeat and
+  silently left the missing file out. Such a walk is now reported as
+  `UpstreamUnavailableError` naming the repeated file, as a walk short of the count
+  already was.
+- **An OpenAIRE resolve survives a ScholeXplorer link whose target DOI is not a
+  string.** A dataset or software target whose DOI identifier carried a number, list or
+  object raised `TypeError` out of `resolve`, and one carrying a JSON `\ud800` escape (a
+  lone surrogate, which UTF-8 cannot encode) raised `UnicodeEncodeError`, losing the
+  record OpenAIRE had answered and every other data link on the page. That one link is
+  now skipped and counted in `errors["links"]`; the rest of the page's links are
+  returned.
+- **A Scholix data DOI keeps its `datacite:` label beside a DOI with a `.` or `..`
+  segment.** The doi.org agency lookup sends its DOIs as one URL path, and httpx
+  removes dot segments from a path, so `10.5/a,10.5/../b` was sent as `10.5/b`: the
+  DataCite dataset `10.5/a` came back bare, with no reason given. A DOI with a dot
+  segment is now left out of the batch and stays bare, as one with a comma already was.
+- **A GWAS id with an impossibly long accession is malformed, not an httpx error.**
+  `resolve` accepted `GCST` followed by any number of digits, so an id of tens of
+  thousands of digits failed with httpx's bare "URL too long", and a shorter overlong
+  one spent a 60-second request on a study no accession can name. A GWAS accession is
+  now `GCST` and 1 to 12 digits (the Catalog's have 6 or 8); a longer one is refused as
+  a malformed id, as other malformed ids are, before any request.
+- **An RO-Crate's `datePublished` is always a four-digit year.** A record from before
+  the year 1000 got `"999"`, and one whose source gave the placeholder date
+  `0001-01-01` got `"1"`, which rocrate-validator's RO-Crate 1.1 profile refuses
+  (REQUIRED check 8.4) because ISO 8601 writes a year in four digits. Such a year is
+  now written `"0999"` or `"0001"`, in `resolve(format="ro-crate")` and in the
+  `format="provenance"` dossier built on it. A year no four digits can hold (0, a
+  negative year, one past 9999) is treated as no year: the crate's own date stands in.
+- **An RO-Crate never names a blank licence.** A record whose licence was only
+  whitespace got a licence entity named `"  "` and described as "Licence as zenodo
+  states it", while the licence verdict of the same `resolve` called it "licence not
+  stated". It now gets "No licence stated", as a record with no licence does. A blank
+  description likewise gets the stand-in that names the source and id. A licence or
+  description with text is kept exactly as stated.
+- **An RO-Crate lists a file once.** A record listing one file twice (the same URL,
+  or the same name where there is no URL) got two `File` entries with one `@id` and
+  two `hasPart` references, so the graph was not flattened as RO-Crate 1.1 requires
+  and a JSON-LD reader merged them into one file with two names. The first listing is
+  now the file's one entry, as the first of two authors with one ORCID already was.
+- **A NASA CMR collection's DOI is the bare DOI in every spelling, and its licence
+  is found past a Creative Commons page that names none.** A DOI written
+  `doi: 10.5067/…` kept the space as its first character, and one written
+  `https://doi.org/10.5067/…`, `http://dx.doi.org/…` or `info:doi/…` was reported
+  whole as the record's `doi`, so neither matched the same deposit's DOI from
+  DataONE or DataCite and a search listed it twice. A licence was read only from the
+  first Creative Commons URL in `UseConstraints`: when that URL named no licence
+  (`creativecommons.org/about/`, the licence chooser) the record had no licence and
+  no `access: open`, though a licence URL followed; and `www.creativecommons.org`
+  URLs were not read at all.
+- **An NCBI search count too long to read is an outage, not a bare Python error.**
+  An esearch answer whose `count` was a decimal string longer than Python reads as a
+  number (4300 digits by default) passed the answer check and then escaped `omics`,
+  `pubmed`, `taxonomy` and `mesh` as `ValueError`. It is now retried, then reported as
+  `UpstreamUnavailableError` naming the esearch call.
+- **An `organism` written with extra spaces or quotes resolves like the plain name.**
+  `organism="Zea  mays"` (two spaces) or `organism='"Zea mays"'` was searched as
+  `Zea mays` but compared with the candidates as written, so no candidate's
+  scientific name matched it and the record counts chose: a subspecies with more
+  records than *Zea mays* won. Each spelling was also cached on its own. The name is
+  now compared and cached as it was searched.
+- **Viridiplantae itself is a plant.** NCBI lists a taxon's ancestors in its lineage,
+  not the taxon, so the green-plant kingdom (taxid 33090) was flagged not a plant and
+  a record of it got no `plant-genomics:taxid:` link. The taxon's own name now counts.
+- **A TaxId NCBI never writes is an outage, not a taxon id.** A taxonomy answer whose
+  TaxId was `9_606`, `+9606`, `-5`, `0` or written in non-ASCII digits was read by
+  Python's `int()` as a number and cached for an hour as that taxon. It is now
+  reported as `UpstreamUnavailableError`, like a TaxId of letters already was.
+- **A page of records naming one organism looks it up once.** A search page's
+  organisms are resolved concurrently, and each lookup missed the cache until the
+  first answered, so a page of 20 human records sent NCBI 20 taxonomy lookups (each
+  an esearch, an efetch and, for an ambiguous name, a record count per candidate) on
+  a 3-per-second budget. A lookup of a name already under way now waits for that
+  answer, or its failure; if the caller doing the lookup is cancelled, a waiting one
+  looks the name up instead.
+- **A GBIF id that is not a UUID no longer resolves as a different dataset.** A
+  `gbif:` key of 31 hex digits and a sign, an underscore or a space (`gbif:+6d27…`)
+  was read by Python's UUID parser as a key with every digit shifted one place, and
+  GBIF was asked for that dataset. It is now refused before any request, as every
+  other malformed key is; the dashed, undashed, braced and `urn:uuid:` spellings of a
+  key resolve as before. A key spelled in non-ASCII digits is refused too.
+- **GBIF subjects are trimmed.** A keyword with surrounding whitespace was kept as a
+  second subject beside the same word (`"Amphibia "` and `"Amphibia"`), and a
+  whitespace-only keyword as a blank subject.
+- **A DANDI manifest cut at 100 assets says so.** A dandiset with more assets than
+  the manifest holds resolved with its first 100 files and an empty `truncated`, so
+  nothing on the record said the rest exist. `truncated.files` now reads, e.g.,
+  `first 100 of 891 assets; the manifest is capped at 100`.
+- **One DANDI contributor with a role that is not text no longer fails the resolve.**
+  A `roleName` entry that was an object or a list escaped as
+  `TypeError: unhashable type` and lost the whole record. Such a role now names no
+  authorship; the contributor's text roles still count.
+- **A DANDI licence is the first one DANDI serves as text.** A licence list starting
+  with `null` resolved to the licence `"None"` (and a number or an object to its
+  string form). Entries that are not text, or are blank, are skipped; none left is
+  no licence.
+- **A CELLxGENE id that is not a UUID's own digits is refused, not resolved to
+  another collection.** Python's UUID parser also reads a sign, an underscore,
+  inner whitespace and non-ASCII digits, so `cellxgene:+f893e86-…` fetched and
+  returned collection `0f893e86-…`. Such an id is now "malformed CELLxGENE id";
+  upper-case, hyphenless, braced and `urn:uuid:` spellings resolve as before.
+- **A CELLxGENE record capped at 200 files says so.** `resolve` attached the first
+  200 files of a larger atlas with `truncated` empty, which reads as "every file".
+  It now carries `truncated["files"]`, e.g. "first 200 of 431 files; the
+  collection's CELLxGENE page lists all".
+- **A cut CELLxGENE description keeps its "…" in a search hit.** A description was
+  cut to 500 characters plus "…", and a search hit's 500-character cut then dropped
+  the "…", so a cut description read as whole. It is now cut to 500 with the "…".
+- **A Zenodo search with a size below 1 or a negative offset is refused as the
+  caller's mistake.** `search --size 0` reported `zenodo` failed with
+  `ZeroDivisionError`, and a negative size or offset was sent to Zenodo as `size=-2`
+  or `page=0`, whose 400 read as Zenodo failing. Zenodo's search now raises a
+  `ValidationError` naming the bad value, before any request.
+- **The FAIR score's licence check agrees with the licence check.** `resolve(fair=true)`
+  reported "no machine-readable licence id (RDA-R1.1-03M)" on a record whose licence
+  `resolve(use=...)` reads as an SPDX id, such as DataCite's rights name "Creative
+  Commons Attribution 4.0 International" or "Open Government Licence v3.0"; it now
+  credits every licence that check recognises. A licence family ending a sentence
+  ("Released under MIT.") or written with a `+` ("GPL+") is read as that family. A
+  Creative Commons or SPDX URL is credited by its host, as the licence check does: the
+  host sitting in another site's path or query
+  (`http://evil.example.com/creativecommons.org/...`), or the word in prose, no longer
+  counts as a licence URL.
+- **Blank text no longer passes a FAIR indicator.** A title, description, licence,
+  DOI, modified date, file URL or MIME type, subject, accession or identifier holding
+  only whitespace counted as present, so a record with a blank licence was not told it
+  has no licence (`RDA-R1.1-01M`). Each now scores as the field missing.
 - **A DataONE package no longer resolves short with nothing said.** A data object
   whose CN locator answered 200 with a body that was not XML (a proxy's error page),
   or a location list with no URL, was read as "not locatable" and left out of
@@ -141,6 +593,41 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   was not a JSON object or held no usable variant, and a non-http `LLM_API_BASE`
   looked the same as none set. They now name the cause and the endpoint's error, with
   the key redacted if the endpoint echoes it.
+- **A MetaboLights hash entry that is not a sha256 no longer fails its file's
+  download.** Any non-empty string in a study's `HASHES/metadata_sha256.json` became
+  the file's `sha256:` checksum: a placeholder, another algorithm's digest, a padded
+  or already-prefixed one. No bytes match such a checksum, so `fetch` refused a good
+  file with "checksum mismatch". Only a 64-hex-digit entry is a checksum now; a file
+  whose entry is anything else downloads unverified, as one with no entry does.
+- **A MetaboLights file whose name is not UTF-8 is asked for by its own name.** The
+  mirror's listing escapes a name's bytes (`s_%E9.txt` for a Latin-1 `s_é.txt`). The
+  file's URL was rebuilt from the name decoded with U+FFFD for the bad byte, so it
+  asked for `s_%EF%BF%BD.txt`, a file the study does not have, and two such files
+  shared that one URL. The URL now carries the bytes the listing names; the name
+  still shows U+FFFD.
+- **`relate` no longer calls a record's reference to its own DOI a relation to its
+  twin.** When one deposit came as two records sharing a DOI (its Zenodo and its
+  DataCite record), a `superseded_by` or link naming that DOI was dropped as a
+  self-reference only if the record naming it came first; with the twin first,
+  `relate` reported the twin as a newer version, or as a declared link target. The
+  answer now holds in either order, and the twins are still reported as one work.
+- **`relate` matches a DOI written `doi: 10.x`.** The space PubMed citations put after
+  the `doi:` prefix stayed in the compared key, so `doi: 10.1/x` matched no record
+  whose DOI is `10.1/x`, as an identifier, a link target or a newer version.
+- **`relate` reads a landing-page URL whose scheme or host is not lower case.**
+  `HTTPS://Zenodo.org/records/2` names the same page as `https://zenodo.org/records/2`
+  (RFC 3986), but only the lower-case form was mapped to `zenodo:2`, so a link or
+  newer version given that way joined nothing. The path still matches in its own case.
+- **NCBI pacing holds for every way a host is written and every clock.** A URL whose
+  host had a trailing dot (`eutils.ncbi.nlm.nih.gov.`) or an ideographic full stop
+  reached NCBI but was paced in a bucket of its own at 10 requests a second; the same
+  went for Zenodo's search and DataCite. The bucket is now chosen from the host httpx
+  sends the request to. Where NCBI is paced per process (Windows, or a state directory
+  that cannot be locked), a wall clock stepped back made the next request wait as long
+  as the step, and the token a wait paid for could be re-measured as just short and
+  waited for again, in sleeps shorter than the wall clock can show. Requests that met
+  an unlockable state directory at once each logged the warning and each went
+  unpaced; they now share one schedule and one warning.
 
 ### Security
 
@@ -156,6 +643,13 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `LLM_API_KEY` (or either key) that crossed the 200-character cut, since the LLM
   warning removed the key only after cutting. Each key is now replaced with
   `<EMBEDDING_API_KEY>` or `<LLM_API_KEY>` before the answer is cut.
+- **An NCBI error no longer quotes `NCBI_API_KEY`.** NCBI names the key it was sent
+  back in its refusals (a key it does not accept, its rate-limit answer), and the
+  error an NCBI search, summary or link lookup raised quoted the start of that answer,
+  key and all, into the tool result and the log. The key is now replaced with
+  `<NCBI_API_KEY>` before the answer is cut. The full-record fetch (`efetch`, used for
+  PubMed abstracts and taxonomy) still quotes an error answer unredacted; it runs only
+  after a search or summary has accepted the same key.
 
 ## [0.76.0] - 2026-11-13
 
@@ -431,6 +925,10 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - A search run with `provenance=true` left a failed DataCite or Zenodo deposits stream
   out of the Run Crate's failed sources, so the crate named the run as complete for that
   source.
+- A search run with `provenance=true` also left out a failed GEO, SRA or BioProject
+  plurals stream (`omics/geo/plurals`, the records only a word's plural adds), so a
+  database whose plurals query failed and whose own query found nothing was missing from
+  the crate's `sources_queried`. The failure was still listed under `errors`.
 
 ## [0.72.0] - 2026-10-15
 

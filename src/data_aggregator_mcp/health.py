@@ -1,7 +1,8 @@
 """Best-effort upstream health probe, folded into list_sources(check_health=true).
 
 Each probe is a direct timed GET (NOT the _http retry path) so a down endpoint
-reports fast, not after backoff retries. A probe NEVER raises — health is
+reports fast, not after backoff retries: the whole answer, the request hooks
+included, gets one 5 s deadline. A probe NEVER raises — health is
 observability, not a hard dependency. Probes do not acquire a rate-limit token
 (infrequent, opt-in, one-shot).
 
@@ -48,10 +49,16 @@ _DETAIL_MAX = 200
 
 async def _probe_one(client: httpx.AsyncClient, name: str, target: _Target) -> dict:
     start = time.monotonic()
+    # One deadline for the whole answer. httpx's timeout bounds each phase on its own
+    # (each read, each write, a pool wait), so a body sent a few bytes at a time never
+    # trips it, and a request hook (the egress guard's DNS lookup) runs outside it.
+    deadline = asyncio.timeout(_TIMEOUT)
     try:
-        resp = await client.request("GET", target.url, timeout=_TIMEOUT)
+        async with deadline:
+            resp = await client.request("GET", target.url, timeout=_TIMEOUT)
     except Exception as exc:  # transport, timeout or anything else: down, never raised
-        return {"name": name, "status": "down", "latency_ms": None, "detail": _detail(repr(exc))}
+        why = f"no answer within {_TIMEOUT:g} s" if deadline.expired() else repr(exc)
+        return {"name": name, "status": "down", "latency_ms": None, "detail": _detail(why)}
     latency_ms = int((time.monotonic() - start) * 1000)
     if not resp.is_success:  # _http's success range: a 3xx is no answer to the adapter either
         return {

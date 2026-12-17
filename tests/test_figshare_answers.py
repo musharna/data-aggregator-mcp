@@ -331,3 +331,57 @@ async def test_live_a_griffith_doi_lists_its_files_with_md5s():
     assert by_name["Karin_Vanessa_TIG.JPG"].url == (
         "https://ndownloader.figshare.com/files/39693688"
     )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("doi", "landing"),
+    [
+        ("10.6084/m9.figshare.١٢٣", None),  # Arabic-Indic 123
+        ("10.57831/２２３０６４２６", None),  # fullwidth
+        ("10.25405/ncl.٣٣٩٥١٥٢٦.v1", None),
+        ("10.4225/03/58b649e4e0755", "https://h.example/articles/thesis/s/٤٧"),
+    ],
+)
+async def test_a_non_ascii_digit_run_names_no_article(doi, landing):
+    """Figshare's article ids and versions are ASCII integers. ``\\d`` also matches
+    Arabic-Indic, fullwidth and every other Unicode digit, so a DOI or landing page
+    carrying them was read as an article id: the adapter asked
+    ``/articles/%D9%A1%D9%A2%D9%A3`` and reported the 404 as an article "withdrawn or
+    removed upstream". Such a run names no article: nothing is asked, no files listed."""
+    seen: list[str] = []
+    async with _serving({}, seen) as c:
+        assert await figshare.files(c, doi, landing_url=landing) == []
+    assert seen == []
+    # Positive control: the same shapes in ASCII digits are asked for and read.
+    routes = {f"{_API}/22306426": (200, _GRIFFITH)}
+    async with _serving(routes, seen) as c:
+        assert await figshare.files(c, "10.57831/22306426") == _GRIFFITH_FILES
+    assert seen == [f"GET {_API}/22306426"]
+
+
+@pytest.mark.asyncio
+async def test_a_non_ascii_digit_version_is_not_asked_for(caplog):
+    """``.v`` followed by a non-ASCII digit is not a Figshare version: it was sent as
+    ``/versions/%D9%A2``. Without an ASCII version a ``figshare.<id>`` DOI asks for the
+    current article and is compared unversioned, so the current ``.v3`` is not shown to
+    be it and is not attached; a portal DOI ending so has no trailing id at all."""
+    doi = "10.6084/m9.figshare.22306426.v٢"
+    current = dict(_GRIFFITH, doi="10.6084/m9.figshare.22306426.v3")
+    seen: list[str] = []
+    async with _serving({f"{_API}/22306426": (200, current)}, seen) as c:
+        with caplog.at_level(logging.WARNING, logger="data_aggregator_mcp.figshare"):
+            assert await figshare.files(c, doi) == []
+            assert await figshare.files(c, "10.57831/22306426.v٢") == []
+    assert seen == [f"GET {_API}/22306426"]
+    assert figshare._version(doi) is None
+    assert caplog.messages == [
+        f"figshare article 22306426 carries DOI '10.6084/m9.figshare.22306426.v3', not the "
+        f"requested {doi!r}; no files attached"
+    ]
+    # Positive control: the ASCII version is asked of its own endpoint and attached.
+    url = f"{_API}/22306426/versions/2"
+    mine = dict(_GRIFFITH, doi="10.57831/22306426.v2")
+    async with _serving({url: (200, mine)}, seen) as c:
+        assert await figshare.files(c, "10.57831/22306426.v2") == _GRIFFITH_FILES
+    assert seen[-1] == f"GET {url}"

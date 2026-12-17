@@ -286,7 +286,17 @@ async def search(
     ``filters`` (the subset :func:`pushable` accepted) are ANDed onto ``q``, so Zenodo
     evaluates them and ``total_hits`` is the filtered total. None/empty sends ``q``
     unchanged.
+
+    A ``size`` below 1 or a negative ``offset`` names no window: it raises
+    ``ValidationError`` before any request (Zenodo answers a 400 that would read as an
+    outage, and size 0 would divide by zero).
     """
+    bad = [f"{name} {v}" for name, v, low in (("size", size, 1), ("offset", offset, 0)) if v < low]
+    if bad:
+        raise ValidationError(
+            "Zenodo search needs a size of at least 1 and an offset of at least 0; got "
+            + ", ".join(bad)
+        )
     capped = min(size, MAX_SIZE)
     page = offset // capped + 1
     if page * capped > _WINDOW:

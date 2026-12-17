@@ -384,10 +384,54 @@ async def test_an_offset_on_a_later_full_page_takes_only_the_size_asked(
         ("Other (specified in description)", "Other (specified in description)"),
         ("Unknown", None),
         (None, None),
+        # Blank is no licence, and space around a name is not part of it: "   " was
+        # reported as the licence "   ", and " CC0: Public Domain " missed the table.
+        ("", None),
+        ("   ", None),
+        (" CC0: Public Domain ", "CC0-1.0"),
+        ("\tUnknown\n", None),
+        ("  Other (specified in description) ", "Other (specified in description)"),
     ],
 )
 def test_a_kaggle_licence_name_is_read_as_spdx_or_kept_as_written(name, want) -> None:
     assert kaggle._license(name) == want
+
+
+@pytest.mark.parametrize("slug", [".", ".."])
+async def test_a_dot_segment_slug_is_malformed_and_sends_no_request(
+    httpx_mock: HTTPXMock, slug: str
+) -> None:
+    """httpx resolves dot segments in a path, so ``kaggle:masuel/..`` asked GET
+    ``.../datasets/view`` and ``kaggle:masuel/.`` asked ``.../view/masuel``: endpoints
+    that are not the dataset named. Neither is a dataset ref; neither is sent."""
+    sent: list[str] = []
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        sent.append(str(request.url))
+        return httpx.Response(200, json=_VIEW)
+
+    httpx_mock.add_callback(answer, is_reusable=True)
+    async with httpx.AsyncClient() as c:
+        with pytest.raises(NotFoundError, match="malformed Kaggle dataset id"):
+            await kaggle.resolve(c, f"kaggle:masuel/{slug}")
+        assert sent == []
+        # Positive control: a ref is sent as written, at the path it names.
+        r = await kaggle.resolve(c, "kaggle:masuel/bee-hyperspectral-dataset")
+    assert r.id == "kaggle:masuel/bee-hyperspectral-dataset"
+    assert sent == ["https://www.kaggle.com/api/v1/datasets/view/masuel/bee-hyperspectral-dataset"]
+
+
+@pytest.mark.parametrize("junk", ["/Date(1552318763673)/", " ", "-", "n/a"])
+def test_a_version_date_with_no_year_does_not_blank_the_others(junk: str) -> None:
+    """The year is the first version's. The earliest date was taken as the least STRING,
+    so a version date sorting before the digits ("/Date(...)/", a space, "-") was the
+    "first" one, had no year, and the dataset lost the year its other versions give."""
+    dated = [{"creationDate": d} for d in ("2025-06-02T07:36:36.16Z", "2019-03-11T16:19:23Z")]
+    assert kaggle._normalize(_with(_VIEW, versions=[*dated, {"creationDate": junk}])).year == 2019
+    # Controls: the dated versions alone give the same year, and a date with no year
+    # alone gives none.
+    assert kaggle._normalize(_with(_VIEW, versions=dated)).year == 2019
+    assert kaggle._normalize(_with(_VIEW, versions=[{"creationDate": junk}])).year is None
 
 
 # --- live -----------------------------------------------------------------------------

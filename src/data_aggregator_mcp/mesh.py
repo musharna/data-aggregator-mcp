@@ -80,6 +80,13 @@ async def resolve_mesh(client: httpx.AsyncClient, name: str) -> MeshInfo | None:
         _CACHE.set(key, _NEG)
         return None
     docs = await _eutils.esummary(client, "mesh", [ids[0]])
+    if not docs:
+        # esummary dropped the uid esearch just matched ("cannot get document
+        # summary"). The name did match; NCBI could not read the record back. Not a
+        # "no match" to cache for an hour: an upstream failure, raised and uncached.
+        raise UpstreamUnavailableError(
+            f"NCBI MeSH esearch matched uid {ids[0]!r} but esummary has no record of it"
+        )
     info = _parse_mesh(docs)
     _CACHE.set(key, info if info is not None else _NEG)
     return info

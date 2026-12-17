@@ -77,7 +77,7 @@ def test_listing_files_filters_sort_links_parent_and_dirs():
         '<a href="?C=N;O=D">x</a><a href="/parent/">p</a>'
         '<a href="SUBDIR/">d</a><a href="real_file.tsv">f</a>'
     )
-    assert metabolights._listing_files(html, "MTBLS9") == ["real_file.tsv"]
+    assert metabolights._listing_files(html, "MTBLS9") == [("real_file.tsv", "real_file.tsv")]
 
 
 _LIVE = os.environ.get("DATA_AGGREGATOR_MCP_LIVE") == "1"

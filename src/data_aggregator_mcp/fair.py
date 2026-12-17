@@ -23,9 +23,10 @@ Crossref), ``assess`` takes only the resource — there is no client argument.
 from __future__ import annotations
 
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 
+from data_aggregator_mcp.license_compat import host_matches, normalize_spdx
 from data_aggregator_mcp.models import DataResource, FairAssessment
 
 # Priority weights for the RDA Maturity Model's three priorities.
@@ -105,22 +106,47 @@ _LICENSE_FAMILIES = frozenset(
         "zlib",
     }
 )
-# Distinctive multi-word/URL signals safe to match as substrings.
-_LICENSE_PHRASES = ("creativecommons", "public domain", "spdx.org")
+# Licence registries whose URLs are licence references, matched on the URL's HOST
+# (``license_compat.host_matches``), never as a substring: a substring also matches
+# ``http://evil.example.com/creativecommons.org/...``, which is record data anyone can set.
+_LICENSE_HOSTS = ("creativecommons.org", "spdx.org")
+# A distinctive multi-word signal safe to match as a substring.
+_LICENSE_PHRASES = ("public domain",)
 # Token split on anything that is not an SPDX id char (keep . and + for "4.0", "gpl+").
 _LICENSE_TOKEN_RE = re.compile(r"[^a-z0-9.+]+")
+# Stripped from a token's ends before the family lookup: "mit." ending a sentence and
+# "gpl+" are the families mit and gpl; "4.0" keeps its inner dot.
+_TOKEN_EDGE = ".+"
+
+
+def _text(value: str | None) -> bool:
+    """True when ``value`` holds anything but whitespace: blank text is no metadata."""
+    return bool(value and value.strip())
+
+
+def _any_text(values: Iterable[str]) -> bool:
+    """True when any of ``values`` holds anything but whitespace."""
+    return any(_text(v) for v in values)
 
 
 def _machine_readable_license(license_str: str | None) -> bool:
     """True when the licence string looks like a known SPDX/CC machine-readable id
-    or a licence URL, rather than free prose. A family token must appear as a WHOLE
-    token (not a substring), OR the whole string is a compact SPDX-shaped id."""
-    if not license_str:
+    or a licence URL, rather than free prose: ``license_compat.normalize_spdx`` reads
+    an SPDX id from it, OR it is a URL on a licence registry's host, OR a family token
+    appears as a WHOLE token (not a substring), OR the whole string is a compact
+    SPDX-shaped id."""
+    if license_str is None or not license_str.strip():
         return False
+    # The licence reader resolve(use=...) reports from; a string it maps to an SPDX id
+    # is one, whatever the heuristics below make of its words.
+    if normalize_spdx(license_str) is not None:
+        return True
     low = license_str.strip().lower()
+    if any(host_matches(low, host) for host in _LICENSE_HOSTS):
+        return True
     if any(p in low for p in _LICENSE_PHRASES):
         return True
-    tokens = {t for t in _LICENSE_TOKEN_RE.split(low) if t}
+    tokens = {t.strip(_TOKEN_EDGE) for t in _LICENSE_TOKEN_RE.split(low)}
     if tokens & _LICENSE_FAMILIES:
         return True
     # SPDX-shaped: a compact id token with no spaces, carrying a version/variant marker.
@@ -142,19 +168,19 @@ class Indicator:
 
 
 def _has_doi(r: DataResource) -> bool:
-    return bool(r.doi or r.identifiers.get("doi"))
+    return _text(r.doi) or _text(r.identifiers.get("doi"))
 
 
 def _rich_metadata(r: DataResource) -> bool:
-    return bool(r.title) and bool(r.description) and bool(r.creators or r.subjects)
+    return _text(r.title) and _text(r.description) and (bool(r.creators) or _any_text(r.subjects))
 
 
 def _has_data_identifier(r: DataResource) -> bool:
-    return bool(r.doi or r.accessions or r.identifiers)
+    return _text(r.doi) or _any_text(r.accessions) or _any_text(r.identifiers.values())
 
 
 def _retrievable(r: DataResource) -> bool:
-    return _has_doi(r) or any(f.url for f in r.files)
+    return _has_doi(r) or any(_text(f.url) for f in r.files)
 
 
 def _free_protocol(r: DataResource) -> bool:
@@ -162,11 +188,11 @@ def _free_protocol(r: DataResource) -> bool:
 
 
 def _has_file_format(r: DataResource) -> bool:
-    return any(f.mime for f in r.files)
+    return any(_text(f.mime) for f in r.files)
 
 
 def _has_vocab(r: DataResource) -> bool:
-    return bool(r.taxa) or bool(r.subjects)
+    return bool(r.taxa) or _any_text(r.subjects)
 
 
 def _has_links(r: DataResource) -> bool:
@@ -174,7 +200,7 @@ def _has_links(r: DataResource) -> bool:
 
 
 def _has_license(r: DataResource) -> bool:
-    return bool(r.license)
+    return _text(r.license)
 
 
 def _machine_license(r: DataResource) -> bool:
@@ -184,7 +210,7 @@ def _machine_license(r: DataResource) -> bool:
 def _provenance(r: DataResource) -> bool:
     # ``source`` is the adapter that served the record and is set on every record, so
     # it says nothing about provenance; it is not one of the alternatives.
-    return bool(r.creators) and bool(r.funding or r.last_updated or r.links)
+    return bool(r.creators) and (bool(r.funding or r.links) or _text(r.last_updated))
 
 
 def _format_name(name: str) -> str:
@@ -197,7 +223,7 @@ def _format_name(name: str) -> str:
 
 
 def _community_standard(r: DataResource) -> bool:
-    if r.accessions:
+    if _any_text(r.accessions):
         return True
     return any(_format_name(f.name).endswith(_KNOWN_EXTS) for f in r.files)
 
