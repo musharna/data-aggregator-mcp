@@ -260,17 +260,20 @@ def _run_crate_hit_identifier(doi: str) -> str:
     return graph["#hit-0"]["identifier"]
 
 
-@pytest.mark.xfail(
+# Croissant's doi.org URLs escape the DOI (#470, on main); the crates' still embed it raw.
+_RAW_DOI_IN_CRATE = pytest.mark.xfail(
     strict=True,
-    reason="crate/Croissant doi.org URLs embed the DOI raw: a '#' in it names another DOI",
+    reason="crate doi.org URLs embed the DOI raw: a '#' in it names another DOI",
 )
+
+
 @pytest.mark.parametrize(
     "render",
     [
-        _ro_crate_identifier,
+        pytest.param(_ro_crate_identifier, marks=_RAW_DOI_IN_CRATE),
         _croissant_identifier,
         _croissant_derived_from,
-        _run_crate_hit_identifier,
+        pytest.param(_run_crate_hit_identifier, marks=_RAW_DOI_IN_CRATE),
     ],
     ids=lambda f: f.__name__.lstrip("_"),
 )
@@ -698,10 +701,6 @@ def test_run_crate_of_a_one_hit_search_is_exact() -> None:
     assert "ontology_expansions" not in action and "error" not in action
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="a failed '<adapter>/<sub>/plurals' stream's source is left out of sources_queried",
-)
 def test_a_failed_plural_stream_counts_its_source_as_queried() -> None:
     result = SearchResult(
         query="snow leopard",
@@ -722,10 +721,6 @@ def test_a_failed_plural_stream_counts_its_source_as_queried() -> None:
     assert graph["#search-action"]["sources_queried"] == ["geo", "sra"]
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="run_crate._failed_source is None for each omics '<sub>/plurals' router stream",
-)
 def test_every_stream_of_a_real_plural_search_names_a_source() -> None:
     streams = router._source_streams(
         None,  # type: ignore[arg-type]  # the calls are only built, never awaited
