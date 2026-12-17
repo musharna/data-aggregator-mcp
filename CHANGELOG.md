@@ -51,6 +51,16 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **`scripts/eval_multi_query.py` no longer reports a lift it did not measure.** When
+  the LLM expansion failed, search fell back to the single query and said so in
+  `errors['multi_query']`; the harness ignored it and counted the row as a measured
+  lift of 0, pulling the mean toward zero. Such a row is now marked "not measured" with
+  the reason and left out of the mean, as is a fixture entry with no labels or a
+  malformed one (a string `relevant` was read character by character). A query whose
+  search raises no longer aborts the run and loses every row after it. Rows whose runs
+  reported errors (a source down or rate-limited) list each run's error keys
+  underneath, measured or not; the summary line says how many queries were measured,
+  and prints `n/a` when none were.
 - **Metabolomics Workbench search finds hyphenated and quoted terms.** A query
   term of several words ("COVID-19", "single-cell", `"heat stress"`) was sent to
   the Workbench's title search as its words joined by a space, a substring no
