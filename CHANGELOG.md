@@ -51,6 +51,25 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **One DataCite record with an unreadable publication year no longer fails the
+  whole DataCite page.** A `publicationYear` written in superscript digits, or a
+  digit string past Python's 4,300-digit `int()` limit, raised `ValueError`, and
+  the search reported DataCite as failed (`errors["datacite"]`) with every other
+  hit on that page lost. Such a record now comes back with `year` unset, as does
+  one whose year is not a four-digit `YYYY` (`"20201"`) or is JSON `true`, which was
+  read as the year 1.
+- **`resolve` no longer lets a `.` or `..` in a DOI step out of DataCite's DOI
+  lookup.** The DOI is the request path, and the HTTP client collapses those
+  segments: `datacite:../dois/10.5061/x` (or a bare `10.1/../../dois/10.5061/x`)
+  returned the record of a different DOI, and `datacite:`, `../clients` and the like
+  asked another DataCite endpoint and were reported as a DataCite outage. They are
+  now `NotFoundError` ("DataCite has no DOI ...") with no request sent; a DOI whose
+  dots sit inside a segment (`10.1/..a`) is asked as before.
+- **An OSF record removed while `resolve` read it keeps its DataCite record.**
+  `resolve` lists an OSF node's files and then asks OSF what that list leaves out.
+  A node OSF stopped serving between the two calls failed the whole resolve with
+  `NotFoundError` for a DOI DataCite holds; it now resolves as a withdrawn record
+  does, with `files=[]` and the reason in `truncated["files"]`.
 - **Whole-value patterns end in `\Z`, not `$`.** Without MULTILINE, `$` also
   matched before a trailing newline, so `biostudies.search(collection=
   "ArrayExpress\n")` passed the accession gate and failed with httpx's

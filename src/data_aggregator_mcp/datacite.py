@@ -158,6 +158,8 @@ _UNLISTED: dict[str, Callable[..., Awaitable[str | None]]] = {"osf": osf.unliste
 _ZENODO_DOI_RE = re.compile(r"10\.5281/zenodo\.(\d+)", re.IGNORECASE)
 # A Zenodo record minted under another prefix ends in zenodo.<record number>.
 _ZENODO_RECID_RE = re.compile(r"zenodo\.(\d+)$")
+# The path segments an HTTP client removes (RFC 3986 §5.2.4) rather than sends.
+_DOT_SEGMENTS = frozenset({".", ".."})
 # MassIVE's DOIs carry its dataset accession only in the title ("MassIVE MSV000101299 -
 # GNPS - Resilience of ..."); read it so the copy is one deposit with the massive source's.
 _MASSIVE_DOI_PREFIX = "10.25345/"
@@ -258,10 +260,16 @@ def _check_records(body: dict) -> None:
         raise _http.UpstreamEnvelopeError(f"no DataCite record list in {body!r:.200}")
 
 
+# DataCite's publicationYear is YYYY. `_is_record` leaves it untyped, so `_year` reads
+# only what int() reads: decimal digits (``str.isdigit`` also passes superscripts, which
+# int() refuses), at most four of them (int() refuses a str past 4,300 digits).
+_YEAR_DIGITS = 4
+
+
 def _year(value: Any) -> int | None:
-    if isinstance(value, int):
+    if type(value) is int:  # not a bool: JSON true is no year
         return value
-    if isinstance(value, str) and value.isdigit():
+    if isinstance(value, str) and value.isdecimal() and len(value) <= _YEAR_DIGITS:
         return int(value)
     return None
 
@@ -427,7 +435,8 @@ async def search(
     plurals: bool = True,
 ) -> tuple[int, list[DataResource]]:
     """Search DataCite DOIs. Returns (total_hits, COMPACT resources).
-    ``offset`` → page ``offset // size + 1`` then drop first ``offset % size``.
+    ``size`` is capped at ``MAX_SIZE``, and ``offset`` → page ``offset // capped + 1`` of
+    that size, then drop its first ``offset % capped``.
 
     ``filters`` (the subset :func:`pushable` accepted) are ANDed onto ``query``, so
     DataCite evaluates them and ``total_hits`` is the filtered total. None/empty sends
@@ -465,6 +474,11 @@ async def resolve(client: httpx.AsyncClient, resource_id: str) -> DataResource:
     DataCite returns a single record under ``data`` (a dict, not a list).
     """
     doi = local_id(resource_id, "datacite")
+    # The DOI is the request path past /dois/, where the client collapses a "." or ".."
+    # segment: "../dois/10.5061/x" asked for 10.5061/x and "" for the DOI list. Such a
+    # string names no DOI DataCite holds, so it is not one to ask about.
+    if not doi or not _DOT_SEGMENTS.isdisjoint(doi.split("/")):
+        raise NotFoundError(f"DataCite has no DOI {doi!r}: not a DOI it can be asked for")
     native = _ZENODO_DOI_RE.fullmatch(doi)
     if native is not None:  # skip the DataCite round-trip we would only discard
         return await zenodo.resolve(client, f"zenodo:{native.group(1)}")
@@ -488,6 +502,7 @@ async def resolve(client: httpx.AsyncClient, resource_id: str) -> DataResource:
         return await zenodo.resolve(client, f"zenodo:{recid.group(1)}")
     resolver = _FILE_RESOLVERS.get(resource.source)
     if resolver is not None:
+        unlisted = _UNLISTED.get(resource.source)
         try:
             if resource.source in _LANDING_AWARE:
                 # The record's own landing URL names the Dataverse installation that holds
@@ -496,6 +511,9 @@ async def resolve(client: httpx.AsyncClient, resource_id: str) -> DataResource:
                 file_list = await resolver(client, record_doi, landing_url=landing)
             else:
                 file_list = await resolver(client, record_doi)
+            # A second call to the same host, which can stop serving the record between
+            # the two: that answer is read as the listing's would be.
+            left_out = await unlisted(client, record_doi) if unlisted is not None else None
         except NotFoundError as exc:
             # The host no longer serves the record (a withdrawn Figshare article or OSF
             # registration) though DataCite still lists it: keep the record, say why it
@@ -504,8 +522,6 @@ async def resolve(client: httpx.AsyncClient, resource_id: str) -> DataResource:
             return resource.model_copy(update={"truncated": {**resource.truncated, "files": note}})
         if file_list:
             resource = resource.model_copy(update={"files": file_list})
-        unlisted = _UNLISTED.get(resource.source)
-        left_out = await unlisted(client, record_doi) if unlisted is not None else None
         if left_out:
             truncated = {**resource.truncated, "files": left_out}
             resource = resource.model_copy(update={"truncated": truncated})

@@ -6,7 +6,7 @@ import httpx
 import pytest
 from pytest_httpx import HTTPXMock
 
-from data_aggregator_mcp import datacite
+from data_aggregator_mcp import datacite, router
 from data_aggregator_mcp.errors import NotFoundError
 from data_aggregator_mcp.models import Creator, FileEntry, FundingRef
 
@@ -971,3 +971,139 @@ async def test_resolve_dataverse_without_landing_url_does_not_guess_harvard(
     async with httpx.AsyncClient() as client:
         r = await datacite.resolve(client, f"datacite:{doi}")
     assert r.source == "dataverse" and r.files == []
+
+
+def _page(*records: dict) -> httpx.AsyncClient:
+    """A client whose every request answers one DataCite search page of ``records``."""
+    body = {"data": list(records), "meta": {"total": len(records)}}
+    return httpx.AsyncClient(
+        transport=httpx.MockTransport(lambda _r: httpx.Response(200, json=body))
+    )
+
+
+@pytest.mark.parametrize(
+    ("published", "year"),
+    [
+        ("²⁰²⁰", None),  # superscripts: str.isdigit() is True, int() refuses them
+        ("1" * 5000, None),  # past int()'s 4,300-digit limit for a str
+        ("20201", None),  # not a YYYY year
+        (True, None),  # JSON true: a bool is an int to isinstance
+        ("٢٠٢٠", 2020),  # Arabic-Indic decimal digits: int() reads them
+        ("2020", 2020),
+        (2020, 2020),
+        (None, None),
+    ],
+    ids=["superscript", "5000-digits", "5-digits", "bool", "arabic-indic", "str", "int", "absent"],
+)
+async def test_a_record_with_an_unreadable_year_keeps_the_page_and_drops_only_the_year(
+    published, year
+) -> None:
+    """``_is_record`` does not type ``publicationYear``, and ``_year`` read any string
+    ``str.isdigit`` passes with ``int()``, which raised ValueError on superscript digits
+    and on a string past its digit limit: one such record failed the whole DataCite
+    page (``errors["datacite"]``) and the record beside it was lost with it."""
+    odd = _item()
+    odd["attributes"]["publicationYear"] = published
+    good = _item()
+    good["attributes"]["doi"] = "10.5061/dryad.good"
+    async with _page(odd, good) as client:
+        total, hits = await datacite.search(client, "retina")
+    assert total == 2
+    assert [(h.doi, h.year) for h in hits] == [
+        ("10.5061/dryad.98sf7m0wt", year),
+        ("10.5061/dryad.good", 2023),  # positive control: the record beside it
+    ]
+
+
+@pytest.mark.parametrize(
+    "doi",
+    [
+        "",
+        ".",
+        "..",
+        "../clients",
+        "../dois/10.5061/other",
+        "10.1/../../clients",
+        "10.1/./a",
+        "a/..",
+    ],
+)
+async def test_a_dot_segment_cannot_steer_resolve_off_the_doi(doi) -> None:
+    """The DOI goes into the request path, where the client collapses a ``.`` or ``..``
+    segment: ``../dois/10.5061/other`` resolved 10.5061/other, ``../clients`` asked the
+    client list and ``""`` the DOI list, and both were reported as a DataCite outage.
+    A bare id holding ``/`` reaches here from ``router.resolve`` as a DOI."""
+    seen: list[str] = []
+    other = _item()
+    other["attributes"]["doi"] = "10.5061/other"
+    other["relationships"]["client"]["data"]["id"] = "tdl.tdl"  # no file resolver
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request.url.path)
+        if request.url.path == "/dois/10.5061/other":
+            return httpx.Response(200, json={"data": other})
+        return httpx.Response(404)
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        with pytest.raises(NotFoundError, match="DataCite has no DOI"):
+            await datacite.resolve(client, f"datacite:{doi}")
+        if "/" in doi:  # the router's bare-DOI route
+            with pytest.raises(NotFoundError, match="DataCite has no DOI"):
+                await router.resolve(client, doi)
+        assert seen == []
+        # positive control: a DOI whose dots are not whole segments is asked as written
+        assert (await datacite.resolve(client, "datacite:10.5061/other")).doi == "10.5061/other"
+        for unknown in ("10.1/..a", "10.1/.a./b.."):
+            with pytest.raises(NotFoundError, match="DataCite has no DOI"):
+                await datacite.resolve(client, f"datacite:{unknown}")
+    assert seen == ["/dois/10.5061/other", "/dois/10.1/..a", "/dois/10.1/.a./b.."]
+
+
+@pytest.mark.parametrize("children_status", [404, 200])
+async def test_an_osf_node_gone_after_its_files_were_listed_keeps_the_record(
+    children_status,
+) -> None:
+    """``resolve`` lists an OSF node's files, then asks OSF what that list leaves out,
+    in two calls. A node OSF stopped serving between them (404 on ``nodes/`` and
+    ``registrations/``) raised NotFoundError out of ``resolve``, for a DOI DataCite
+    holds: the user decision of 2026-10-04 keeps such a record, files=[] and a note,
+    and only the first call was inside that handling."""
+    doi = "10.17605/osf.io/ezcuj"
+    listed = {
+        "data": [
+            {
+                "id": "f1",
+                "attributes": {"kind": "file", "name": "a.csv", "size": 3, "extra": {}},
+                "links": {"download": "https://osf.io/download/f1/"},
+            }
+        ],
+        "links": {"next": None},
+    }
+    elsewhere = {
+        "/v2/nodes/ezcuj/children/": {"data": [], "links": {"next": None, "meta": {"total": 0}}},
+        "/v2/nodes/ezcuj/files/": {
+            "data": [{"id": "ezcuj:osfstorage", "attributes": {"provider": "osfstorage"}}],
+            "links": {"next": None},
+        },
+    }
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        path = request.url.path
+        if path == f"/dois/{doi}":
+            return httpx.Response(200, json=_hosted(doi, "cos.osf"))
+        if path == "/v2/nodes/ezcuj/files/osfstorage/":
+            return httpx.Response(200, json=listed)
+        if children_status == 200 and path in elsewhere:
+            return httpx.Response(200, json=elsewhere[path])
+        return httpx.Response(404)
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        r = await datacite.resolve(client, doi)
+    assert (r.doi, r.title) == (doi, "t")
+    if children_status == 404:
+        assert r.files == []
+        assert r.truncated["files"].startswith("none listed: OSF ")
+        assert r.truncated["files"].endswith("; DataCite still holds the record")
+    else:  # positive control: a node OSF still serves lists its file and no note
+        assert [f.name for f in r.files] == ["a.csv"]
+        assert r.truncated == {}
