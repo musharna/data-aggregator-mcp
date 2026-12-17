@@ -161,11 +161,6 @@ def test_omics_year_from_superscript_digits_is_none_not_a_crash():
     assert omics._year_from(_SUPERSCRIPT_YEAR) is None
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="biostudies._normalize_hit guards int() with str.isdigit, so a release_date "
-    "starting with superscript digits raises ValueError out of search",
-)
 def test_biostudies_release_date_superscript_digits_is_no_year():
     ok = biostudies._normalize_hit({"accession": "S-1", "title": "t", "release_date": "2020-01-01"})
     assert ok.year == 2020  # positive control
