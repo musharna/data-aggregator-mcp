@@ -598,9 +598,11 @@ def test_an_origin_of_blank_names_falls_back_to_the_author():
 
 
 def test_a_blank_first_locator_url_does_not_hide_the_next_replica():
-    """An ObjectLocationList lists one ``<url>`` per replica. A blank first one was
-    returned as the url and the next replica's was never read; a list with only blank
-    urls is upstream trouble naming the object, not a file to drop."""
+    """An ObjectLocationList lists one ``<url>`` per replica: a blank first one is passed
+    over for the next, and a list with only blank urls is upstream trouble naming the
+    object. Coverage of the 2026-12-14 fix (``test_dataone_observed``'s
+    ``test_a_locator_answer_without_a_url_fails_naming_the_object`` pins the no-url
+    case) for the multi-replica list it did not send; not a fix of its own."""
     two = "<l><objectLocation><url> </url></objectLocation><objectLocation><url> https://mn2/o </url></objectLocation></l>"
     assert dataone._first_url(two, "p") == "https://mn2/o"
     with pytest.raises(UpstreamUnavailableError, match="for 'p' with no <url>"):
