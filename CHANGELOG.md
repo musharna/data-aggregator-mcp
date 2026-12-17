@@ -51,6 +51,16 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **data.gov: three ways one input broke a search or a resolve.**
+  `resolve("datagov:..")` was sent as `GET /api` and `datagov:.` as `/api/dataset`
+  (`quote()` keeps a dot segment, and the URL layer resolves it), so an answer from
+  either path could be read as a dataset; a dot segment or an empty id is now "not
+  found" and nothing is sent. A licence URL naming opendefinition.org on a host
+  `urlsplit` cannot read (`http://[x]/...`) failed the whole search page with a bare
+  `ValueError`; the licence id is now read as text, and the rest of the page is
+  returned. A search cursor upstream answers twice made the cursor walk send it
+  forever (until the router's 20 s stream deadline reported data.gov down); the walk
+  now ends there, keeps what it read and logs the repeat.
 - **A Creative Commons restriction written as two words is no longer dropped.**
   "Creative Commons Attribution Non Commercial 4.0", "… No Derivatives 4.0" and
   "… Share Alike 4.0" were read as plain `CC-BY-4.0`, so `resolve(use="commercial")`
