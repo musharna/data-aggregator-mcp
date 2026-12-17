@@ -153,3 +153,51 @@ async def test_live_pride_manifest_is_complete():
     total = counted.json()
     assert type(total) is int and total > 3 * pride._PAGE_SIZE
     assert len(files) == len({f.url for f in files}) == total
+
+
+@pytest.mark.asyncio
+async def test_a_page_walk_that_repeats_rows_is_not_a_full_manifest():
+    """The count check alone took a walk that served some rows twice as complete. If
+    PRIDE ignores ``page`` (every request answers page 0), or a file is listed ahead of
+    the cursor between two page reads (the last row of page 0 is served again at the top
+    of page 1, and the project's last file is never served), the walk still yields
+    ``count`` rows: some listed twice, others missing. Positive control: the same
+    project served page by page reads whole, in order."""
+    from data_aggregator_mcp.errors import UpstreamUnavailableError
+
+    entries = _project(200)
+    async with httpx.AsyncClient(transport=_paged_server(entries)) as c:
+        assert [f.name for f in await pride.files(c, "PXD000200")] == [
+            e["fileName"] for e in entries
+        ]
+
+    def page_ignored(request):
+        if request.url.path.endswith("/files/count"):
+            return httpx.Response(200, json=200)
+        return httpx.Response(200, json=entries[:100])
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(page_ignored)) as c:
+        with pytest.raises(
+            UpstreamUnavailableError, match=r"PRIDE.*PXD000200.*run_0000\.raw.*twice"
+        ):
+            await pride.files(c, "PXD000200")
+
+    inserted = {
+        "fileName": "new.raw",
+        "fileSizeBytes": 1,
+        "publicFileLocations": [{"value": "ftp://ftp.pride.ebi.ac.uk/pride/x/new.raw"}],
+    }
+
+    def shifted(request):
+        if request.url.path.endswith("/files/count"):
+            return httpx.Response(200, json=200)
+        page = int(request.url.params["page"])
+        # page 0 is read before the insert, page 1 after it
+        listing = entries if page == 0 else [inserted, *entries]
+        return httpx.Response(200, json=listing[page * 100 : (page + 1) * 100])
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(shifted)) as c:
+        with pytest.raises(
+            UpstreamUnavailableError, match=r"PRIDE.*PXD000200.*run_0099\.raw.*twice"
+        ):
+            await pride.files(c, "PXD000200")

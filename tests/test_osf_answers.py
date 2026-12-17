@@ -20,6 +20,7 @@ Probed live 2026-10-02 (api.osf.io/v2, anonymous):
 
 from __future__ import annotations
 
+import asyncio
 import copy
 import os
 
@@ -258,6 +259,8 @@ def test_the_check_refuses_with_a_message_naming_osf():
         "10.17605/osf.io/..",  # was sent as /v2/files/osfstorage/
         "10.17605/osf.io/sv3%2f",
         "10.17605/osf.io/sv 3qh",
+        # The Kelvin sign lower-cases to an ASCII "k": was sent as /nodes/sv3qk/files/...
+        "10.17605/OSF.IO/SV3Q\u212a",
         "10.17605/osf.io/",
         "",
     ],
@@ -281,6 +284,10 @@ def test_guid_is_the_lower_cased_last_segment():
     assert osf._guid("10.17605/OSF.IO/SV3QH") == "sv3qh"
     assert osf._guid("10.17605/c97pd") == "c97pd"  # 3 live cos.osf DOIs have no "osf.io/"
     assert osf._guid("10.17605/osf.io/sv3qh?x") is None
+    # Only ASCII letters are lower-cased into a guid; a letter that lower-cases to one
+    # (KELVIN SIGN to "k") names no OSF guid.
+    assert osf._guid("10.17605/OSF.IO/SV3QK") == "sv3qk"
+    assert osf._guid("10.17605/OSF.IO/SV3Q\u212a") is None
 
 
 LIVE = os.environ.get("DATA_AGGREGATOR_MCP_LIVE") == "1"
@@ -503,3 +510,44 @@ async def test_live_a_registration_doi_resolves_with_its_files() -> None:
         p = await router.resolve(c, "10.17605/OSF.IO/P3AHN")
     assert r.source == "osf" and r.doi and r.doi.lower() == "10.17605/osf.io/jyrua"
     assert p.source == "osf" and "2 components" in p.truncated["files"]
+
+
+async def test_unlisted_stops_its_other_list_when_one_fails() -> None:
+    """The component and storage lists are asked for at once; when one fails, the other
+    is cancelled before the error reaches the caller, not left running after it."""
+    gate, ends = asyncio.Event(), []
+    not_found = httpx.Response(404, json={"errors": [{"detail": "Not found."}]})
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        path = request.url.path
+        if path.endswith("/children/"):
+            return not_found  # on /nodes/ and /registrations/ alike
+        try:
+            await gate.wait()
+        except asyncio.CancelledError:
+            ends.append(("cancelled", path))
+            raise
+        ends.append(("answered", path))
+        return httpx.Response(200, json={"data": []})
+
+    # Positive control: with the components listed, both lists are read.
+    ok = httpx.Response(200, json={"data": [], "links": {"meta": {"total": 0}}})
+    gate.set()
+
+    async def listed(request: httpx.Request) -> httpx.Response:
+        return ok if request.url.path.endswith("/children/") else await handler(request)
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(listed)) as c:
+        assert await osf.unlisted(c, "10.17605/osf.io/ezcuj") is None
+    assert ends == [("answered", "/v2/nodes/ezcuj/files/")]
+
+    gate, ends = asyncio.Event(), []
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as c:
+        try:
+            with pytest.raises(NotFoundError, match=r"OSF has no node or registration ezcuj"):
+                await osf.unlisted(c, "10.17605/osf.io/ezcuj")
+            assert ends == [("cancelled", "/v2/nodes/ezcuj/files/")]
+        finally:
+            gate.set()
+            others = [t for t in asyncio.all_tasks() if t is not asyncio.current_task()]
+            await asyncio.gather(*others, return_exceptions=True)

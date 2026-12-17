@@ -64,15 +64,37 @@ def _today() -> date:
     return date.today()
 
 
+def _origin(url: str) -> str | None:
+    """``scheme://host[:port]`` of a web URL, None for one naming no web host. Raises
+    ``ValueError`` (``httpx.InvalidURL`` is not one, so it is raised as one) for a URL that
+    does not parse, or whose origin httpx would refuse to send to."""
+    parts = urlsplit(url)  # ValueError: e.g. an unclosed IPv6 bracket
+    if parts.scheme not in _WEB_SCHEMES or not parts.hostname:
+        return None
+    # A user and password are not the installation: kept, they went into every file URL.
+    host = parts.netloc.rpartition("@")[2]
+    # ``port`` raises ValueError for one that is not a number in 0-65535, which httpx takes.
+    if parts.port == 0:
+        raise ValueError("port 0 names no server")
+    origin = f"{parts.scheme}://{host}"
+    try:
+        # ``host`` decodes an IDNA host as building the request does: idna's IDNAError (a
+        # ValueError) for a broken ``xn--`` label, which ``httpx.URL()`` alone lets through.
+        httpx.URL(origin).host  # noqa: B018 - read for the IDNAError it raises
+    except httpx.InvalidURL as exc:  # e.g. a control character in the host
+        raise ValueError(str(exc)) from exc
+    return origin
+
+
 def _base_url(doi: str, landing_url: str | None) -> str | None:
     if landing_url:
         try:
-            parts = urlsplit(landing_url)
-        except ValueError as exc:  # e.g. an unclosed IPv6 bracket in the record's URL
+            origin = _origin(landing_url)
+        except ValueError as exc:
             logger.warning("ignoring malformed landing URL %r for %s: %s", landing_url, doi, exc)
         else:
-            if parts.scheme in _WEB_SCHEMES and parts.netloc:
-                return f"{parts.scheme}://{parts.netloc}"
+            if origin is not None:
+                return origin
     env = os.environ.get("DATAVERSE_BASE_URL")
     if env:
         return env.rstrip("/")

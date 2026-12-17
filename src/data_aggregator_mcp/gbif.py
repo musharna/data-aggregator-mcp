@@ -148,11 +148,13 @@ def _creators(doc: dict) -> list[Creator]:
 
 def _subjects(doc: dict) -> list[str]:
     """Keywords: a flat ``keywords`` list on the search index, or the structured
-    ``keywordCollections`` on the resolve record. Order-preserving dedup."""
-    flat: list[str] = list(doc.get("keywords") or [])
+    ``keywordCollections`` on the resolve record. Each trimmed, as creators are, so
+    surrounding whitespace neither makes a second subject nor a blank one; then
+    order-preserving dedup."""
+    flat: list[str | None] = list(doc.get("keywords") or [])
     for coll in doc.get("keywordCollections") or []:
         flat.extend(coll.get("keywords") or [])
-    return _dedup(flat)
+    return _dedup([k.strip() for k in flat if k])
 
 
 def _normalize(doc: dict) -> DataResource:
@@ -187,6 +189,18 @@ def _archive_files(doc: dict) -> list[FileEntry]:
     ]
 
 
+def _dataset_key(raw: str) -> str:
+    """The canonical form of the UUID ``raw`` spells, or ValueError. ``uuid.UUID`` hands
+    the 32 characters left after its own spellings (dashes, braces, ``urn:uuid:``) to
+    ``int(_, 16)``, which also takes a sign, an underscore and surrounding whitespace:
+    ``+`` and 31 digits parsed as a different key, every digit shifted one place. So the
+    key's 32 hex digits must be the input's own, in order."""
+    key = uuid.UUID(raw)
+    if key.hex not in raw.lower().replace("-", ""):
+        raise ValueError(raw)
+    return str(key)
+
+
 async def search(
     client: httpx.AsyncClient, query: str, *, size: int = DEFAULT_SIZE, offset: int = 0
 ) -> tuple[int, list[DataResource]]:
@@ -206,7 +220,7 @@ async def resolve(client: httpx.AsyncClient, resource_id: str) -> DataResource:
     # Every dataset key is a UUID, and GBIF answers anything else with HTTP 400, which
     # would surface as an outage. Parsing it also keeps the path to one segment.
     try:
-        key = str(uuid.UUID(local_id(resource_id, "gbif")))
+        key = _dataset_key(local_id(resource_id, "gbif"))
     except ValueError:
         raise NotFoundError(f"malformed GBIF dataset key {resource_id!r} (not a UUID)") from None
     doc = await _http.request_json(

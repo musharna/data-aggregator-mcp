@@ -7,7 +7,8 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field, SerializerFunctionWrapHandler, field_serializer
 
-_ORCID_RE = re.compile(r"^\d{4}-\d{4}-\d{4}-\d{3}[\dX]$")
+# ASCII digits only: ``\d`` also matches other scripts' digits, which no iD holds.
+_ORCID_RE = re.compile(r"^[0-9]{4}-[0-9]{4}-[0-9]{4}-[0-9]{3}[0-9X]\Z")
 
 
 def _orcid(value: str | None) -> str | None:
@@ -479,14 +480,19 @@ def local_id(resource_id: str, prefix: str, *, strip: bool = False, upper: bool 
 
 def year_from(*vals: str | None) -> int | None:
     """First 4-digit leading year among a series of date-ish strings, or None. Shared by
-    adapters whose upstreams return ISO-ish date strings (dataone/gbif/datagov/nasacmr)."""
+    adapters whose upstreams return ISO-ish date strings (dataone/gbif/datagov/nasacmr).
+    ``isdecimal``, not ``isdigit``: the digits ``int`` reads (``isdigit`` also holds for
+    superscripts, which ``int`` refuses)."""
     for v in vals:
-        if v and isinstance(v, str) and len(v) >= 4 and v[:4].isdigit():
+        if v and isinstance(v, str) and len(v) >= 4 and v[:4].isdecimal():
             return int(v[:4])
     return None
 
 
-_HTML_TAG_RE = re.compile(r"<[^>]+>")
+# A tag opens with a letter, "/", "!" or "?" after the "<", as in HTML: "<10 µM and >5"
+# holds no tag. Its body holds no "<", so a scan stops at the next one and the match is
+# linear; with "[^>]+", every "<" scanned to the end of a text that never closed it.
+_HTML_TAG_RE = re.compile(r"<[A-Za-z/!?][^<>]*>")
 _WHITESPACE_RE = re.compile(r"\s+")
 
 

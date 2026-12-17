@@ -33,11 +33,12 @@ _LAST_ROW = (
 )
 
 
-def _with_entry(href: str) -> str:
-    """The verbatim MTBLS1 page with one more file row, its href written as given."""
+def _with_entry(*hrefs: str) -> str:
+    """The verbatim MTBLS1 page with one more file row per href, each written as given,
+    in that order before the last file's row."""
     assert _LAST_ROW in _PAGE
-    row = f'<tr><td valign="top"></td><td><a href="{href}">x</a></td></tr>\n'
-    return _PAGE.replace(_LAST_ROW, row + _LAST_ROW, 1)
+    rows = "".join(f'<tr><td valign="top"></td><td><a href="{h}">x</a></td></tr>\n' for h in hrefs)
+    return _PAGE.replace(_LAST_ROW, rows + _LAST_ROW, 1)
 
 
 def _apache_href(name: str) -> str:
@@ -159,6 +160,25 @@ async def test_a_listed_name_is_read_through_apache_escaping(name):
     assert url.path == f"/pub/databases/metabolights/studies/public/MTBLS1/{name}"
     # Positive control: the plain names beside it are unchanged.
     assert [f.name for f in got if f.name in _NAMES] == _NAMES
+
+
+@pytest.mark.asyncio
+async def test_a_name_that_is_not_utf8_is_requested_by_its_own_bytes():
+    """``ap_os_escape_path`` escapes a name's bytes, so a file whose name is not UTF-8 on
+    the mirror's disk (Latin-1 ``s_é.txt``) is listed as ``s_%E9.txt``. On the old code
+    the URL was built by re-quoting the name decoded with U+FFFD for the bad byte, so it
+    asked for ``s_%EF%BF%BD.txt``, a file the study does not have, and two such files
+    (``%E9``, ``%E8``) were listed at that one URL."""
+    base = "https://ftp.ebi.ac.uk/pub/databases/metabolights/studies/public/MTBLS1/"
+    got = await _files(_with_entry("s_%E9.txt", "s_%E8.txt", "s_%C3%A9.txt"))
+    extra = [(f.name, f.url) for f in got if f.name not in _NAMES]
+    assert extra == [
+        ("s_�.txt", base + "s_%E9.txt"),
+        ("s_�.txt", base + "s_%E8.txt"),
+        # Positive control: a UTF-8 name is read as its characters and asked for by them.
+        ("s_é.txt", base + "s_%C3%A9.txt"),
+    ]
+    assert [f.url for f in got if f.name in _NAMES] == [base + n for n in _NAMES]
 
 
 # Accessions that are not a MetaboLights study's. The accession is the path segment of

@@ -169,30 +169,27 @@ async def test_a_header_wider_than_the_window_is_kept_and_flagged(tmp_path):
 async def test_the_sniff_reads_one_byte_past_the_window_and_no_more(tmp_path, monkeypatch):
     """Range reads only: a CSV is never read past ``N + 1`` bytes, however long it is
     (one byte more than the window tells a cut file from one that ends there)."""
-    import fsspec  # sourceio opens a local source with it
+    import contextlib
 
-    real_open = fsspec.open
+    from data_aggregator_mcp import sourceio  # every tabular read opens the source here
+
+    real_open = sourceio.open_source
     reads: list = []
 
     class _Spy:
-        def __init__(self, cm):
-            self._cm = cm
+        def __init__(self, f):
+            self._f = f
 
-        def __enter__(self):
-            f = self._cm.__enter__()
-            real_read = f.read
+        def read(self, size=-1):
+            reads.append(size)
+            return self._f.read(size)
 
-            def read(size=-1):
-                reads.append(size)
-                return real_read(size)
+    @contextlib.contextmanager
+    def spied(url):
+        with real_open(url) as f:
+            yield _Spy(f)
 
-            f.read = read
-            return f
-
-        def __exit__(self, *exc):
-            return self._cm.__exit__(*exc)
-
-    monkeypatch.setattr(fsspec, "open", lambda *a, **k: _Spy(real_open(*a, **k)))
+    monkeypatch.setattr(sourceio, "open_source", spied)
     big = tmp_path / "big.csv"
     big.write_text("id\n" + "1\n" * (3 * N))
     out = await tabular.preview(big.as_uri(), "big.csv", n=5)

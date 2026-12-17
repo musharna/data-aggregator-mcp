@@ -8,6 +8,7 @@ legal text cut to 80 characters).
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import copy
 import json
@@ -969,3 +970,151 @@ async def test_an_id_resolves_trimmed_and_lower_cased_and_one_with_an_inner_spac
         ):
             await osf.resolve(c, "osf:p3 ahn")
     assert seen == []  # the malformed id asked for nothing
+
+
+# --- resolve, when one of its two listings fails ----------------------------------------
+# `resolve` lists the node's files and what they leave out at once. When one side failed,
+# a bare `asyncio.gather` raised at once and left the other running: its requests (and
+# their retries) went on after the caller had its answer.
+
+
+def _gated(
+    answers: dict[str, httpx.Response], gate: asyncio.Event, ends: list[tuple[str, str]]
+) -> httpx.AsyncClient:
+    """``answers`` at once; any other path (an empty list) only once ``gate`` opens,
+    recording in ``ends`` whether it was answered or cancelled while it waited."""
+    lists = {"children/": {"data": [], "links": {"meta": {"total": 0}}}, "files/": {"data": []}}
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        path = request.url.path
+        if path in answers:
+            return answers[path]
+        try:
+            await gate.wait()
+        except asyncio.CancelledError:
+            ends.append(("cancelled", path))
+            raise
+        ends.append(("answered", path))
+        return httpx.Response(200, json=next(b for t, b in lists.items() if path.endswith(t)))
+
+    return httpx.AsyncClient(transport=httpx.MockTransport(handler))
+
+
+async def _settle(gate: asyncio.Event) -> None:
+    """Let whatever is still waiting finish, so a failing run leaves no task behind."""
+    gate.set()
+    others = [t for t in asyncio.all_tasks() if t is not asyncio.current_task()]
+    await asyncio.gather(*others, return_exceptions=True)
+
+
+async def test_a_failed_file_listing_stops_the_other_listing_before_resolve_raises() -> None:
+    record = {"/v2/nodes/p3ahn/": httpx.Response(200, json=_load("osf_node_p3ahn"))}
+    gate, ends = asyncio.Event(), []
+    # Positive control: with the root listed and the other lists answering, the node
+    # resolves whole, and both lists were answered.
+    gate.set()
+    listed = {_ROOT_FILES: httpx.Response(200, json={"data": [_A_FILE], "links": {"next": None}})}
+    async with _gated({**record, **listed}, gate, ends) as c:
+        assert await osf.resolve(c, "osf:p3ahn") == _P3AHN.model_copy(update={"files": [_METADATA]})
+    assert sorted(ends) == [
+        ("answered", "/v2/nodes/p3ahn/children/"),
+        ("answered", "/v2/nodes/p3ahn/files/"),
+    ]
+    # The files withheld (401) while the other lists are still waiting: by the time
+    # resolve raises, those requests are cancelled, not left running.
+    gate, ends = asyncio.Event(), []
+    async with _gated({**record, _ROOT_FILES: httpx.Response(401)}, gate, ends) as c:
+        try:
+            with pytest.raises(NotFoundError, match=r"OSF withholds the files of p3ahn"):
+                await osf.resolve(c, "osf:p3ahn")
+            assert sorted(ends) == [
+                ("cancelled", "/v2/nodes/p3ahn/children/"),
+                ("cancelled", "/v2/nodes/p3ahn/files/"),
+            ]
+        finally:
+            await _settle(gate)
+
+
+# --- blank text is no value -------------------------------------------------------------
+# An empty name was already no creator on a node and no licence; a name of whitespace
+# only was read as one: a creator " ", a licence "   ", a subject "\t". On a card even an
+# empty name was a creator.
+
+_BLANKS = ["", " ", "\t\n", " ", "  "]
+
+
+@pytest.mark.parametrize("blank", _BLANKS)
+def test_a_blank_licence_name_names_no_licence(blank) -> None:
+    card = _card("p3ahn")
+    assert osf._normalize_card(card).license == "CC-BY-4.0"  # positive control: as served
+    # A name with text is kept as written, padding and all.
+    kept = {**card, "rights": [{"name": [{"@value": " My Licence "}]}]}
+    assert osf._normalize_card(kept).license == " My Licence "
+    alone = {**card, "rights": [{"name": [{"@value": blank}]}]}
+    assert osf._normalize_card(alone).license is None
+    first = {**card, "rights": [{"name": [{"@value": blank}]}, {"name": _CC0_NAME}]}
+    assert osf._normalize_card(first).license == "CC0 1.0 Universal"
+
+
+@pytest.mark.parametrize("blank", _BLANKS)
+def test_a_card_creator_with_a_blank_name_is_left_out(blank) -> None:
+    card = _card("mne2u")
+    assert osf._normalize_card(card) == _WHOLE_CARDS["mne2u"]  # positive control
+    agents = [
+        {"name": [{"@value": blank}]},
+        {"name": [{"@value": "Ada Lovelace"}]},
+        {"name": [{"@value": blank}, {"@value": "Grace Hopper"}]},  # the first named one
+    ]
+    assert osf._normalize_card({**card, "creator": agents}) == _WHOLE_CARDS["mne2u"].model_copy(
+        update={"creators": [Creator(name="Ada Lovelace"), Creator(name="Grace Hopper")]}
+    )
+
+
+@pytest.mark.parametrize("blank", _BLANKS)
+def test_a_contributor_with_a_blank_name_is_named_by_the_next_name_else_left_out(blank) -> None:
+    body = _with_contributors(
+        [
+            _contributor("Ada Lovelace", None),  # positive control: a named user
+            _contributor(blank, "Grace Hopper"),  # a blank user name: the name on the node
+            _contributor(None, blank),
+            _contributor(blank, blank),
+        ],
+        total=4,
+    )
+    assert osf._normalize_node("p3ahn", body) == _P3AHN.model_copy(
+        update={
+            "creators": [Creator(name="Ada Lovelace"), Creator(name="Grace Hopper")],
+            "truncated": {"creators": "the first 2 of 4 contributors"},
+        }
+    )
+
+
+@pytest.mark.parametrize("blank", _BLANKS)
+def test_a_blank_keyword_subject_or_tag_is_no_subject(blank) -> None:
+    card = _card("mne2u")
+    subjects = _WHOLE_CARDS["mne2u"].subjects
+    blanked = {**card, "keyword": [{"@value": blank}, *card["keyword"]]}
+    blanked["subject"] = [{"prefLabel": [{"@value": blank}]}]
+    assert osf._normalize_card(card).subjects == subjects  # positive control
+    assert osf._normalize_card(blanked).subjects == subjects
+    body = _with(_load("osf_node_p3ahn"), ("data", "attributes", "tags"), [blank, "b", blank, "a"])
+    osf._check_node(body)
+    assert osf._normalize_node("p3ahn", body).subjects == ["b", "a"]
+
+
+async def test_an_id_with_a_letter_that_lower_cases_to_ascii_is_malformed() -> None:
+    """``str.lower`` maps KELVIN SIGN (U+212A) to ASCII "k", so ``osf:Kbcde`` was
+    resolved as the different guid ``kbcde``."""
+    seen: list[str] = []
+    async with _osf_api({}, seen) as c:
+        # Positive control: an ASCII capital is lower-cased and asked for.
+        with pytest.raises(NotFoundError, match=r"^\[NotFoundError\] OSF has no .* kbcde$"):
+            await osf.resolve(c, "osf:Kbcde")
+        assert seen == ["/v2/nodes/kbcde/", "/v2/registrations/kbcde/"]
+        seen.clear()
+        with pytest.raises(
+            NotFoundError,
+            match=r"^" + re.escape("[NotFoundError] malformed OSF id 'osf:Kbcde'") + r"$",
+        ):
+            await osf.resolve(c, "osf:Kbcde")
+    assert seen == []

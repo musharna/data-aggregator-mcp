@@ -54,26 +54,32 @@ _GET = "GET"
 
 
 _DESCRIBED_IN = "described_in"
-_DOI_RESOLVER_PREFIXES = ("https://doi.org/", "http://doi.org/", "https://dx.doi.org/", "doi:")
-_DOI_RE = re.compile(r"^10\.\d{4,9}/\S+$")
+# The spellings a DOI is written in besides bare: ``doi:`` (free text adds a space),
+# ``info:doi/``, and a resolver URL with or without its scheme, on doi.org, dx.doi.org
+# or www.doi.org. Free-text paper fields (BioStudies, NeuroVault) carry any of them.
+_DOI_SCHEME_RE = re.compile(r"^(?:doi:\s*|info:doi/|(?:https?://)?(?:www\.|dx\.)?doi\.org/)", re.I)
+_DOI_RE = re.compile(r"^10\.\d{4,9}/\S+\Z")
+
+
+def _bare_doi(value: str) -> str:
+    """``value`` without surrounding whitespace or the DOI scheme / resolver it is
+    written with; anything else is returned as it is."""
+    return _DOI_SCHEME_RE.sub("", value.strip(), count=1)
 
 
 def _as_doi(value: str) -> str | None:
     """A bare DOI from a link target (bare / ``doi:`` / resolver-URL form), or None for a
     non-DOI target such as ``plant-genomics:taxid:4081``."""
-    v = value.strip()
-    for prefix in _DOI_RESOLVER_PREFIXES:
-        if v.lower().startswith(prefix):
-            v = v[len(prefix) :]
-            break
+    v = _bare_doi(value)
     return v if _DOI_RE.match(v) else None
 
 
 def _dois_of(resource: DataResource) -> list[str]:
-    """The record's own DOI, then each described_in paper DOI; case-insensitively unique."""
+    """The record's own DOI, then each described_in paper DOI; bare, case-insensitively
+    unique. The own DOI is not shape-checked: whatever the source calls its DOI is asked."""
     out: list[str] = []
     own = resource.doi or resource.identifiers.get("doi")
-    candidates = [own] + [
+    candidates = [_bare_doi(own) if own else None] + [
         _as_doi(lnk.target_id) for lnk in resource.links if lnk.rel == _DESCRIBED_IN
     ]
     for d in candidates:
@@ -155,9 +161,12 @@ async def _check(client: httpx.AsyncClient, doi: str) -> _Lookup:
             return None  # 404: not a Crossref work
         updates = body["message"].get("updated-by", [])
         notice = next((u for u in updates if _update_type(u) in _RETRACTIONS), None)
+        # A notice's DOI is optional: one that is not a string names no notice, and the
+        # retraction stands without it (it must not fail the lookup into "unknown").
+        notice_doi = notice.get("DOI") if notice else None
         return TrustSignals(
             retracted=notice is not None,
-            retraction_doi=notice.get("DOI") if notice else None,
+            retraction_doi=notice_doi if isinstance(notice_doi, str) else None,
             concern=any(_update_type(u) == _CONCERN for u in updates),
         )
     except Exception as exc:  # noqa: BLE001 — enrichment: never raise into a valid resolve (spec §8)

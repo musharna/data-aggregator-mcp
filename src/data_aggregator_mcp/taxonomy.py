@@ -4,7 +4,8 @@ Internal helper (NOT a router adapter). Backs Phase 5 synonym expansion (search
 input) and organism normalization (result enrichment). One source serves both:
 esearch db=taxonomy resolves a name to a taxid; efetch (XML) yields the canonical
 ScientificName, OtherNames/Synonym list, and the Lineage (for a Viridiplantae
-plant flag). Results are cached in-process keyed by lowercased name.
+plant flag). Results are cached in-process keyed by the name as searched: quotes
+dropped, whitespace collapsed, lowercased.
 
 A name can match several taxa ("Drosophila" is a fly genus, a fly subgenus and a fungus
 genus; "fruit fly" is the common name of five), and esearch lists them by descending
@@ -16,6 +17,8 @@ best-known, by the nucleotide records NCBI annotates to it. The others are kept 
 
 from __future__ import annotations
 
+import asyncio
+import re
 from dataclasses import dataclass, replace
 
 import httpx
@@ -70,6 +73,10 @@ def _parse_taxa(xml_text: str) -> list[TaxonInfo]:
     return [_taxon(taxon) for taxon in root.findall("Taxon")]
 
 
+# A TaxId as NCBI writes it: a positive integer in ASCII digits (the root is 1).
+_TAXID = re.compile(r"[1-9][0-9]*")
+
+
 def _taxon(taxon: ET.Element) -> TaxonInfo:
     taxid_text = taxon.findtext("TaxId")
     canonical = taxon.findtext("ScientificName")
@@ -79,17 +86,18 @@ def _taxon(taxon: ET.Element) -> TaxonInfo:
             f"(TaxId={taxid_text!r}, ScientificName={canonical!r})"
         )
     synonyms = tuple(s.text for s in taxon.findall("OtherNames/Synonym") if s.text)
-    try:
-        taxid = int(taxid_text)
-    except ValueError:
+    if not _TAXID.fullmatch(taxid_text.strip()):
         # Off-contract NCBI answer. Raised as an upstream failure (like the HTTP failures
         # resolve_taxon already propagates, and uncached), not int()'s bare ValueError.
-        # (Not str.isdigit(): it accepts "²", which int() rejects.)
+        # Not int() alone: it also reads "9_606", "+9606", "-5" and non-ASCII digits.
         raise UpstreamUnavailableError(
-            f"NCBI taxonomy answered a non-numeric TaxId {taxid_text!r} for {canonical!r}"
-        ) from None
-    lineage = taxon.findtext("Lineage")
-    is_plant = lineage is not None and "Viridiplantae" in {p.strip() for p in lineage.split(";")}
+            f"NCBI taxonomy answered TaxId {taxid_text!r} for {canonical!r}, not a positive integer"
+        )
+    taxid = int(taxid_text)
+    # <Lineage> lists the taxon's ancestors, not the taxon: Viridiplantae (33090) has
+    # "cellular organisms; Eukaryota", so the taxon's own name is checked beside them.
+    lineage = taxon.findtext("Lineage") or ""
+    is_plant = "Viridiplantae" in {canonical, *(p.strip() for p in lineage.split(";"))}
     return TaxonInfo(
         taxid=taxid,
         canonical_name=canonical,
@@ -147,22 +155,65 @@ def _name_term(words: list[str]) -> str:
 
 _NEG = object()  # cached "no match" (distinct from a missing key)
 _CACHE = TTLCache(maxsize=4096, ttl=3600.0)
+# Lookups under way, by cache key. ``router._enrich`` resolves a page's organisms
+# concurrently, and each missed the cache until the first answered: a page of 20 human
+# records sent 20 lookups. A caller now waits for the one under way.
+_IN_FLIGHT: dict[str, asyncio.Future[TaxonInfo | None]] = {}
 
 
 async def resolve_taxon(client: httpx.AsyncClient, name: str) -> TaxonInfo | None:
     """Resolve an organism ``name`` to a ``TaxonInfo`` (or None if no match).
 
-    Cached in-process by lowercased name (negative results cached too) so
-    repeated organisms in one request cost a single NCBI round-trip. HTTP
-    failures propagate (the caller surfaces them); they are NOT cached.
+    Cached in-process by the name as searched (negative results cached too) so
+    repeated organisms in one request cost a single NCBI round-trip, also when they are
+    resolved concurrently: a caller asking for a name already being looked up waits for
+    that lookup's answer, or its failure. HTTP failures propagate (the caller surfaces
+    them); they are NOT cached. If the caller doing a lookup is cancelled, one that was
+    waiting for it looks the name up instead.
     """
-    key = name.strip().lower()
     words = name.replace('"', " ").split()
     if not words:
         return None
-    cached = _CACHE.get(key)
-    if cached is not MISS:
-        return None if cached is _NEG else cached
+    # The name as searched (quotes dropped, spaces collapsed), not as written: it is
+    # what ``_best_known`` compares with each scientific name, and one cache entry
+    # serves every spelling of one search.
+    key = " ".join(words).lower()
+    loop = asyncio.get_running_loop()
+    while True:
+        cached = _CACHE.get(key)
+        if cached is not MISS:
+            return None if cached is _NEG else cached
+        pending = _IN_FLIGHT.get(key)
+        if pending is None or pending.get_loop() is not loop:
+            break
+        try:
+            # shield: a waiter's own cancellation must not cancel the shared answer
+            return await asyncio.shield(pending)
+        except asyncio.CancelledError:
+            task = asyncio.current_task()
+            if not pending.cancelled() or (task is not None and task.cancelling()):
+                raise  # this caller was cancelled
+            # the caller doing the lookup was cancelled, not this one: look it up anew
+    future: asyncio.Future[TaxonInfo | None] = loop.create_future()
+    _IN_FLIGHT[key] = future
+    try:
+        info = await _lookup(client, key, words)
+    except Exception as exc:
+        future.set_exception(exc)
+        future.exception()  # retrieved here, so no waiter means no "never retrieved" log
+        raise
+    else:
+        future.set_result(info)
+        return info
+    finally:
+        if not future.done():  # cancelled or interrupted: a waiter looks it up instead
+            future.cancel()
+        if _IN_FLIGHT.get(key) is future:
+            del _IN_FLIGHT[key]
+
+
+async def _lookup(client: httpx.AsyncClient, key: str, words: list[str]) -> TaxonInfo | None:
+    """Ask NCBI for the name of ``words`` and cache the answer under ``key``."""
     term = _name_term(words)
     _count, ids = await _eutils.esearch(client, "taxonomy", term, retmax=_MAX_CANDIDATES)
     if not ids:

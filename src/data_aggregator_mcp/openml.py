@@ -42,6 +42,9 @@ _GET = "GET"
 _ACCEPT_JSON = {"Accept": "application/json"}
 # A query is one path segment: quote() escapes "/" too.
 _SEGMENT_SAFE = ""
+# quote() leaves "." alone, so a query of "." or ".." would be a dot segment, which the
+# client removes (RFC 3986 §5.2.4): ".." asked for the unfiltered list.
+_DOT_SEGMENTS = {".": "%2E", "..": "%2E%2E"}
 _NO_RESULTS = "372"  # a list query that matched nothing
 _UNKNOWN_DATASET = "111"  # a record id OpenML has no dataset for
 # The record fields resolve reads, by the JSON types OpenML sends for them.
@@ -100,8 +103,15 @@ def _str_list(raw: object) -> list[str]:
     if isinstance(raw, str):
         return [raw] if raw else []
     if isinstance(raw, list):
-        return [str(t) for t in raw if t]
+        # An item that is not text is no name or tag; str() of it would invent one.
+        return [t for t in raw if isinstance(t, str) and t]
     return []
+
+
+def _name_segment(query: str) -> str:
+    """``query`` as the one path segment the list endpoint filters ``data_name`` by."""
+    segment = quote(query, safe=_SEGMENT_SAFE)
+    return _DOT_SEGMENTS.get(segment, segment)
 
 
 def _normalize_list_entry(d: dict) -> DataResource:
@@ -116,7 +126,7 @@ async def search(
     body = await _http.request_json(
         client,
         _GET,
-        LIST.format(q=quote(query, safe=_SEGMENT_SAFE), n=min(size, MAX_SIZE)),
+        LIST.format(q=_name_segment(query), n=min(size, MAX_SIZE)),
         service="OpenML search",
         headers=_ACCEPT_JSON,
         max_retries=MAX_RETRIES,
@@ -145,8 +155,10 @@ async def resolve(client: httpx.AsyncClient, resource_id: str) -> DataResource:
     if not _DID_RE.fullmatch(did):
         raise NotFoundError(f"malformed OpenML id {resource_id!r}")
     # A zero-padded id names the same dataset, but OpenML builds `parquet_url` from the
-    # id as sent: /data/0061 answers with a dataset_0061.pq that is a 404.
-    did = str(int(did))
+    # id as sent: /data/0061 answers with a dataset_0061.pq that is a 404. The digits are
+    # cut as text: str(int(did)) raises ValueError past 4300 digits. _DID_RE leaves a
+    # non-zero digit, so the cut is never empty.
+    did = did.lstrip("0")
     body = await _http.request_json(
         client,
         _GET,

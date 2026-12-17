@@ -562,8 +562,9 @@ def _with_prefix_note(tool: types.Tool) -> str:
     if first is None:
         if not any(_names_another(tool, s) for s in _schema_descriptions(tool.input_schema)):
             return text
-        # Named only in a parameter: the note closes the description, read before them.
-        return text.rstrip() + " " + PREFIX_NOTE.rstrip()
+        # Named only in a parameter: the note closes the description, read before them,
+        # joined by one space to a description that has text and opening one that has none.
+        return " ".join(filter(None, [text.rstrip(), PREFIX_NOTE.rstrip()]))
     cut = text.rfind(". ", 0, first.start())
     cut = 0 if cut < 0 else cut + 2
     return text[:cut] + PREFIX_NOTE + text[cut:]
@@ -631,6 +632,9 @@ def _check_prompt_args(name: str, args: dict[str, str]) -> None:
 
 def prompt_text(name: str, args: dict[str, str]) -> str:
     _check_prompt_args(name, args)
+    # Values render trimmed, so a blank optional argument renders as absent: the reading of
+    # blank that _check_prompt_args gives a required one, applied to every argument.
+    args = {k: v.strip() for k, v in args.items()}
     if name == "find_data":
         topic = args["topic"]
         organism = args.get("organism")

@@ -48,6 +48,9 @@ _ACCEPT_JSON = {"Accept": "application/json"}
 PREFIXES = {"kaggle"}
 # A dataset ref: owner/slug, each of letters, digits, "-" and "_" (slugs also ".").
 _REF_RE = re.compile(r"[A-Za-z0-9_-]+/[A-Za-z0-9._-]+")
+# A slug of "." or ".." is a path dot segment, which httpx resolves: view/owner/.. asks
+# GET .../datasets/view, an endpoint that is not the dataset named.
+_DOT_SEGMENTS = frozenset({".", ".."})
 # Kaggle answers 20 rows a page whatever page size is asked (pageSize=100: 20).
 PAGE = 20
 DEFAULT_SIZE = 10
@@ -120,8 +123,9 @@ def _check_dataset(body: dict) -> None:
 
 def _license(name: str | None) -> str | None:
     """The SPDX id of a Kaggle licence name when it has one, else the name as written;
-    "Unknown" is no licence."""
-    if not name or name.strip() == _NO_LICENSE:
+    "Unknown" or blank is no licence. Space around the name is not part of it."""
+    name = name.strip() if name else None
+    if not name or name == _NO_LICENSE:
         return None
     if name in _LICENSES:
         return _LICENSES[name]
@@ -133,13 +137,13 @@ def _license(name: str | None) -> str | None:
 def _normalize(d: dict) -> DataResource:
     """A dataset from the search list (``description`` is empty there and ``versions``
     absent) or from ``view``. The year is that of its first version, so known only on
-    resolve: ``lastUpdated`` dates the latest version."""
+    resolve: ``lastUpdated`` dates the latest version. It is the least YEAR the versions'
+    dates give, not the year of the least date string: a date with no year (one sorting
+    before the digits, such as " " or "/Date(...)/") is skipped, not taken as the first."""
     ref = d["ref"]
     creator = d.get("creatorName") or d.get("ownerName")
-    first = min(
-        (v["creationDate"] for v in d.get("versions") or [] if v.get("creationDate")),
-        default=None,
-    )
+    years = (year_from(v.get("creationDate")) for v in d.get("versions") or [])
+    first = min((y for y in years if y is not None), default=None)
     views, downloads, votes = d.get("viewCount"), d.get("downloadCount"), d.get("voteCount")
     return DataResource(
         id=f"kaggle:{ref}",
@@ -147,7 +151,7 @@ def _normalize(d: dict) -> DataResource:
         kind="dataset",
         title=d["title"],
         creators=[Creator(name=creator)] if creator else [],
-        year=year_from(first),
+        year=first,
         description=d.get("description") or d.get("subtitle") or None,
         subjects=[t["name"] for t in d.get("tags") or [] if t.get("name")],
         license=_license(d.get("licenseName")),
@@ -203,7 +207,7 @@ def _refuses_caller(resp: httpx.Response) -> bool:
 
 async def resolve(client: httpx.AsyncClient, resource_id: str) -> DataResource:
     ref = local_id(resource_id, "kaggle")
-    if not _REF_RE.fullmatch(ref):
+    if not _REF_RE.fullmatch(ref) or ref.partition("/")[2] in _DOT_SEGMENTS:
         raise NotFoundError(f"malformed Kaggle dataset id {resource_id!r}")
     body = await _http.request_json(
         client,

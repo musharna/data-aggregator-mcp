@@ -17,7 +17,7 @@ from typing import Any
 import httpx
 import pytest
 
-from data_aggregator_mcp import _http, _ols, anatomy, chemistry
+from data_aggregator_mcp import _http, _ols, anatomy, assay, chemistry
 from data_aggregator_mcp.errors import UpstreamUnavailableError
 
 LIVE = os.environ.get("DATA_AGGREGATOR_MCP_LIVE") == "1"
@@ -143,6 +143,11 @@ _BROKEN = {
     "synonym holding a number": _with_doc(synonym=["iecur", 5]),
     "is_defining_ontology a string": _with_doc(is_defining_ontology="true"),
     "is_defining_ontology a number": _with_doc(is_defining_ontology=1),
+    # Read by the lookups as "obsolete" when truthy, so these dropped the live term
+    # and cached "no match" for an hour.
+    "is_obsolete a string": _with_doc(is_obsolete="false"),
+    "is_obsolete a number": _with_doc(is_obsolete=0),
+    "is_obsolete a list": _with_doc(is_obsolete=[False]),
 }
 
 
@@ -181,6 +186,8 @@ _OPTIONAL = {
     "synonym empty": (_with_doc(synonym=[]), ()),
     "no is_defining_ontology": (_without("is_defining_ontology"), ("iecur", "jecur")),
     "not defining": (_with_doc(is_defining_ontology=False), ("iecur", "jecur")),
+    "not obsolete": (_with_doc(is_obsolete=False), ("iecur", "jecur")),
+    "is_obsolete null": (_with_doc(is_obsolete=None), ("iecur", "jecur")),
 }
 
 
@@ -263,3 +270,59 @@ async def test_live_answers_pass_the_check():
             _ols._check_search(body)
             seen += len(body["response"]["docs"])
     assert seen == 1000
+
+
+# --- is_obsolete, in every lookup ---------------------------------------------------
+
+_EVERY_LOOKUP = {
+    "anatomy": (anatomy.resolve_uberon, anatomy._CACHE, LIVER, "liver", "UBERON:0002107"),
+    "chemistry": (chemistry.resolve_chebi, chemistry._CACHE, ASPIRIN, "aspirin", "CHEBI:15365"),
+    "assay": (assay.resolve_edam, assay._CACHE, _answer("edam_genes"), "Genes", "EDAM:topic_3053"),
+}
+
+
+def _term_id(info: Any) -> str:
+    return getattr(info, "uberon_id", None) or getattr(info, "chebi_id", None) or info.edam_id
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("resolve", "cache", "answer", "name", "term_id"),
+    _EVERY_LOOKUP.values(),
+    ids=_EVERY_LOOKUP.keys(),
+)
+async def test_an_is_obsolete_that_is_not_a_bool_is_an_outage_not_a_cached_no_match(
+    resolve, cache, answer, name, term_id
+):
+    cache.clear()
+    try:
+        flagged = copy.deepcopy(answer)
+        obsolete = copy.deepcopy(answer)
+        for doc in flagged["response"]["docs"]:
+            doc["is_obsolete"] = "false"
+        for doc in obsolete["response"]["docs"]:
+            doc["is_obsolete"] = True
+        sent: list[httpx.Request] = []
+        async with _serving(sent, flagged, flagged, answer) as c:
+            with pytest.raises(UpstreamUnavailableError, match="no OLS search docs in "):
+                await resolve(c, name)
+            # Positive control, and the outage was not cached as "no match".
+            info = await resolve(c, name)
+        assert info is not None and _term_id(info) == term_id
+        assert len(sent) == 3
+        # The flag itself is still read: a term OLS marks obsolete is not expanded into.
+        cache.clear()
+        async with _serving(sent, obsolete) as c:
+            assert await resolve(c, name) is None
+    finally:
+        cache.clear()
+
+
+@pytest.mark.parametrize("field", _ols._QUERY["fieldList"].split(","))
+def test_every_field_the_search_asks_for_is_typed_by_the_check(field):
+    # The search asks OLS for exactly the fields the lookups read, so a field asked for
+    # and left untyped is one a wrong-typed answer reaches the lookups through.
+    whole = {"response": {"docs": [{"obo_id": "UBERON:1", "label": "liver"}]}}
+    _ols._check_search(whole)  # positive control
+    with pytest.raises(_http.UpstreamEnvelopeError, match=r"^no OLS search docs in "):
+        _ols._check_search({"response": {"docs": [{**whole["response"]["docs"][0], field: {}}]}})

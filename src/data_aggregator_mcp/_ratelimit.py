@@ -27,12 +27,14 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import math
 import os
 import time
 import weakref
 from collections.abc import Awaitable, Callable
 from pathlib import Path
-from urllib.parse import urlsplit
+
+import httpx
 
 try:
     import fcntl
@@ -85,6 +87,12 @@ class TokenBucket:
         self._now = now
         self._sleep = sleep
         self._updated = now()
+        # The exact form of the state above, see acquire: the time the bucket would have
+        # been empty had it never filled, and the tokens spent since. ``_left`` is the
+        # (_tokens, _updated) acquire last wrote; any other pair was set from outside.
+        self._empty_at = 0.0
+        self._spent = 0
+        self._left: tuple[float, float] | None = None
         # One lock PER EVENT LOOP. The bucket is module-level and outlives any single
         # loop, but an asyncio.Lock binds to the loop of its first contended use, so a
         # single shared lock made the next ``asyncio.run`` raise RuntimeError. Token
@@ -102,17 +110,44 @@ class TokenBucket:
 
     async def acquire(self) -> None:
         async with self._lock():
-            while True:
-                now = self._now()
-                self._tokens = min(self.capacity, self._tokens + (now - self._updated) * self.rate)
-                self._updated = now
-                # Epsilon: refill arithmetic lands on 0.9999999999999998 tokens, and the
-                # remaining wait (~7e-17 s) is below a float clock's resolution at t~1 —
-                # so without it the loop can sleep "forever" without time advancing.
-                if self._tokens >= 1.0 - _EPS:
-                    self._tokens = max(0.0, self._tokens - 1.0)
-                    return
-                await self._sleep((1.0 - self._tokens) / self.rate)
+            now = self._now()
+            # The tokens are kept exactly as (now - empty_at) * rate - spent: each token
+            # comes due at empty_at + k / rate, one rounding however long the bucket stays
+            # busy and whenever its callers come back. Carried forward as tokens plus the
+            # time since the last call, each refill's rounding was added to the next, and
+            # Zenodo search's 27th request of a minute (DataCite's 450th of five) came due
+            # just past its window once callers returned any later than the instant due.
+            if self._left != (self._tokens, self._updated):
+                self._empty_at, self._spent = self._updated - self._tokens / self.rate, 0
+            if now < self._updated:
+                # A clock stepped back (NTP on the wall clock SharedSchedule's fallback
+                # runs on) refills nothing; it must not take tokens away either, or the
+                # next request waits as long as the step.
+                self._empty_at -= self._updated - now
+            tokens = (now - self._empty_at) * self.rate - self._spent
+            if tokens > self.capacity:  # full: what was spent before no longer counts
+                self._empty_at, self._spent = now - self.capacity / self.rate, 0
+                tokens = self.capacity
+            # Tolerance: a shortfall whose wait the clock cannot show is no shortfall.
+            # Refill arithmetic lands on 0.9999999999999998 tokens (~7e-17 s at t~1), and
+            # at a wall clock's magnitude empty_at itself is rounded to ~2.4e-7 s, short
+            # by up to that times the rate: a few of the clock's ulps, in tokens.
+            if tokens >= 1.0 - max(_EPS, 4 * math.ulp(now) * self.rate):
+                self._tokens, self._updated = max(0.0, tokens - 1.0), now
+            else:
+                # Recorded before the sleep: a waiter cancelled in it has taken no token.
+                self._tokens, self._updated = max(0.0, tokens), now
+                self._left = (self._tokens, self._updated)
+                wait = max(0.0, self._empty_at + (self._spent + 1) / self.rate - now)
+                await self._sleep(wait)
+                # The sleep paid for the missing fraction: spend the token without reading
+                # the clock again. At a wall clock's magnitude (~1.8e9 s, resolution
+                # ~2.4e-7 s) a re-read finds it short by a rounding error and sleeps for
+                # less than the clock can show, again and again. The token was full at
+                # ``now + wait``; time slept past that refills the next one.
+                self._tokens, self._updated = 0.0, now + wait
+            self._spent += 1
+            self._left = (self._tokens, self._updated)
 
 
 def state_dir() -> Path:
@@ -153,12 +188,16 @@ class SharedSchedule:
             try:
                 wait = await asyncio.to_thread(self._claim)
             except OSError as exc:
-                logger.warning(
-                    "NCBI requests are paced in this process only: cannot lock %s (%s)",
-                    self.path,
-                    exc,
-                )
-                self._local = self._per_process()
+                # Every request of a fan-out may have been claiming when the first failed:
+                # only the first builds the bucket, so the rest queue in it, not in fresh,
+                # full ones of their own, and the warning is logged once.
+                if self._local is None:
+                    logger.warning(
+                        "NCBI requests are paced in this process only: cannot lock %s (%s)",
+                        self.path,
+                        exc,
+                    )
+                    self._local = self._per_process()
             else:
                 if wait > 0:
                     await self._sleep(wait)
@@ -208,12 +247,16 @@ _NCBI_DOMAIN = "ncbi.nlm.nih.gov"
 
 def _host_path(url: str) -> tuple[str, str]:
     """Lowercase host and path of ``url``, "" for what it lacks. Never raises — pacing
-    must not be the thing that breaks a request."""
+    must not be the thing that breaks a request.
+
+    Read as httpx reads it, so the host is the one the request is sent to: httpx maps an
+    ideographic full stop to a dot (``eutils。ncbi。nlm。nih。gov`` is NCBI), and a
+    trailing dot names the same host. A URL httpx refuses to send has no host here."""
     try:
-        parts = urlsplit(url)
-        return (parts.hostname or "").lower(), parts.path
-    except ValueError:
+        parts = httpx.URL(url)
+    except httpx.InvalidURL:
         return "", ""
+    return parts.host.rstrip("."), parts.path
 
 
 def _bucket_for(service: str, url: str) -> str:
