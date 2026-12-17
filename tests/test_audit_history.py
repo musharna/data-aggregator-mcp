@@ -571,10 +571,6 @@ def test_open_cellxgene_a_boolean_published_year_is_no_year() -> None:
     assert not cellxgene._is_collection(flagged) or cellxgene._normalize(flagged).year == 2021
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="datacite._year reads publicationYear true as the year 1; _is_record never checks it",
-)
 def test_open_datacite_a_boolean_publication_year_is_no_year() -> None:
     """Same class as the cellxgene case: ``isinstance(value, int)`` passes ``True``, and
     ``_is_record`` does not check ``publicationYear``, so the record's year is 1."""
@@ -585,11 +581,6 @@ def test_open_datacite_a_boolean_publication_year_is_no_year() -> None:
     assert not datacite._is_record(flagged) or datacite._normalize(flagged).year is None
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="skills._plain_scalar checks ': ' and ' #' with a space only; a tab passes "
-    "though YAML reads it as the same separator and refuses the frontmatter",
-)
 def test_open_skills_a_tab_separator_yaml_refuses_is_refused_too() -> None:
     """The class of LESSONS 2026-12-04 (the frontmatter reader admitted values a YAML
     client reads differently): ``description: a:<TAB>b`` and ``description: a<TAB>#b``
