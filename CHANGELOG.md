@@ -51,6 +51,24 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **Search no longer drops hits whose identity link names no DOI.** A DataCite
+  record whose `IsVersionOf` or `IsIdenticalTo` relation held a blank identifier
+  or a bare resolver URL (`https://doi.org/`) was keyed as the deposit `doi:`, so
+  every such record on a page was taken for one deposit and all but one were
+  dropped. Such a link is now ignored and the record is keyed by its own DOI or
+  its next link. A DOI written as a resolver URL is now the same deposit as the
+  bare DOI.
+- **`collapse_mirrors` no longer folds two datasets that each hold an empty
+  file.** Mirrors are matched on any shared file checksum, and an empty file (a
+  `.gitkeep`, an empty README) has the same checksum in every deposit, so two
+  unrelated datasets from different repositories folded into one hit. A file
+  declared 0 bytes, or whose checksum is that of no bytes, no longer counts.
+- **`collapse_mirrors` reads accents and vowel signs as part of a word.** The
+  title and author comparison dropped combining marks as punctuation, so distinct
+  Hindi or Thai titles that differ only in a vowel sign ("दिल" and "दाल") matched
+  and folded, while one title written with precomposed accents by one
+  repository and combining accents by another ("Données") did not. Titles and
+  names are now composed (NFC) and their marks kept.
 - **data.gov: three ways one input broke a search or a resolve.**
   `resolve("datagov:..")` was sent as `GET /api` and `datagov:.` as `/api/dataset`
   (`quote()` keeps a dot segment, and the URL layer resolves it), so an answer from
