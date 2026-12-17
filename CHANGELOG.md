@@ -51,6 +51,13 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **An `LLM_API_BASE` with a query or a fragment reaches `/chat/completions`.** The
+  endpoint path was appended to the whole base, so it went into the query (Azure
+  OpenAI's `?api-version=`) or the fragment, and `search(understand=true)` and
+  `multi_query=true` posted to the base path and got no answer. The path now goes on
+  the base's path, the query is kept and the fragment dropped. An empty `LLM_MODEL`
+  now means the documented default, `gpt-4o-mini`, as an empty `LLM_API_BASE`
+  already meant unset; `"model": ""` was sent before.
 - **The egress guard's approval cache no longer grows for the life of the server.**
   It remembers a host it judged public for 30 seconds, but a lapsed approval was
   only ever replaced by a new check of the same host, never removed, so every
