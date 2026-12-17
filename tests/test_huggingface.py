@@ -265,3 +265,113 @@ def test_a_file_url_requests_exactly_the_listed_file(name):
     url = httpx.URL(urls[name])
     assert (url.host, url.query, url.fragment) == ("huggingface.co", b"", "")
     assert url.path == "/datasets/owner/name/resolve/main/" + name
+
+
+@pytest.mark.parametrize(
+    ("created", "year"),
+    [
+        ("²⁰²²-06-09T17:34:13.000Z", None),  # str.isdigit() but int() raises ValueError
+        ("٢٠٢٢-06-09T17:34:13.000Z", None),  # Arabic-Indic digits are not an ISO date
+        ("2022-06-09T17:34:13.000Z", 2022),  # positive control: the Hub's own shape
+        ("2022", 2022),
+        ("20x2-01-01", None),
+        ("", None),
+    ],
+)
+def test_a_creation_date_reads_a_year_only_from_ascii_digits(created, year):
+    """A createdAt whose first four characters were Unicode digits passed ``isdigit``
+    and then made ``int`` raise, so one record broke the whole search page with a bare
+    ValueError. Only an ISO year is read; the record itself is kept."""
+    rec = huggingface._normalize({"id": "owner/name", "createdAt": created})
+    assert rec.year == year
+    assert rec.id == "hf:owner/name"
+
+
+@pytest.mark.asyncio
+async def test_one_unreadable_creation_date_keeps_the_rest_of_the_search_page():
+    bad = {**_DS, "id": "owner/odd", "createdAt": "²⁰²²-01-01"}
+
+    async def handler(request):
+        return httpx.Response(200, json=[_DS, bad])
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as c:
+        total, recs = await huggingface.search(c, "dna")
+    assert total == 2
+    assert [(r.id, r.year) for r in recs] == [("hf:owner/name", 2022), ("hf:owner/odd", None)]
+
+
+@pytest.mark.parametrize(
+    ("tags", "card", "expected"),
+    [
+        (["license:", "license:mit"], None, "mit"),  # an empty tag hid the next one
+        (["license:"], {"license": "apache-2.0"}, "apache-2.0"),  # ...and the card
+        ([], {"license": ["", "cc-by-4.0"]}, "cc-by-4.0"),  # an empty first list item
+        ([], {"license": [None, "cc-by-4.0"]}, "cc-by-4.0"),
+        (["license:mit"], {"license": "apache-2.0"}, "mit"),  # control: tag wins
+        ([], {"license": ["cc0-1.0", "mit"]}, "cc0-1.0"),  # control: first listed
+        (["license:"], {"license": []}, None),  # control: nothing to read
+        (["license:"], None, None),
+    ],
+)
+def test_an_empty_licence_value_does_not_hide_a_real_one(tags, card, expected):
+    assert huggingface._license(tags, card) == expected
+
+
+@pytest.mark.parametrize(
+    ("raw", "downloads", "likes"),
+    [
+        ({"downloads": True, "likes": 3}, None, 3),  # a bool count is not 1 download
+        ({"downloads": 5, "likes": False}, 5, None),  # nor 0 likes
+        ({"downloads": True, "likes": False}, None, None),
+        ({"downloads": 0, "likes": 0}, 0, 0),  # control: a real zero is kept
+        ({"downloads": 1234, "likes": 9}, 1234, 9),
+    ],
+)
+def test_a_boolean_count_is_not_read_as_a_number(raw, downloads, likes):
+    """``bool`` subclasses ``int``, so ``downloads: true`` passed the type check and
+    pydantic stored 1. Only the bad count is dropped; the other is kept."""
+    m = huggingface._normalize({"id": "owner/name", **raw}).metrics
+    got = (m.downloads, m.likes) if m is not None else (None, None)
+    assert got == (downloads, likes)
+    if downloads is None and likes is None:
+        assert m is None  # absent, not a zero-filled object
+
+
+# JSON may escape a lone surrogate ("\ud800"); json.loads returns it as a str that no
+# UTF-8 URL can carry, so quote() raised UnicodeEncodeError for the whole record.
+_SURROGATE_BODY = b'{"id": "owner/name", "siblings": [{"rfilename": "data/train.csv"}, {"rfilename": "bad\\ud800.csv"}]}'
+
+
+def test_a_file_name_no_url_can_carry_is_left_out_and_said_so():
+    body = httpx.Response(200, content=_SURROGATE_BODY).json()
+    rec = huggingface._normalize(body)
+    assert [f.name for f in rec.files] == ["data/train.csv"]  # control: the good file
+    assert "1 file" in rec.truncated["files"] and "\\ud800" in rec.truncated["files"]
+    assert rec.errors == {}  # permanent, not a failed step: the record may be cached
+    # Positive control: a record with only nameable files notes nothing.
+    assert huggingface._normalize({"id": "owner/name", "siblings": []}).truncated == {}
+
+
+@pytest.mark.asyncio
+async def test_one_unnameable_file_breaks_neither_resolve_nor_the_search_page(monkeypatch):
+    from data_aggregator_mcp import hf_datasets_server
+
+    async def no_parquet(client, ds_id):
+        return []
+
+    monkeypatch.setattr(hf_datasets_server, "parquet_files", no_parquet)
+    good = b'{"id": "owner/good", "siblings": [{"rfilename": "a.csv"}]}'
+    page = b"[" + good + b", " + _SURROGATE_BODY + b"]"
+
+    async def handler(request):
+        return httpx.Response(
+            200, content=_SURROGATE_BODY if "owner/name" in request.url.path else page
+        )
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as c:
+        total, recs = await huggingface.search(c, "dna")
+        r = await huggingface.resolve(c, "hf:owner/name")
+    assert total == 2 and [x.id for x in recs] == ["hf:owner/good", "hf:owner/name"]
+    assert [f.name for f in r.files] == ["data/train.csv"]
+    assert "files" in r.truncated
+    r.model_dump_json()  # the record serializes: the bad name is quoted in ASCII
