@@ -225,7 +225,7 @@ async def test_a_transport_failure_never_names_the_url_holding_the_ncbi_key(monk
                     "GET",
                     f"http://127.0.0.1:{port}/esearch.fcgi",
                     service="NCBI esearch (pubmed)",
-                    params={"term": "x", **_eutils._common_params()},
+                    params={"term": "x", **_eutils._common_params(_eutils._api_key())},
                     expect=dict,
                     max_retries=1,
                 )

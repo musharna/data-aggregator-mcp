@@ -195,14 +195,14 @@ def test_ncbi_api_key_sets_the_param_and_the_pace_and_an_empty_key_is_no_key(
     monkeypatch,
 ) -> None:
     monkeypatch.delenv("NCBI_API_KEY", raising=False)
-    assert _eutils._common_params() == {"retmode": "json"}
+    assert _eutils._common_params(_eutils._api_key()) == {"retmode": "json"}
     assert _ratelimit._ncbi_rate() == 2.0
     monkeypatch.setenv("NCBI_API_KEY", "")
-    assert _eutils._common_params() == {"retmode": "json"}
+    assert _eutils._common_params(_eutils._api_key()) == {"retmode": "json"}
     assert _ratelimit._ncbi_rate() == 2.0
     # Positive control: a key is sent and lifts the pace to two thirds of 10/s.
     monkeypatch.setenv("NCBI_API_KEY", "abc123")
-    assert _eutils._common_params() == {"retmode": "json", "api_key": "abc123"}
+    assert _eutils._common_params(_eutils._api_key()) == {"retmode": "json", "api_key": "abc123"}
     assert _ratelimit._ncbi_rate() == pytest.approx(20 / 3, rel=1e-12)
 
 
