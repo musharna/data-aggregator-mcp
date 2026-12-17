@@ -442,7 +442,8 @@ async def test_the_llm_request_is_byte_identical_and_pinned_to_temperature_zero(
         first = await llm.complete_json(client, system="S", user="U")
         second = await llm.complete_json(client, system="S", user="U")
         other = await llm.complete_json(client, system="S", user="V")
-    assert first == second == other == {"keyword_core": "snow leopard"}
+    # complete_json answers (the object, None) or (None, why there is none).
+    assert first == second == other == ({"keyword_core": "snow leopard"}, None)
     assert sent[0] == sent[1]
     assert json.loads(sent[0]) == {
         "model": llm._DEFAULT_MODEL,
@@ -562,17 +563,13 @@ async def test_with_caching_off_a_zenodo_resolve_does_not_depend_on_an_earlier_s
     assert (after.title, len(record_gets)) == ("New", 3)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="_relevance.holding_words ranks by a float sum of log(df), so two hits as "
-    "rare as each other (equal df products) are ordered by rounding error, not kept "
-    "in input order as its docstring promises",
-)
+# Found by this audit as a float-log tie; fixed on main in bfcc4f8 (integer product of
+# the dfs), so it is a regression test now.
 def test_hits_holding_equally_rare_words_keep_their_order() -> None:
-    """_relevance.py:216-221 (callers: massive.py:263, mwb.py:213). Y holds c (1 hit)
-    and d (10 hits), X holds a (2) and b (5): 1*10 == 2*5, but log(2)+log(5) is
-    4.4e-16 below log(10), so X jumps ahead of Y. Which way the error falls is libm's
-    rounding, so it may also differ between platforms (not verified here)."""
+    """_relevance.holding_words (callers: massive, mwb). Y holds c (1 hit) and d (10
+    hits), X holds a (2) and b (5): 1*10 == 2*5, so they tie and keep input order. As a
+    float sum of logs they did not: log(2)+log(5) is 4.4e-16 below log(10), and X
+    jumped ahead of Y, by libm rounding that may differ between platforms."""
     terms = ["a", "b", "c", "d", "e"]
     items = ["Y:c d", "X:a b", "P:a"]
     items += [f"Q{i}:b" for i in range(4)] + [f"R{i}:d" for i in range(9)]
