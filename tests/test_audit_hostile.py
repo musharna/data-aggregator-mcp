@@ -437,15 +437,6 @@ async def test_search_refuses_an_unknown_kind_and_a_missing_query_before_any_req
     assert all("size=1" in u for u in rec.urls)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=pytest.fail.Exception,
-    reason=(
-        "router.search_page never checks size (only the tool schema does, which the "
-        "`search --size` CLI bypasses): size=0 is reported as a ZeroDivisionError from "
-        "every zenodo stream, and a negative size is sent upstream as size=-3"
-    ),
-)
 @pytest.mark.parametrize("size", [0, -3])
 async def test_search_refuses_a_non_positive_page_size_before_any_request(size):
     rec = _Recorder(status=200, body=_EMPTY_ZENODO)

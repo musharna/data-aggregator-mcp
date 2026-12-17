@@ -76,12 +76,6 @@ async def test_search_page_emits_exactly_size_hits_at_both_ends_of_the_range(
     assert "page_size" not in page.errors
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=pytest.fail.Exception,
-    reason="router.search_page never checks size: 0 is an empty success, -1 returns "
-    "every fetched hit, and both are sent to every adapter",
-)
 @pytest.mark.parametrize("size", [0, -1])
 async def test_search_page_refuses_a_size_below_one_before_any_adapter_runs(
     monkeypatch, size
