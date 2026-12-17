@@ -66,14 +66,14 @@ def dedup_by_doi(resources: list[DataResource]) -> list[DataResource]:
 _SAME_DEPOSIT_RELS = ("is_identical_to", "is_version_of")
 _DOI_PREFIX = re.compile(r"^(?:https?://(?:dx\.)?doi\.org/|doi:)", re.IGNORECASE)
 # A sequencing run's study accession: SRA, ENA and DDBJ number studies SRP, ERP and DRP.
-_STUDY_ACCESSION = re.compile(r"^[SED]RP\d+$")
+_STUDY_ACCESSION = re.compile(r"^[SED]RP\d+\Z")
 # A Metabolomics Workbench study: the mwb source and OmicsDI's copy of it share no DOI,
 # only this accession ("diabetes", 2026-10-11: 23 studies returned by both).
-_WORKBENCH_STUDY = re.compile(r"^ST\d{6}$")
+_WORKBENCH_STUDY = re.compile(r"^ST\d{6}\Z")
 # A MassIVE dataset: the massive source's row has no DOI, DataCite's copy has the DOI and,
 # in its title, this accession, and OmicsDI's copy has the accession. It keys the deposit
 # ahead of a DOI, so all three are one hit.
-_MASSIVE_DATASET = re.compile(r"^MSV\d{9}$")
+_MASSIVE_DATASET = re.compile(r"^MSV\d{9}\Z")
 
 
 def deposit_key(r: DataResource) -> str | None:

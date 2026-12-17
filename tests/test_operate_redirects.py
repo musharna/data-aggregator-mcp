@@ -177,7 +177,7 @@ async def test_duckdb_is_never_handed_a_remote_filesystem_url(hosts):
     assert isinstance(got, ValidationError), repr(got)
     assert re.match(
         r"^\[ValidationError\] operate source: scheme 's3' cannot be read \(only "
-        rf"http/https or a local file\): {re.escape(target)}$",
+        rf"http/https or a local file\): {re.escape(target)}\Z",
         str(got),
     ), got
     # Positive control: an allowed remote source is read, through the guarded download.

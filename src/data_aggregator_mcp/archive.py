@@ -123,17 +123,22 @@ def extract_archive(path: Path, dest: Path, *, max_bytes: int) -> list[Path]:
     try:
         with closing(members):
             for name, src in members:
-                out = _safe_dest(root, name)
-                out.parent.mkdir(parents=True, exist_ok=True)
-                with src, out.open("wb") as fh:
-                    written.setdefault(out)
-                    for chunk in _chunks(src, path):
-                        total += len(chunk)
-                        if total > max_bytes:
-                            raise FetchTooLargeError(
-                                f"extracted size exceeds max_bytes={max_bytes} for {path.name}"
-                            )
-                        fh.write(chunk)
+                # The member reader is closed however its member is refused: a zip's
+                # reader holds the archive's file open past ZipFile.close(), so one left
+                # to the error's traceback kept the descriptor for as long as the caller
+                # held the error.
+                with src:
+                    out = _safe_dest(root, name)
+                    out.parent.mkdir(parents=True, exist_ok=True)
+                    with out.open("wb") as fh:
+                        written.setdefault(out)
+                        for chunk in _chunks(src, path):
+                            total += len(chunk)
+                            if total > max_bytes:
+                                raise FetchTooLargeError(
+                                    f"extracted size exceeds max_bytes={max_bytes} for {path.name}"
+                                )
+                            fh.write(chunk)
     except BaseException:
         for p in written:
             p.unlink()

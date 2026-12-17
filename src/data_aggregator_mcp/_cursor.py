@@ -84,8 +84,10 @@ def decode(token: str) -> dict[str, Any]:
     # A search mints 1..MAX_QUERY_VARIANTS variants (the original query is variant 0).
     # Each one is a fan-out to every selected source, so a longer list is a request
     # multiplier no search can ask for; an empty one searches nothing and says so as
-    # an empty success.
-    if variants is not None and (
+    # an empty success. Checked whenever the key is present, null included: the router
+    # takes the multi-query path on the key alone (`"variants" in st`), and no search
+    # writes the key without a list.
+    if "variants" in state and (
         not isinstance(variants, list)
         or not 1 <= len(variants) <= MAX_QUERY_VARIANTS
         or not all(isinstance(v, str) for v in variants)
