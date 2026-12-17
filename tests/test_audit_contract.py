@@ -437,11 +437,6 @@ def _run_cli(argv: list[str]) -> tuple[int, str, str]:
     return code, out.getvalue(), err.getvalue()
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="search CLI --size 0 / --size -1 is not checked against the tool's 1-50 bound: "
-    "0 surfaces as a ZeroDivisionError per source, -1 is sent upstream as size=-1",
-)
 @pytest.mark.parametrize("bad_size", ["0", "-1"])
 def test_search_cli_refuses_a_size_the_tool_schema_refuses(
     httpx_mock: HTTPXMock, bad_size: str
