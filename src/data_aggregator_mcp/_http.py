@@ -35,8 +35,9 @@ def doi_path(doi: str) -> str:
     removes dot segments before it sends (RFC 3986 §5.2.4), so ``10.1234/../x`` sent raw
     asks for ``x`` beside ``/dois``, not for the DOI.
     """
-    # quote() keeps "/" and "." and nothing else reserved by default.
-    return "/".join(_DOT_SEGMENTS.get(s, s) for s in quote(doi).split("/"))
+    # quote() keeps "/" and "." and nothing else reserved by default. A list, not a
+    # generator: a generator is a call frame of its own on every DOI-in-path request.
+    return "/".join([_DOT_SEGMENTS.get(s, s) for s in quote(doi).split("/")])
 
 
 _DOT_SEGMENTS = {".": "%2E", "..": "%2E%2E"}
