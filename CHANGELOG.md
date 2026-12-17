@@ -51,6 +51,14 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **Whole-value patterns end in `\Z`, not `$`.** Without MULTILINE, `$` also
+  matched before a trailing newline, so `biostudies.search(collection=
+  "ArrayExpress\n")` passed the accession gate and failed with httpx's
+  `InvalidURL`; it now falls back to the plain search like any malformed
+  collection. A skill directory whose name ends in a newline is refused by the
+  naming rule rather than by the frontmatter-name check. The other id gates
+  (DOI, ORCID, UniProt and BioStudies resolve, Zenodo's latest-version
+  redirect) strip or URL-parse the value first and behave as before.
 - **One unreadable linked record no longer fails a PubMed resolve.** `resolve`
   of `pubmed:<PMID>` read each GEO, SRA and BioProject record the paper links to
   with the omics reader unwrapped, so one such summary missing its accession
