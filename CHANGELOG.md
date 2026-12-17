@@ -51,6 +51,24 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **`operate` head and sql keep every column of a result whose names repeat.** Each
+  row maps column names to values, so `SELECT 1 AS x, 2 AS x` answered `{"x": 2}` and
+  a self-join (`SELECT * FROM data a JOIN data b ...`) answered rows holding only the
+  right table's values. A repeated name now takes the first `_n` suffix no column
+  holds (`x`, `x_1`), in `columns` and in every row; distinct names are unchanged.
+- **`operate` head and sql answer sources with date, decimal and other typed
+  columns.** Any DATE, TIME, TIMESTAMP, DECIMAL, BLOB, UUID or INTERVAL value failed
+  the whole call with "Object of type date is not JSON serializable" (a CSV with an
+  ISO date column was enough), and a TIMESTAMPTZ failed for want of `pytz`. Each such
+  value now arrives as DuckDB's own text for it (`"2024-01-02"`, `"1.50"`), inside
+  lists, structs and maps too; `columns` still names the DuckDB type. Numbers, text,
+  booleans, lists and structs of them are unchanged.
+- **`operate` peek profiles a file with an infinity in a numeric column.** DuckDB
+  fails a whole `SUMMARIZE` when one column's standard deviation is out of range,
+  as it is for any DOUBLE column holding `inf` or values whose squares overflow, so
+  one such column failed the peek of every column. That column now carries DuckDB's
+  message in a new `error` field, its statistics `null`; every other column is
+  profiled as before, and a file with no such column is answered exactly as before.
 - **Search no longer drops hits whose identity link names no DOI.** A DataCite
   record whose `IsVersionOf` or `IsIdenticalTo` relation held a blank identifier
   or a bare resolver URL (`https://doi.org/`) was keyed as the deposit `doi:`, so

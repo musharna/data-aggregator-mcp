@@ -57,6 +57,45 @@ _LOAD_HTTPFS = "INSTALL httpfs; LOAD httpfs;"  # test_user_sql_cannot_reach_the_
 _LOCKDOWN = ("SET enable_external_access=false;", "SET lock_configuration=true;")
 _SUMMARIZE = "SUMMARIZE data"  # test_peek_parquet_profile_shape_and_null_rate
 _ROW_COUNT = "SELECT COUNT(*) FROM data"  # test_peek_profiles_a_file_with_a_header_and_no_rows
+_SUMMARIZE_ONE = (
+    "SUMMARIZE SELECT {} FROM data"  # test_peek_scopes_an_out_of_range_statistic_to_its_column
+)
+# The statistics of a column profile, all None for a column DuckDB could not summarize.
+_PROFILE_STATS = (
+    "null_percentage",
+    "approx_unique",
+    "min",
+    "max",
+    "avg",
+    "std",
+    "q25",
+    "q50",
+    "q75",
+)
+# The DuckDB types (``DuckDBPyType.id``) whose values reach Python as ones json.dumps
+# writes: bool, int, float, str (BIT, ENUM, JSON and BIGNUM come as str). See _wire_type.
+_JSON_NATIVE = frozenset(
+    {
+        "boolean",
+        "tinyint",
+        "smallint",
+        "integer",
+        "bigint",
+        "hugeint",
+        "utinyint",
+        "usmallint",
+        "uinteger",
+        "ubigint",
+        "uhugeint",
+        "float",
+        "double",
+        "varchar",
+        "bit",
+        "enum",
+        "bignum",
+    }
+)
+_VARCHAR = "VARCHAR"
 # How often a timed-out query's connection is interrupted until its thread ends.
 _INTERRUPT_EVERY_S = 0.05
 # The tasks still stopping a timed-out query; held here so none is garbage-collected
@@ -182,8 +221,9 @@ def _run(
         # ``--`` in the user's SQL commented out an appended ``) LIMIT n``, so a query
         # ending ``... ) --`` fetched every row of a cross join into Python.
         rel = con.sql(sql).limit(row_cap + 1)
-        cols = [{"name": d[0], "type": str(d[1])} for d in rel.description]
-        rows = rel.fetchall()
+        names = _unique_names([d[0] for d in rel.description])
+        cols = [{"name": n, "type": str(d[1])} for n, d in zip(names, rel.description, strict=True)]
+        rows = _as_json(rel).fetchall()
     finally:
         con.close()
     truncated = len(rows) > row_cap
@@ -193,6 +233,107 @@ def _run(
         "rows": _records([c["name"] for c in cols], rows),
         "truncated": truncated,
     }
+
+
+def _wire_type(t: Any) -> Any:
+    """The type a result column is cast to before Python reads it: ``t`` itself when
+    DuckDB hands Python its values as ones ``json.dumps`` writes, else the same shape
+    with every other leaf type as VARCHAR, or ``None`` when no type can hold it (see
+    ``_case_twins``).
+
+    A DATE, TIMESTAMP, DECIMAL, BLOB, UUID or INTERVAL reached Python as an object
+    ``json.dumps`` refuses, and a TIMESTAMPTZ failed to reach it at all without ``pytz``,
+    which is not a dependency: ``operate`` answered "Object of type date is not JSON
+    serializable" for any source with such a column. DuckDB's own text for each is exact
+    (a DECIMAL keeps its scale), as ``peek``'s statistics already are. Unknown types are
+    cast too, so a type DuckDB adds later cannot reach the wire unconverted.
+    """
+    import duckdb
+
+    kind = t.id
+    if kind in _JSON_NATIVE:
+        return t
+    if kind in ("list", "array", "map"):
+        kids = [child for name, child in t.children if name != "size"]
+        wired = [_wire_type(child) for child in kids]
+        if None in wired:
+            return None
+        if kind == "map":
+            key, value = wired
+            return duckdb.map_type(key, value)
+        [child] = wired
+        if kind == "array":
+            return duckdb.array_type(child, dict(t.children)["size"])
+        return duckdb.list_type(child)
+    if kind in ("struct", "union"):
+        # A union's first child is its tag.
+        members = t.children[1:] if kind == "union" else t.children
+        names = [name for name, _ in members]
+        wired = [(name, _wire_type(child)) for name, child in members]
+        if all(w == child for (_, w), (_, child) in zip(wired, members, strict=True)):
+            return t
+        if _case_twins(names) or any(w is None for _, w in wired):
+            return None
+        if all(names):
+            fields = dict(wired)
+            return duckdb.union_type(fields) if kind == "union" else duckdb.struct_type(fields)
+        # An unnamed struct, ``(1, 2)``, has no names to rebuild it with: it is its text.
+    return duckdb.sqltype(_VARCHAR)
+
+
+def _case_twins(names: list[str]) -> bool:
+    """Whether two member names of a struct are one name to DuckDB's binder, which
+    compares them without case. DuckDB refuses such a struct in its own syntax, but
+    ``json_transform`` builds one (members ``a`` and ``A``), and the binder then refuses
+    to cast it to any type, VARCHAR included: the rebuilt type failed the whole call on
+    that one column. Such a column is written by ``to_json`` instead (``_as_json``)."""
+    folded = [name.lower() for name in names if name]
+    return len(set(folded)) != len(folded)
+
+
+def _as_json(rel: Any) -> Any:
+    """``rel`` with each column cast to its ``_wire_type``, or written as JSON text by
+    ``to_json`` when no type can hold it. Columns are named by position (``#n``), since a
+    result's names may repeat; a column already JSON-native is left as it is."""
+    types = rel.types
+    wire = [_wire_type(t) for t in types]
+    if wire == types:
+        return rel
+    return rel.project(
+        ", ".join(
+            f"#{i}" if w == t else f"to_json(#{i})" if w is None else f"CAST(#{i} AS {w})"
+            for i, (t, w) in enumerate(zip(types, wire, strict=True), 1)
+        )
+    )
+
+
+def _unique_names(names: list[str]) -> list[str]:
+    """Each column's key in a row: its name, or, for a name an earlier column already
+    holds, the name with the first ``_n`` suffix no column holds (DuckDB's own suffix).
+
+    A row is a dict, so the second ``x`` of ``SELECT 1 AS x, 2 AS x`` overwrote the first,
+    and a self-join lost the left table's values. Only an exact repeat is renamed: ``X``
+    and ``x`` are two keys already.
+    """
+    taken = set(names)
+    seen: set[str] = set()
+    out = []
+    for name in names:
+        key = name
+        if key in seen:
+            n = 1
+            while f"{name}_{n}" in taken:
+                n += 1
+            key = f"{name}_{n}"
+            taken.add(key)
+        seen.add(key)
+        out.append(key)
+    return out
+
+
+def _ident(name: str) -> str:
+    """``name`` as one quoted SQL identifier, whatever it holds."""
+    return '"' + name.replace('"', '""') + '"'
 
 
 def _records(names: list[str], rows: list[tuple]) -> list[dict]:
@@ -222,7 +363,7 @@ async def run_head(
     columns: list[str] | None,
     max_bytes: int = sourceio.SOURCE_BYTE_CEILING,
 ) -> dict:
-    proj = ", ".join('"' + c.replace('"', '""') + '"' for c in columns) if columns else "*"
+    proj = ", ".join(_ident(c) for c in columns) if columns else "*"
     return await _interruptible(_run, url, file, f"SELECT {proj} FROM data", n, max_bytes)  # nosec B608 - proj is '"'-quoted
 
 
@@ -268,13 +409,45 @@ def _peek(url: str, file: str, max_bytes: int, opened: Callable[[Any], None]) ->
     # REUSE the hardened lockdown engine (no FS re-enable)
     con = _connect(url, file, max_bytes, opened)
     try:
-        rel = con.execute(_SUMMARIZE)
-        raw = _records([d[0] for d in rel.description], rel.fetchall())
+        profile = _profile(con)
         row_count = con.execute(_ROW_COUNT).fetchone()[0]
     finally:
         con.close()
-    profile = [_normalize_summary_row(d) for d in raw]
     return {"row_count": int(row_count), "columns": profile}
+
+
+def _summarize(con: Any, sql: str) -> list[dict]:
+    rel = con.execute(sql)
+    rows = _records([d[0] for d in rel.description], rel.fetchall())
+    return [_normalize_summary_row(d) for d in rows]
+
+
+def _profile(con: Any) -> list[dict]:
+    """One profile per column of ``data``, in order.
+
+    DuckDB fails a whole ``SUMMARIZE`` when one column's statistic is out of range: the
+    standard deviation of any DOUBLE column holding an infinity, or values whose squares
+    overflow, raises, and one such column failed the peek of every column. So a failed
+    SUMMARIZE is retried column by column, and a column that fails on its own carries
+    DuckDB's error in ``error``, its statistics ``None``.
+    """
+    import duckdb
+
+    try:
+        return _summarize(con, _SUMMARIZE)
+    except duckdb.OutOfRangeException:
+        pass
+    profile: list[dict] = []
+    data = con.table("data")
+    for name, type_ in zip(data.columns, data.types, strict=True):
+        try:
+            profile += _summarize(con, _SUMMARIZE_ONE.format(_ident(name)))
+        except duckdb.OutOfRangeException as exc:
+            stats = dict.fromkeys(_PROFILE_STATS)
+            profile.append(
+                {"column_name": name, "column_type": str(type_), **stats, "error": str(exc)}
+            )
+    return profile
 
 
 async def run_peek(url: str, file: str, *, max_bytes: int = sourceio.SOURCE_BYTE_CEILING) -> dict:
