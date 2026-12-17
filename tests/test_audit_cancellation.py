@@ -13,6 +13,7 @@ The strict xfails are defects found by this audit; their reasons name them.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import io
 import json
 import os
@@ -22,7 +23,7 @@ import sys
 import tempfile
 import threading
 import zipfile
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Iterator
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -502,20 +503,28 @@ _INIT = {
 }
 
 
-def _serving() -> subprocess.Popen:
-    """A stdio server that has answered ``initialize``: it is in its serve loop."""
-    proc = subprocess.Popen(
+@contextlib.contextmanager
+def _serving() -> Iterator[subprocess.Popen]:
+    """A stdio server that has answered ``initialize``: it is in its serve loop.
+
+    On exit it is killed and its three pipes are closed (``Popen.__exit__``), however the
+    block ends. Pipes left to the garbage collector were finalized during a later test,
+    which pytest's unraisable-exception hook then failed with their ResourceWarnings."""
+    with subprocess.Popen(
         [sys.executable, "-m", "data_aggregator_mcp"],
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
-    )
-    assert proc.stdin is not None and proc.stdout is not None
-    proc.stdin.write((json.dumps(_INIT) + "\n").encode())
-    proc.stdin.flush()
-    answer = json.loads(proc.stdout.readline())
-    assert answer["result"]["serverInfo"]["name"] == "data-aggregator-mcp"
-    return proc
+    ) as proc:
+        try:
+            assert proc.stdin is not None and proc.stdout is not None
+            proc.stdin.write((json.dumps(_INIT) + "\n").encode())
+            proc.stdin.flush()
+            answer = json.loads(proc.stdout.readline())
+            assert answer["result"]["serverInfo"]["name"] == "data-aggregator-mcp"
+            yield proc
+        finally:
+            proc.kill()
 
 
 def _exit_code(proc: subprocess.Popen, within: float) -> int | None:
@@ -541,22 +550,14 @@ def test_the_stdio_server_stops_on_sigint_while_its_client_is_idle() -> None:
     traceback) or EOF."""
     # Positive control: EOF on stdin, the shutdown the MCP spec gives a stdio client,
     # stops the server cleanly.
-    proc = _serving()
-    try:
+    with _serving() as proc:
         assert proc.stdin is not None and proc.stderr is not None
         proc.stdin.close()
         assert _exit_code(proc, 30) == 0
         assert proc.stderr.read() == b""
-    finally:
-        proc.kill()
-        proc.wait()
 
-    proc = _serving()
-    try:
+    with _serving() as proc:
         proc.send_signal(signal.SIGINT)
         # 0.2 s is typical for the EOF above; the budget only bounds the wait for a
         # process that does not exit at all.
         assert _exit_code(proc, 15) is not None
-    finally:
-        proc.kill()
-        proc.wait()
