@@ -22,7 +22,6 @@ from __future__ import annotations
 import asyncio
 import codecs
 import contextlib
-import csv
 import io
 import json
 import math
@@ -133,21 +132,11 @@ def test_a_date_without_a_leading_year_reads_as_none(value: str) -> None:
     assert models.year_from(value, "2021-05-06") == 2021  # control: the next value is read
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=ValueError,
-    reason="models.year_from tests str.isdigit() and then int(): a superscript year raises",
-)
 def test_year_from_reads_a_superscript_year_as_none() -> None:
     assert models.year_from("2020-01-02") == 2020  # control
     assert models.year_from(_SUPERSCRIPT_YEAR) is None
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=ValueError,
-    reason="omics._year_from tests str.isdigit() and then int(): a superscript year raises",
-)
 def test_ncbi_year_reads_a_superscript_year_as_none() -> None:
     doc = {"uid": "1", "title": "t", "sortpubdate": "2020/01/01 00:00"}
     assert pubmed._normalize_pubmed(doc).year == 2020  # control
@@ -155,17 +144,14 @@ def test_ncbi_year_reads_a_superscript_year_as_none() -> None:
 
 
 @_FUZZ
-@given(st.integers(0, 9999) | st.from_regex(r"[0-9]{1,6}", fullmatch=True))
-def test_datacite_year_reads_an_int_or_ascii_digits(value: int | str) -> None:
+@given(st.integers(0, 9999) | st.from_regex(r"[0-9]{1,4}", fullmatch=True))
+def test_datacite_year_reads_an_int_or_up_to_four_ascii_digits(value: int | str) -> None:
     assert datacite._year(value) == int(value)
+    assert datacite._year(str(value).zfill(4) + "0") is None  # five digits: no year
     assert datacite._year(None) is None and datacite._year("20x0") is None
+    assert datacite._year(True) is None  # JSON true is no year
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=ValueError,
-    reason="datacite._year tests str.isdigit() and then int(): publicationYear '²⁰²³' raises",
-)
 def test_datacite_year_reads_a_superscript_year_as_none() -> None:
     assert datacite._year("2023") == 2023  # control
     assert datacite._year("²⁰²³") is None
@@ -223,13 +209,6 @@ _SEARCH_YEARS = {
         "hf:owner/name",
         2022,
     ),
-    "massive-total": (
-        massive,
-        _massive_page("1"),
-        _massive_page("²"),
-        "massive:MSV000079091",
-        2015,
-    ),
     "massive-create-time": (
         massive,
         _massive_page("1"),
@@ -240,19 +219,34 @@ _SEARCH_YEARS = {
 }
 
 
-@pytest.mark.parametrize("case", list(_SEARCH_YEARS), ids=list(_SEARCH_YEARS))
-@pytest.mark.xfail(
+_BIOSTUDIES_HIT_BUG = pytest.mark.xfail(
     strict=True,
     raises=ValueError,
-    reason="a search page whose date or count is in superscript digits raises a bare "
-    "ValueError out of search, so the source's whole page is reported failed",
+    reason="biostudies._normalize_hit tests str.isdigit() on release_date, then int(): a "
+    "superscript date raises a bare ValueError out of search and the page is lost",
 )
-def test_a_superscript_year_or_count_does_not_sink_a_search_page(case: str) -> None:
+
+
+@pytest.mark.parametrize(
+    "case",
+    [pytest.param(c, marks=_BIOSTUDIES_HIT_BUG) if c == "biostudies" else c for c in _SEARCH_YEARS],
+)
+def test_a_superscript_year_does_not_sink_a_search_page(case: str) -> None:
     module, good, bad, rid, year = _SEARCH_YEARS[case]
     total, recs = _run_search(module, good)
     assert (total, [(r.id, r.year) for r in recs]) == (1, [(rid, year)])  # control
     total, recs = _run_search(module, bad)
-    assert [r.id for r in recs] == [rid]
+    assert [(r.id, r.year) for r in recs] == [(rid, None)]
+
+
+def test_a_massive_count_int_cannot_read_is_refused_as_the_pages_envelope() -> None:
+    assert _run_search(massive, _massive_page("1"))[0] == 1  # control
+    with pytest.raises(
+        UpstreamUnavailableError,
+        match=r"MassIVE search returned an unparseable 200 body after 3 tries: "
+        r'UpstreamEnvelopeError\("no MassIVE dataset list in ',
+    ):
+        _run_search(massive, _massive_page("²"))
 
 
 @pytest.mark.xfail(
@@ -339,11 +333,6 @@ def _uniprot_search_over_socket(total_header: bytes) -> tuple[int, list[str]]:
     return total, [r.id for r in recs]
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=ValueError,
-    reason="uniprot.search tests str.isdigit() on X-Total-Results, then int(): b'\\xb2' raises",
-)
 def test_uniprot_reads_a_non_ascii_hit_count_header_as_absent() -> None:
     """h11 passes obs-text header bytes through (it refuses the same byte in a
     Content-Length), and httpx decodes them as Latin-1: 0xB2 arrives as '²'."""
@@ -486,11 +475,17 @@ def test_request_xml_reports_an_entity_payload_as_an_outage() -> None:
 @given(st.text(max_size=40))
 @example(xml_text=_BILLION_LAUGHS)
 @example(xml_text="<a><url>  </url></a>")
-def test_dataone_first_url_is_a_url_or_none(xml_text: str) -> None:
-    out = dataone._first_url(xml_text)
-    assert out is None or (isinstance(out, str) and out == out.strip())
+def test_dataone_first_url_is_a_url_or_upstream_trouble_naming_the_pid(xml_text: str) -> None:
+    """Any locator body: its first non-blank <url>, stripped, or ``UpstreamUnavailableError``
+    naming the pid (an unparseable body, an entity payload, a list with no URL)."""
+    try:
+        out = dataone._first_url(xml_text, "urn:x")
+    except UpstreamUnavailableError as err:
+        assert "object location list for 'urn:x' with " in str(err), err
+    else:
+        assert out and out == out.strip()
     located = "<o xmlns='http://ns.dataone.org/service/types/v1'><url> https://mn/a </url></o>"
-    assert dataone._first_url(located) == "https://mn/a"  # control
+    assert dataone._first_url(located, "urn:x") == "https://mn/a"  # control
 
 
 @_FUZZ
@@ -583,14 +578,20 @@ def test_llm_content_is_an_object_or_none(value: Any) -> None:
         parsed = json.loads(content)
     except ValueError:
         parsed = None
-    assert out == (parsed if isinstance(parsed, dict) else None)
-    assert llm._parse_object(123) is None  # not text
-    assert llm._parse_object('{"organism": "Apis"}') == {"organism": "Apis"}  # control
+    if isinstance(parsed, dict):
+        assert out == (parsed, None)
+    else:
+        assert out[0] is None
+        assert out[1] == f"the message content is not a JSON object: {content!r:.200}"
+    assert llm._parse_object(123) == (None, "the message content is not text: 123")
+    assert llm._parse_object('{"organism": "Apis"}') == ({"organism": "Apis"}, None)  # control
 
 
 def test_llm_content_nested_past_the_stack_is_none() -> None:
-    assert llm._parse_object("[" * 200_000) is None
-    assert llm._parse_object('{"a": ' * 50 + "1" + "}" * 50) is not None  # control
+    out, why = llm._parse_object("[" * 200_000)
+    assert out is None and why is not None
+    assert why.startswith("the message content is not a JSON object: '[[[")
+    assert llm._parse_object('{"a": ' * 50 + "1" + "}" * 50)[0] is not None  # control
 
 
 @_FUZZ
@@ -667,17 +668,16 @@ def _balanced(query: str) -> bool:
     return depth == 0 and not quoted
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="balance_query drops a mark after a backslash, so the backslash then escapes "
-    "the next quote and the query it returns holds an unmatched quote",
-)
-def test_balance_query_never_hands_back_an_unmatched_quote() -> None:
+@_FUZZ
+@given(st.text(alphabet='ab ()"\\', max_size=16))
+@example(query='x\\("y"')  # a dropped "(" once let the backslash escape the next quote
+@example(query='x\\)""')
+def test_balance_query_never_hands_back_a_query_it_would_rebalance(query: str) -> None:
+    """With backslashes too: the query it hands back is one it keeps as written."""
+    out, _dropped = _relevance.balance_query(query)
+    assert _relevance.balance_query(out) == (out, [])
     assert _relevance.balance_query('x("y"') == ('x"y"', ["("])  # control
-    out, dropped = _relevance.balance_query('x\\("y"')
-    assert dropped == ["("]
-    assert _relevance.balance_query(out) == (out, [])  # out is 'x\\"y"': one open quote
+    assert _relevance.balance_query('x\\("y"') == ('x\\("y"', [])  # an escaped "(" is text
 
 
 # --- delimited text read by operate's schema and preview -----------------------------------
@@ -709,12 +709,6 @@ def test_schema_and_preview_read_a_delimited_file_exactly(
 
 
 @pytest.mark.parametrize("op", ["schema", "preview"])
-@pytest.mark.xfail(
-    strict=True,
-    raises=csv.Error,
-    reason="tabular reads the sniffed text through io.StringIO without newline='', so a "
-    "CSV with CR line endings raises csv.Error",
-)
 def test_a_csv_with_cr_line_endings_is_read(tmp_path: Path, op: str) -> None:
     def read(data: bytes) -> dict:
         path = tmp_path / "f.csv"
@@ -751,12 +745,6 @@ def test_a_utf16_source_is_copied_as_the_same_text(tmp_path: Path, text: str, or
     "raw",
     [codecs.BOM_UTF16_LE + "a,b\n".encode("utf-16-le")[:-1], codecs.BOM_UTF16_LE + b"\x00\xd8"],
     ids=["odd-byte-count", "lone-surrogate"],
-)
-@pytest.mark.xfail(
-    strict=True,
-    raises=UnicodeDecodeError,
-    reason="sourceio.utf8_copy transcodes UTF-16 strictly, so a truncated or malformed "
-    "UTF-16 source raises a bare UnicodeDecodeError out of operate head/sql/peek",
 )
 def test_a_malformed_utf16_source_is_refused_as_the_sources(tmp_path: Path, raw: bytes) -> None:
     path = tmp_path / "s.csv"
@@ -892,12 +880,6 @@ def test_an_unwritable_member_is_refused_as_the_archives(
 # --- digit runs past int()'s limit ---------------------------------------------------------
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=ValueError,
-    reason="ena._columns accepts any run of digits as fastq_bytes; int() of over 4300 "
-    "digits raises out of _entries_from_record",
-)
 def test_an_ena_size_past_ints_digit_limit_is_an_envelope_error() -> None:
     rec = {
         "run_accession": "SRR1",
@@ -910,12 +892,6 @@ def test_an_ena_size_past_ints_digit_limit_is_an_envelope_error() -> None:
         ena._entries_from_record({**rec, "fastq_bytes": "9" * 4301})
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=ValueError,
-    reason="openml.resolve's id pattern takes any run of digits, then int() of over 4300 "
-    "digits raises instead of NotFoundError",
-)
 def test_an_openml_id_past_ints_digit_limit_is_not_found() -> None:
     def resolve(rid: str) -> Any:
         async def go() -> Any:
