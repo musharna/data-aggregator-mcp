@@ -1527,3 +1527,235 @@ def test_the_userinfo_check_reads_to_the_scan_cap_and_no_further() -> None:
     assert lc.url_hosts(at_cap) == ["creativecommons.org"]
     assert lc.url_hosts(at_cap + "3") == []
     assert lc.normalize_spdx("creativecommons.org:" + "p" * 9000 + "/licenses/by/4.0/") is None
+
+
+# --- a licence URL is read from the URL whose host was checked ------------------------
+
+
+@pytest.mark.parametrize(
+    "spoofed",
+    [
+        # The host check passed on one token while the licence path was read from another.
+        "https://evil.example.com/licenses/by/4.0/ creativecommons.org",
+        "evil.example.com/publicdomain/zero/1.0 creativecommons.org",
+        "https://evil.example.com/licenses/by/1-0/ opendatacommons.org",
+        "https://evil.example.com/doc/open-government-licence/version/3/ nationalarchives.gov.uk",
+        # The token continues the path of another URL, past a character the scanner stops at.
+        "https://evil.example.com/x,creativecommons.org/licenses/by/4.0/",
+        "https://evil.example.com/x;creativecommons.org/licenses/by/4.0/",
+        "https://evil.example.com/x)creativecommons.org/licenses/by/4.0/",
+        "https://evil.example.com/x]creativecommons.org/licenses/by/4.0/",
+        "https://localhost/x,creativecommons.org/licenses/by/4.0/",
+        # A port the scanner did not read, then a path.
+        "https://evil.example.com:8080/creativecommons.org/licenses/by/4.0/",
+        # A backslash is a path separator in an http(s) URL (WHATWG URL Standard).
+        "https://evil.example.com\\creativecommons.org/licenses/by/4.0/",
+        # The token is the tail of a longer host the scanner could not read whole.
+        "https://écreativecommons.org/licenses/by/4.0/",
+        "https://x_creativecommons.org/licenses/by/4.0/",
+        # An opening mark that is really the first byte the scanner left of another URL's
+        # authority or path: the run before the token began another URL.
+        "evil.example.com:creativecommons.org/licenses/by/4.0/",
+        "evil.example.com(creativecommons.org/licenses/by/4.0/)",
+        'evil.example.com"creativecommons.org/licenses/by/4.0/"',
+        "evil.example.com<creativecommons.org/licenses/by/4.0/>",
+        "evil.example.com:https://creativecommons.org/licenses/by/4.0/",
+        "https://evil.example.com:creativecommons.org/licenses/by/4.0/",
+        "https://localhost(creativecommons.org/licenses/by/4.0/",
+        "//localhost(creativecommons.org/licenses/by/4.0/",
+        "https://evil.example.com/x)(creativecommons.org/licenses/by/4.0/",
+    ],
+)
+def test_a_licence_is_read_only_from_a_url_on_the_licence_host(spoofed: str) -> None:
+    """Every one of these came back with a licence id and ``ALLOW`` for a URL that is not on
+    the licence steward's host. Two ways: the steward's domain appeared somewhere in the
+    text and the licence path was then read from the whole text, or the scanner cut a
+    steward-shaped token out of another URL at a character it does not consume, which the
+    ``@#?&=`` denylist did not name."""
+    assert lc.normalize_spdx(spoofed) is None
+    assert lc.identify_cc_family(spoofed) is None
+    for use in lc.INTENTS:
+        assert lc.check(spoofed, use).verdict != "ALLOW", use
+    # Positive control: the same licence on its own host is read and allowed.
+    assert lc.normalize_spdx("https://creativecommons.org/licenses/by/4.0/") == "CC-BY-4.0"
+    assert lc.check("https://creativecommons.org/licenses/by/4.0/", "commercial").verdict == (
+        "ALLOW"
+    )
+
+
+@pytest.mark.parametrize(
+    ("licence", "expected"),
+    [
+        # The query or fragment of a steward URL does not name the licence; the path does.
+        ("https://creativecommons.org/licenses/by/4.0/?ref=publicdomain/zero", "CC-BY-4.0"),
+        ("https://creativecommons.org/licenses/by-nc/4.0/#/licenses/by/4.0", "CC-BY-NC-4.0"),
+        ("https://opendatacommons.org/licenses/pddl/1-0/?from=/odbl", "PDDL-1.0"),
+        ("https://opendatacommons.org/licenses/odbl/1-0/#/by/", "ODbL-1.0"),
+        (
+            "https://www.nationalarchives.gov.uk/doc/open-government-licence/version/2/"
+            "?see=/version/3",
+            "OGL-UK-2.0",
+        ),
+    ],
+)
+def test_a_licence_url_names_its_licence_by_its_path(licence: str, expected: str) -> None:
+    assert lc.normalize_spdx(licence) == expected
+
+
+@pytest.mark.parametrize(
+    ("licence", "expected"),
+    [
+        # Every opening a licence URL is seen with in recorded upstream data, and in prose.
+        ("https://creativecommons.org/licenses/by/4.0/", "CC-BY-4.0"),
+        ('"https://creativecommons.org/licenses/by/4.0/"', "CC-BY-4.0"),
+        ("'creativecommons.org/licenses/by/4.0/'", "CC-BY-4.0"),
+        ("`https://creativecommons.org/licenses/by/4.0/`", "CC-BY-4.0"),
+        ("CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/)", "CC-BY-4.0"),
+        ("[CC BY](https://creativecommons.org/licenses/by/4.0/)", "CC-BY-4.0"),
+        ("<https://creativecommons.org/licenses/by/4.0/>", "CC-BY-4.0"),
+        ("Licence:https://creativecommons.org/licenses/by-nc/4.0/", "CC-BY-NC-4.0"),
+        ("Licence: https://creativecommons.org/licenses/by-nc/4.0/", "CC-BY-NC-4.0"),
+        ("https://creativecommons.org:443/licenses/by/4.0/", "CC-BY-4.0"),
+        ("https://www.creativecommons.org/licenses/by-sa/3.0/us/", "CC-BY-SA-3.0"),
+        ("https://creativecommons.org/licenses/by/3.0/igo/", "CC-BY-3.0-IGO"),
+        # A bare mention of the host, then the licence URL: the URL names the licence.
+        ("creativecommons.org: https://creativecommons.org/licenses/by-nc/4.0/", "CC-BY-NC-4.0"),
+        ("https://opendatacommons.org/licenses/odbl/1-0/", "ODbL-1.0"),
+        (
+            "https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/",
+            "OGL-UK-3.0",
+        ),
+    ],
+)
+def test_a_licence_url_on_its_own_host_is_still_read(licence: str, expected: str) -> None:
+    """Positive control for the two tests above, kept beside them."""
+    assert lc.normalize_spdx(licence) == expected
+
+
+# --- a CC element spelled as two words is still read -----------------------------------
+
+
+@pytest.mark.parametrize(
+    ("licence", "expected"),
+    [
+        ("Creative Commons Attribution Non Commercial 4.0 International", "CC-BY-NC-4.0"),
+        ("Creative Commons Attribution Non‑Commercial 4.0", "CC-BY-NC-4.0"),
+        ("Creative Commons Attribution No Derivatives 4.0", "CC-BY-ND-4.0"),
+        ("Creative Commons Attribution-No-Derivatives 4.0", "CC-BY-ND-4.0"),
+        ("Creative Commons Attribution No Derivs 3.0", "CC-BY-ND-3.0"),
+        ("Creative Commons Attribution Share Alike 4.0", "CC-BY-SA-4.0"),
+        ("Creative Commons Attribution Non Commercial Share Alike 4.0", "CC-BY-NC-SA-4.0"),
+        ("Creative Commons Attribution-NonCommercial-No Derivatives 4.0", "CC-BY-NC-ND-4.0"),
+    ],
+)
+def test_a_restriction_spelled_as_two_words_is_not_dropped(licence: str, expected: str) -> None:
+    """The element checks looked for "noncommercial", "noderiv" and "sharealike" as one word
+    (or with one hyphen for two of them), so "Non Commercial", "No Derivatives" and
+    "Share Alike" were not seen, and the licence came back as plain CC-BY: an ``ALLOW`` for
+    a commercial use of NonCommercial data. A restriction that is missed widens the grant;
+    it never fails safe."""
+    assert lc.normalize_spdx(licence) == expected
+    if "NC" in expected:
+        assert lc.check(licence, "commercial").verdict == "DENY"
+    if "ND" in expected:
+        assert lc.check(licence, "modify").verdict == "DENY"
+    if "SA" in expected:
+        assert lc.check(licence, "redistribute").verdict == "REVIEW"
+    # Positive control: the plain attribution licence is still plain, and allowed.
+    plain = "Creative Commons Attribution 4.0 International"
+    assert lc.normalize_spdx(plain) == "CC-BY-4.0"
+    assert lc.check(plain, "commercial").verdict == "ALLOW"
+
+
+@pytest.mark.parametrize(
+    ("licence", "family"),
+    [
+        ("Creative Commons Attribution Non Commercial", "CC-BY-NC"),
+        ("Creative Commons Attribution No Derivatives", "CC-BY-ND"),
+        ("Creative Commons Attribution Share Alike", "CC-BY-SA"),
+        ("Creative Commons Attribution", "CC-BY"),
+    ],
+)
+def test_a_versionless_restriction_spelled_as_two_words_names_its_family(
+    licence: str, family: str
+) -> None:
+    assert lc.identify_cc_family(licence) == family
+
+
+# --- a stated version is never reported as no version ----------------------------------
+
+
+@pytest.mark.parametrize(
+    "licence",
+    [
+        # Versions Creative Commons issued only as ports (2.1), or never issued (5.0, 4.1).
+        "CC BY 2.1 JP",
+        "CC BY-SA 2.1",
+        "https://creativecommons.org/licenses/by-sa/2.1/jp/",
+        "CC BY 5.0",
+        "Creative Commons Attribution-NonCommercial 4.1",
+    ],
+)
+def test_a_stated_version_is_not_reported_as_missing(licence: str) -> None:
+    """``identify_cc_family`` is documented to return None for anything versioned, but it
+    looked only for the versions it can map (1.0, 2.0, 2.5, 3.0, 4.0). Any other stated
+    version made it name the family, and ``check`` then said the licence was stated "with
+    no version" while the version sat in ``license_raw`` beside it."""
+    assert lc.normalize_spdx(licence) is None
+    assert lc.identify_cc_family(licence) is None
+    v = lc.check(licence, "modify")
+    assert v.verdict == "REVIEW"
+    assert v.spdx_id is None
+    assert "no version" not in v.reason
+    assert f"'{licence}'" in v.reason
+    # Positive control: with the version taken out, the family is named, and the reason
+    # says the version is missing because it is.
+    versionless = lc.check("CC BY-NC", "modify")
+    assert lc.identify_cc_family("CC BY-NC") == "CC-BY-NC"
+    assert "CC-BY-NC but with no version" in versionless.reason
+
+
+# --- a whitespace-only licence is "states nothing" for the source default too -----------
+
+
+@pytest.mark.parametrize("raw", ["", "   ", "\n\t ", " "])
+def test_a_whitespace_only_licence_takes_the_source_default(raw: str) -> None:
+    """``check`` already counts a whitespace-only licence as "not stated" in its reason,
+    but tested ``not license_str`` before applying the source's blanket licence, so a
+    record whose licence field held a space was answered "licence not stated; defaults to
+    all-rights-reserved" by a source that dedicates its whole archive under CC0."""
+    v = lc.check(raw, "commercial", source_default="CC0-1.0", source_policy="the policy")
+    assert v.verdict == "ALLOW"
+    assert v.spdx_id == "CC0-1.0"
+    assert v.license_raw is None, "the record stated nothing; the verdict must not imply it did"
+    assert "assessed from the source's published blanket policy (the policy)" in v.reason
+    # Positive control: a licence the record does state, however odd, still wins.
+    stated = lc.check(" Public ", "commercial", source_default="CC0-1.0", source_policy="p")
+    assert (stated.verdict, stated.spdx_id, stated.license_raw) == ("REVIEW", None, " Public ")
+
+
+def test_a_token_urlsplit_refuses_or_finds_no_host_in_is_skipped_not_fatal(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """No token the scanner yields makes ``urlsplit`` raise or lose the host today, so the
+    handler is reached only by forcing it. Its contract: that token is skipped, and the
+    scan goes on to the next one rather than failing the licence."""
+    real = lc.urlsplit
+    seen: list[str] = []
+
+    # Each token is matched by the exact string _urls hands urlsplit ("//" + a scheme-less
+    # token), never by a substring of it.
+    def refusing(url: str) -> object:
+        seen.append(url)
+        if url == "//bad.example.org":
+            raise ValueError("refused")
+        if url == "//nohost.example.org":
+            return real("/no/host")
+        return real(url)
+
+    monkeypatch.setattr(lc, "urlsplit", refusing)
+    text = "bad.example.org nohost.example.org https://creativecommons.org/licenses/by/4.0/"
+    assert lc.url_hosts(text) == ["creativecommons.org"]
+    # Both forced cases were reached: the test exercised the handler, not only the URL after.
+    assert seen[:2] == ["//bad.example.org", "//nohost.example.org"]
+    assert lc.normalize_spdx(text) == "CC-BY-4.0"

@@ -51,6 +51,23 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **A Creative Commons restriction written as two words is no longer dropped.**
+  "Creative Commons Attribution Non Commercial 4.0", "… No Derivatives 4.0" and
+  "… Share Alike 4.0" were read as plain `CC-BY-4.0`, so `resolve(use="commercial")`
+  answered `ALLOW` for NonCommercial data, `modify` answered `ALLOW` for NoDerivatives
+  data, and `redistribute` missed the ShareAlike obligation. Each element is now
+  recognized however its words are joined (a space, a hyphen, U+2011, or nothing).
+- **A licence verdict no longer says a stated version is missing.** A Creative Commons
+  licence stated with a version CC issued only as a port (`CC BY-SA 2.1 JP`) or never
+  issued (`CC BY 5.0`) was reported as "licence stated as CC-BY-SA but with no
+  version". It now reads as stated but not recognized, quoting the licence. The
+  verdict was and stays `REVIEW`.
+- **A record whose licence field holds only whitespace takes its source's blanket
+  licence.** The verdict already called such a licence "not stated", but the source's
+  published default (CC0 for an archive that dedicates every record) applied only to
+  an empty or absent field, so a field holding a space was answered `REVIEW`
+  "defaults to all-rights-reserved". It is now assessed from the source's policy, as
+  an empty field is.
 - **One odd file in a record no longer fails the whole `fetch`.** A file name
   holding a NUL byte failed with a bare `ValueError` and one over 255 bytes (a long
   CJK dataset title on CELLxGENE) with `OSError: File name too long`, each cancelling
@@ -694,6 +711,19 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Security
 
+- **A licence URL on another host no longer passes as a Creative Commons, Open Data
+  Commons or Open Government licence.** The host check passed when the steward's
+  domain appeared anywhere in the licence text, and the licence was then read from the
+  whole text, so `https://evil.example.com/licenses/by/4.0/ creativecommons.org` came
+  back `CC-BY-4.0` and `ALLOW` for every use. A steward-shaped piece of another URL also
+  counted as a host when the scanner stopped short of it at `,`, `;`, `)`, `]`, `\`, a
+  port, or a letter, digit or `_` that continues the host
+  (`https://evil.example.com/x,creativecommons.org/licenses/by/4.0/`,
+  `https://écreativecommons.org/…`, `evil.example.com:creativecommons.org/…`,
+  `evil.example.com(creativecommons.org/…`). A licence is now read only from the path of
+  a URL whose own host is the steward's, and a URL counts only when it stands on its
+  own: at the start, or after whitespace or an opening quote, bracket or `:`, with no
+  other URL earlier in the same whitespace-free run.
 - **`operate`'s `head`, `sql` and `peek` stop downloading a source at the 100 MB
   ceiling.** The ceiling was checked against the size the server declares, and the
   download that followed had no limit, so a source that declared no size, or whose
