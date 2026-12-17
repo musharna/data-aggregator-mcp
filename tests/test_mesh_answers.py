@@ -143,6 +143,38 @@ async def test_no_esearch_hit_is_cached_as_no_match_under_the_folded_name(
     assert mesh._CACHE.get("xyzzyq") is mesh._NEG  # the key is stripped and lower-cased
 
 
+async def test_a_hit_esummary_cannot_read_is_raised_not_cached_as_no_match(
+    httpx_mock: HTTPXMock,
+) -> None:
+    """esearch found a descriptor and esummary answered "cannot get document summary"
+    for that very uid (``_eutils.esummary`` drops it, so the docs came back empty). That
+    was read as "no match" and cached for an hour: ``disease=asthma`` ran un-expanded
+    with nothing in ``errors``, and elicitation asked the user for another name. NCBI
+    disagreeing with itself is an upstream failure, raised and not cached, so the next
+    call resolves."""
+    found = {"esearchresult": {"count": "1", "idlist": ["68001249"]}}
+    gone = {"uid": "68001249", "error": "cannot get document summary"}
+    httpx_mock.add_response(url=_ESEARCH, json=found)
+    httpx_mock.add_response(
+        url=_ESUMMARY, json={"result": {"uids": ["68001249"], "68001249": gone}}
+    )
+    httpx_mock.add_response(url=_ESEARCH, json=found)
+    good = {"result": {"uids": ["68001249"], "68001249": _ASTHMA}}
+    httpx_mock.add_response(url=_ESUMMARY, json=good)
+    async with httpx.AsyncClient() as client:
+        errors: dict[str, str] = {}
+        query, echo = await _ontology.expand_disease(client, "q", "asthma", errors)
+        assert (query, echo) == ("q", None)
+        assert errors == {
+            "mesh": "UpstreamUnavailableError: [UpstreamUnavailableError] NCBI MeSH esearch "
+            "matched uid '68001249' but esummary has no record of it"
+        }
+        assert mesh._CACHE.get("asthma") is mesh.MISS
+        info = await mesh.resolve_mesh(client, "asthma")  # positive control: NCBI recovered
+    assert info is not None and info.ui == "D001249" and info.canonical == "Asthma"
+    assert mesh._CACHE.get("asthma") is info
+
+
 @live_only
 async def test_live_descriptors_pass_the_check() -> None:
     """The check rejects no live descriptor: the ones the tests and docs name, plus a

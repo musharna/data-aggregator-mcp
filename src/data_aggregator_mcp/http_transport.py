@@ -62,6 +62,20 @@ DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 8000
 
 
+#: The names every loopback bind admits, before its own address and port are added.
+_LOOPBACK_NAMES = ("127.0.0.1", "localhost", "[::1]")
+
+#: Port 80 is HTTP's default, so a client leaves it out of ``Host`` and ``Origin``.
+_HTTP_DEFAULT_PORT = 80
+
+
+def _unbracket(host: str) -> str:
+    """The address inside one pair of brackets, as a URL writes an IPv6 literal."""
+    if host.startswith("[") and host.endswith("]"):
+        return host[1:-1]
+    return host
+
+
 def _is_loopback(host: str) -> bool:
     """True when ``host`` names only the local machine.
 
@@ -71,9 +85,25 @@ def _is_loopback(host: str) -> bool:
     if host in {"localhost", "::1"}:
         return True
     try:
-        return ipaddress.ip_address(host.strip("[]")).is_loopback
+        return ipaddress.ip_address(_unbracket(host)).is_loopback
     except ValueError:
         return False
+
+
+def _loopback_hosts(host: str, port: int) -> list[str]:
+    """The ``Host`` values a client of a loopback bind on ``host:port`` can send.
+
+    The bound address itself is one of them: all of 127/8 is loopback, and a server on
+    127.0.0.2 is reachable only as 127.0.0.2. On port 0 the system picks the port, so any
+    port is admitted; on port 80 a client omits it. Every value names a loopback address
+    or ``localhost``, never a DNS name an attacker controls, which is what rebinding needs.
+    """
+    address = _unbracket(host)
+    names = list(dict.fromkeys([*_LOOPBACK_NAMES, f"[{address}]" if ":" in address else address]))
+    if port == 0:
+        return [f"{name}:*" for name in names]
+    hosts = [f"{name}:{port}" for name in names]
+    return hosts + names if port == _HTTP_DEFAULT_PORT else hosts
 
 
 def build_security_settings(
@@ -85,8 +115,14 @@ def build_security_settings(
     """Assemble DNS-rebinding settings, or fail loud if they cannot be derived.
 
     Raises ``ValidationError`` when binding a non-loopback interface without an
-    explicit ``allow_hosts`` — see the module docstring.
+    explicit ``allow_hosts`` — see the module docstring — or when ``port`` is one no
+    socket can bind.
     """
+    if not 0 <= port <= 65535:
+        raise ValidationError(
+            f"port {port} is out of range: a TCP port is 0 to 65535 "
+            f"(0 has the system pick a free one)"
+        )
     allow_hosts = list(allow_hosts or [])
     allow_origins = list(allow_origins or [])
 
@@ -99,7 +135,7 @@ def build_security_settings(
                 f"auto-guessed allowlist is the DNS-rebinding hole this transport exists to "
                 f"avoid. To serve only this machine, drop --host (defaults to {DEFAULT_HOST})."
             )
-        allow_hosts = [f"127.0.0.1:{port}", f"localhost:{port}", f"[::1]:{port}"]
+        allow_hosts = _loopback_hosts(host, port)
 
     if not allow_origins:
         # Only meaningful for browser clients; a request with no Origin header
@@ -166,4 +202,6 @@ def serve_http(
         settings.allowed_hosts,
         stateless,
     )
-    uvicorn.run(app, host=host, port=port, log_level=log_level)
+    # The security check read a bracketed literal as the address inside; bind that
+    # address too, since brackets name no interface to uvicorn.
+    uvicorn.run(app, host=_unbracket(host), port=port, log_level=log_level)

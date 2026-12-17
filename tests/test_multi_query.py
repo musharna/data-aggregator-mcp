@@ -21,7 +21,10 @@ async def test_expand_none_when_unconfigured(monkeypatch) -> None:
     called = AsyncMock()
     monkeypatch.setattr(llm, "complete_json", called)
     async with httpx.AsyncClient() as client:
-        assert await query_understanding.expand(client, "q", n=4) is None
+        assert await query_understanding.expand(client, "q", n=4) == (
+            None,
+            "no LLM endpoint configured (LLM_API_BASE is unset)",
+        )
     called.assert_not_awaited()  # never calls the LLM when disabled
 
 
@@ -30,11 +33,13 @@ async def test_expand_parses_variants_list(monkeypatch) -> None:
     monkeypatch.setattr(
         llm,
         "complete_json",
-        AsyncMock(return_value={"variants": ["maize transcriptomics", "Zea mays RNA decay"]}),
+        AsyncMock(
+            return_value=({"variants": ["maize transcriptomics", "Zea mays RNA decay"]}, None)
+        ),
     )
     async with httpx.AsyncClient() as client:
         out = await query_understanding.expand(client, "maize rna", n=4)
-    assert out == ["maize transcriptomics", "Zea mays RNA decay"]
+    assert out == (["maize transcriptomics", "Zea mays RNA decay"], None)
 
 
 async def test_expand_filters_garbage_entries(monkeypatch) -> None:
@@ -42,40 +47,54 @@ async def test_expand_filters_garbage_entries(monkeypatch) -> None:
     monkeypatch.setattr(
         llm,
         "complete_json",
-        AsyncMock(return_value={"variants": ["good one", "", 42, None, "  ", "another"]}),
+        AsyncMock(return_value=({"variants": ["good one", "", 42, None, "  ", "another"]}, None)),
     )
     async with httpx.AsyncClient() as client:
         out = await query_understanding.expand(client, "q", n=4)
-    assert out == ["good one", "another"]  # non-strings + empties dropped
+    assert out == (["good one", "another"], None)  # non-strings + empties dropped
 
 
 async def test_expand_none_when_no_usable_variants(monkeypatch) -> None:
     _enable_llm(monkeypatch)
-    monkeypatch.setattr(llm, "complete_json", AsyncMock(return_value={"variants": ["", "   ", 7]}))
+    monkeypatch.setattr(
+        llm, "complete_json", AsyncMock(return_value=({"variants": ["", "   ", 7]}, None))
+    )
     async with httpx.AsyncClient() as client:
-        assert await query_understanding.expand(client, "q", n=4) is None
+        assert await query_understanding.expand(client, "q", n=4) == (
+            None,
+            "the expansion held no usable variant: ['', '   ', 7]",
+        )
 
 
 async def test_expand_none_when_variants_not_a_list(monkeypatch) -> None:
     _enable_llm(monkeypatch)
-    monkeypatch.setattr(llm, "complete_json", AsyncMock(return_value={"variants": "a, b, c"}))
+    monkeypatch.setattr(
+        llm, "complete_json", AsyncMock(return_value=({"variants": "a, b, c"}, None))
+    )
     async with httpx.AsyncClient() as client:
-        assert await query_understanding.expand(client, "q", n=4) is None
+        assert await query_understanding.expand(client, "q", n=4) == (
+            None,
+            "the expansion held no variants list: 'a, b, c'",
+        )
 
 
 async def test_expand_none_when_llm_returns_none(monkeypatch) -> None:
     _enable_llm(monkeypatch)
-    monkeypatch.setattr(llm, "complete_json", AsyncMock(return_value=None))
+    monkeypatch.setattr(llm, "complete_json", AsyncMock(return_value=(None, "HTTP 503")))
     async with httpx.AsyncClient() as client:
-        assert await query_understanding.expand(client, "q", n=4) is None
+        # The LLM's own reason is passed through, not replaced by a generic one.
+        assert await query_understanding.expand(client, "q", n=4) == (None, "HTTP 503")
 
 
 async def test_expand_never_raises(monkeypatch) -> None:
     _enable_llm(monkeypatch)
     # complete_json itself never raises, but assert expand tolerates a missing key.
-    monkeypatch.setattr(llm, "complete_json", AsyncMock(return_value={"unexpected": 1}))
+    monkeypatch.setattr(llm, "complete_json", AsyncMock(return_value=({"unexpected": 1}, None)))
     async with httpx.AsyncClient() as client:
-        assert await query_understanding.expand(client, "q", n=4) is None
+        assert await query_understanding.expand(client, "q", n=4) == (
+            None,
+            "the expansion held no variants list: None",
+        )
 
 
 # ---------------------------------------------------------------------------
@@ -88,7 +107,7 @@ def _res(id_: str, source: str, doi: str | None = None, title: str = "t") -> Dat
 
 
 def _mock_expand(monkeypatch, variants: list[str] | None) -> AsyncMock:
-    m = AsyncMock(return_value=variants)
+    m = AsyncMock(return_value=(variants, None if variants else "down"))
     monkeypatch.setattr(router.query_understanding_mod, "expand", m)
     return m
 
@@ -345,7 +364,7 @@ async def test_multi_query_composes_with_understand(monkeypatch) -> None:
     monkeypatch.setattr(
         router.query_understanding_mod,
         "rewrite",
-        AsyncMock(return_value=ParsedRewrite(keyword_core="structured core")),
+        AsyncMock(return_value=(ParsedRewrite(keyword_core="structured core"), None)),
     )
     expand = _mock_expand(monkeypatch, ["facet variant"])
     seen: list[str] = []

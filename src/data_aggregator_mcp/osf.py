@@ -39,7 +39,8 @@ import json
 import math
 import re
 from collections import deque
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
+from typing import TypeGuard, TypeVar
 
 import httpx
 
@@ -62,7 +63,9 @@ _GET = "GET"
 # files at OSF's 10 per page. Tripping it raises; a partial manifest is never returned.
 _MAX_REQUESTS = 2000
 # An OSF guid is lower-case alphanumeric; anything else must not reach the URL path.
-_GUID = re.compile(r"[a-z0-9]+")
+# Matched before it is lower-cased: ``str.lower`` maps some non-ASCII letters to ASCII
+# ones (KELVIN SIGN to "k"), which would make another guid of them.
+_GUID = re.compile(r"[A-Za-z0-9]+")
 # A node's OSF storage holds its own files only. Its components (child nodes, each with
 # storage of its own) and its add-on storage (GitHub, Dropbox… linked by its owner) are
 # other listings: osf.io/ezcuj lists 1 file of its own beside 49 components, osf.io/sxpe8
@@ -71,9 +74,13 @@ _COMPONENTS_NAMED = 10
 _OWN_STORAGE = "osfstorage"
 
 
+def _as_guid(text: str) -> str | None:
+    """``text`` as an OSF guid (lower-cased), or None when it is not one in any case."""
+    return text.lower() if _GUID.fullmatch(text) else None
+
+
 def _guid(doi: str) -> str | None:
-    guid = doi.rpartition("/")[2].lower()
-    return guid if _GUID.fullmatch(guid) else None
+    return _as_guid(doi.rpartition("/")[2])
 
 
 def _dig(value: object, *keys: str) -> object:
@@ -152,6 +159,24 @@ _KINDS = ("nodes", "registrations")
 _MISSING = object()
 
 
+_A = TypeVar("_A")
+_B = TypeVar("_B")
+
+
+async def _both(first: Awaitable[_A], second: Awaitable[_B]) -> tuple[_A, _B]:
+    """Both results, run at once. When one raises, the other is cancelled and awaited
+    before the error propagates: a bare ``asyncio.gather`` raises at once and leaves the
+    other running, its requests and retries going on after the caller has its answer."""
+    one, two = asyncio.ensure_future(first), asyncio.ensure_future(second)
+    try:
+        return await asyncio.gather(one, two)
+    except BaseException:
+        one.cancel()
+        two.cancel()
+        await asyncio.gather(one, two, return_exceptions=True)
+        raise
+
+
 async def _listing(
     client: httpx.AsyncClient,
     guid: str,
@@ -188,7 +213,7 @@ async def unlisted(client: httpx.AsyncClient, doi: str) -> str | None:
 
 
 async def _unlisted(client: httpx.AsyncClient, guid: str) -> str | None:
-    children, storage = await asyncio.gather(
+    children, storage = await _both(
         _listing(
             client,
             guid,
@@ -365,17 +390,22 @@ def _license(rights: list[tuple[str | None, str | None]]) -> str | None:
         if spdx := (url and normalize_spdx(url)) or (name and normalize_spdx(name)):
             return spdx
     for _url, name in rights:
-        if name and name.strip().lower() not in _NOT_A_LICENSE:
+        if _has_text(name) and name.strip().lower() not in _NOT_A_LICENSE:
             return name
     return None
 
 
+def _has_text(value: object) -> TypeGuard[str]:
+    """A str with more than whitespace in it: a blank name, licence or subject is none."""
+    return isinstance(value, str) and bool(value.strip())
+
+
 def _unique(items: list[str]) -> list[str]:
-    return list(dict.fromkeys(i for i in items if i))
+    return list(dict.fromkeys(i for i in items if _has_text(i)))
 
 
 def _card_creator(agent: dict) -> Creator | None:
-    names = _values(agent.get("name"))
+    names = [n for n in _values(agent.get("name")) if _has_text(n)]
     orcid = next(
         (m.group(1) for v in _values(agent.get("identifier")) if (m := _ORCID_URL.fullmatch(v))),
         None,
@@ -518,8 +548,15 @@ def _normalize_node(guid: str, body: dict) -> DataResource:
         if not c["attributes"]["bibliographic"]:
             continue
         user = _dig(c, "embeds", "users", "data", "attributes")
-        name = _dig(user, "full_name") or c["attributes"].get("unregistered_contributor")
-        if isinstance(name, str) and name:
+        name = next(
+            (
+                n
+                for n in (_dig(user, "full_name"), c["attributes"].get("unregistered_contributor"))
+                if _has_text(n)
+            ),
+            None,
+        )
+        if name is not None:
             orcid = _dig(user, "external_identity", "ORCID", "id")
             creators.append(Creator(name=name, orcid=orcid if isinstance(orcid, str) else None))
     shown, total = len(creators), contributors["links"]["meta"]["total_bibliographic"]
@@ -577,8 +614,8 @@ async def _record(client: httpx.AsyncClient, guid: str) -> object:
 
 async def resolve(client: httpx.AsyncClient, resource_id: str) -> DataResource:
     """``osf:<guid>``: the project, component or registration, with its files."""
-    guid = local_id(resource_id, "osf", strip=True).lower()
-    if not _GUID.fullmatch(guid):
+    guid = _as_guid(local_id(resource_id, "osf", strip=True))
+    if guid is None:
         raise NotFoundError(f"malformed OSF id {resource_id!r}")
     body = await _record(client, guid)
     if body is _MISSING:
@@ -586,6 +623,6 @@ async def resolve(client: httpx.AsyncClient, resource_id: str) -> DataResource:
     if not isinstance(body, dict):  # _WITHHELD
         raise NotFoundError(f"OSF withholds {guid} from anonymous callers: private or deleted")
     resource = _normalize_node(guid, body)
-    file_list, left_out = await asyncio.gather(_files(client, guid), _unlisted(client, guid))
+    file_list, left_out = await _both(_files(client, guid), _unlisted(client, guid))
     truncated = {**resource.truncated, **({"files": left_out} if left_out else {})}
     return resource.model_copy(update={"files": file_list, "truncated": truncated})

@@ -107,15 +107,34 @@ def configured(monkeypatch) -> list[float]:
     return waits
 
 
+class _Logged(logging.Handler):
+    def __init__(self) -> None:
+        super().__init__(logging.WARNING)
+        self.messages: list[str] = []
+
+    def emit(self, record: logging.LogRecord) -> None:
+        self.messages.append(record.getMessage())
+
+
 async def _ask(handler) -> tuple[dict | None, list[httpx.Request]]:
+    """The answer read, and the requests sent. Every skip here is logged, and the reason
+    returned beside the None must be exactly what was logged: it is what the caller
+    shows in ``errors``, where it once read "configured or failed" whatever the cause."""
     sent: list[httpx.Request] = []
 
     def record(request: httpx.Request) -> httpx.Response:
         sent.append(request)
         return handler(request)
 
-    async with httpx.AsyncClient(transport=httpx.MockTransport(record)) as client:
-        out = await llm.complete_json(client, system="s", user="u")
+    logged = _Logged()
+    llm.logger.addHandler(logged)
+    try:
+        async with httpx.AsyncClient(transport=httpx.MockTransport(record)) as client:
+            out, why = await llm.complete_json(client, system="s", user="u")
+    finally:
+        llm.logger.removeHandler(logged)
+    assert logged.messages == ([_SKIPPED + why] if why is not None else [])
+    assert (out is None) == (why is not None), (out, why)
     return out, sent
 
 
@@ -332,7 +351,11 @@ async def test_a_key_that_is_not_a_bearer_token_is_refused_without_quoting_it(
 
 
 class _Chat(http.server.BaseHTTPRequestHandler):
+    # The request target of each POST, as the server read it off the wire.
+    targets: list[str] = []
+
     def do_POST(self):  # noqa: N802 - http.server's name
+        self.targets.append(self.path)
         self.rfile.read(int(self.headers["content-length"]))
         body = json.dumps(_LLAMA).encode()
         self.send_response(200)
@@ -366,12 +389,33 @@ async def test_a_line_broken_key_never_reaches_the_wire(
     monkeypatch.setenv("LLM_API_BASE", local_chat_server)
     monkeypatch.setenv("LLM_API_KEY", "sk-local")
     async with httpx.AsyncClient() as client:
-        assert await llm.complete_json(client, system="s", user="u") == _LLAMA_OBJECT
+        assert await llm.complete_json(client, system="s", user="u") == (_LLAMA_OBJECT, None)
         monkeypatch.setenv("LLM_API_KEY", "sk-local\r")
         with caplog.at_level(logging.WARNING, logger="data_aggregator_mcp.llm"):
-            assert await llm.complete_json(client, system="s", user="u") is None
+            assert await llm.complete_json(client, system="s", user="u") == (
+                None,
+                "LLM_API_KEY is not a bearer token",
+            )
     assert configured == []  # no retry backoff
     assert caplog.messages == [f"{_SKIPPED}LLM_API_KEY is not a bearer token"]
+
+
+async def test_a_base_with_a_query_posts_to_the_endpoint_path_over_a_real_socket(
+    local_chat_server, monkeypatch
+):
+    """Over a real socket, the request target a server reads: the endpoint path went on
+    after the base's query, so the server saw ``/v1`` and a mangled ``api-version``.
+    The plain base is the positive control."""
+    _Chat.targets.clear()
+    async with httpx.AsyncClient() as client:
+        monkeypatch.setenv("LLM_API_BASE", local_chat_server)
+        assert await llm.complete_json(client, system="s", user="u") == (_LLAMA_OBJECT, None)
+        monkeypatch.setenv("LLM_API_BASE", f"{local_chat_server}/?api-version=2024-02-01#x")
+        assert await llm.complete_json(client, system="s", user="u") == (_LLAMA_OBJECT, None)
+    assert _Chat.targets == [
+        "/v1/chat/completions",
+        "/v1/chat/completions?api-version=2024-02-01",
+    ]
 
 
 async def test_an_error_body_echoing_the_key_is_logged_without_it(monkeypatch, caplog):
@@ -523,10 +567,10 @@ async def test_live_an_answer_passes_the_check_and_is_read(live_env, caplog):
     )
     with caplog.at_level(logging.WARNING, logger="data_aggregator_mcp.llm"):
         async with httpx.AsyncClient() as client:
-            out = await llm.complete_json(
+            out, why = await llm.complete_json(
                 client, system=system, user="RNA-seq of maize roots under drought since 2019"
             )
-    assert caplog.messages == []
+    assert caplog.messages == [] and why is None
     assert isinstance(out, dict)
     assert "keyword_core" in out
 
@@ -537,8 +581,9 @@ async def test_live_an_unknown_model_is_skipped_and_logged(live_env, monkeypatch
     monkeypatch.setenv("LLM_MODEL", "no-such-model-data-aggregator-mcp")
     with caplog.at_level(logging.WARNING, logger="data_aggregator_mcp.llm"):
         async with httpx.AsyncClient() as client:
-            assert await llm.complete_json(client, system="s", user="u") is None
+            out, why = await llm.complete_json(client, system="s", user="u")
     [message] = caplog.messages
+    assert out is None and message == f"{_SKIPPED}{why}"
     assert message.startswith(f"{_SKIPPED}[")
     key = live_env.get("LLM_API_KEY")
     assert not key or key not in message

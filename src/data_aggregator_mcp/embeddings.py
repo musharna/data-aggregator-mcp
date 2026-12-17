@@ -1,15 +1,16 @@
 """Optional semantic re-rank via a remote OpenAI-compatible embeddings endpoint.
 
-Disabled (returns None) unless ``EMBEDDING_API_BASE`` is set. An unreachable
-endpoint, an error status or a malformed answer never raises into the search path:
-it is logged and degrades to keyword order. No local model, no required key (a
+Disabled unless ``EMBEDDING_API_BASE`` is set. An unreachable endpoint, an error
+status or a malformed answer never raises into the search path: it is logged and
+degrades to keyword order, and the reason travels with it to ``errors.semantic``
+(with the key, if an endpoint echoes it, redacted). No local model, no required key (a
 keyless local server is supported by omitting the auth header).
 
-An answer is used only if it holds one finite, non-empty numeric vector per input,
-all of one dimension, in input order (``_checker``). Anything else is malformed:
-retried, then the re-rank is skipped. A wrong-typed value used to raise a bare
-``TypeError`` out of the search, and a NaN or a shorter vector was ranked as if it
-were a real similarity.
+An answer is used only if it holds one non-empty vector of numbers a float can hold
+(finite, and no integer past the largest float) per input, all of one dimension, in
+input order (``_checker``). Anything else is malformed: retried, then the re-rank is
+skipped. A wrong-typed value used to raise a bare ``TypeError`` out of the search, and
+a NaN or a shorter vector was ranked as if it were a real similarity.
 
 NOTE: ``_http`` has no ``json=`` param, so we serialize the JSON ourselves, pass
 it as ``content=`` (httpx's non-deprecated raw-body param), and set Content-Type
@@ -23,6 +24,7 @@ import logging
 import math
 import os
 import re
+import sys
 from collections.abc import Callable, Mapping
 from typing import Any
 
@@ -43,6 +45,9 @@ _JSON_CONTENT = {"Content-Type": "application/json"}
 _AUTHORIZATION = "Authorization"
 # bool is an int subclass; a JSON true is not a coordinate.
 _NUMBER_TYPES = (int, float)
+# JSON integers are read exactly, however long; past the largest float, one is no
+# coordinate (math.isfinite raises OverflowError for it, which is not a parse error).
+_FLOAT_MAX = sys.float_info.max
 # RFC 6750 §2.1 b64token. Anything else cannot go in the header: httpx raises a bare
 # UnicodeEncodeError for a non-ASCII key, and h11's error for a control character
 # quotes the header value, key included.
@@ -80,12 +85,14 @@ def _is_http_url(url: str) -> bool:
         return False
 
 
+def _is_coordinate(x: object) -> bool:
+    """A JSON number a float can hold: finite, and an integer no larger than the
+    largest float (compared exactly, as Python compares an int with a float)."""
+    return type(x) in _NUMBER_TYPES and -_FLOAT_MAX <= x <= _FLOAT_MAX  # type: ignore[operator]
+
+
 def _is_vector(v: object) -> bool:
-    return (
-        isinstance(v, list)
-        and len(v) > 0
-        and all(type(x) in _NUMBER_TYPES and math.isfinite(x) for x in v)
-    )
+    return isinstance(v, list) and len(v) > 0 and all(_is_coordinate(x) for x in v)
 
 
 def _checker(count: int, redact: Mapping[str, str] | None = None) -> Callable[[Any], None]:
@@ -114,18 +121,26 @@ def _checker(count: int, redact: Mapping[str, str] | None = None) -> Callable[[A
     return check
 
 
-async def embed(client: httpx.AsyncClient, texts: list[str]) -> list[list[float]] | None:
+def _skipped(why: str) -> tuple[None, str]:
+    logger.warning("semantic re-rank skipped: %s", why)
+    return None, why
+
+
+async def embed(
+    client: httpx.AsyncClient, texts: list[str]
+) -> tuple[list[list[float]] | None, str | None]:
+    """One vector per text and None, or None and why there are none. The reason is
+    the caller's to show: it used to be logged and dropped, so a refused key read the
+    same as an endpoint never configured."""
     cfg = _config()
     if cfg is None:
-        return None
+        return None, "no embedding endpoint configured (EMBEDDING_API_BASE is unset)"
     base, key, model = cfg
     url = f"{base}/embeddings"
     if not _is_http_url(url):
-        logger.warning("semantic re-rank skipped: EMBEDDING_API_BASE is not an http(s) URL")
-        return None
+        return _skipped("EMBEDDING_API_BASE is not an http(s) URL")
     if key and not _BEARER_TOKEN.fullmatch(key):
-        logger.warning("semantic re-rank skipped: EMBEDDING_API_KEY is not a bearer token")
-        return None
+        return _skipped("EMBEDDING_API_KEY is not a bearer token")
     headers = dict(_JSON_CONTENT)
     if key:
         headers[_AUTHORIZATION] = f"Bearer {key}"
@@ -149,31 +164,46 @@ async def embed(client: httpx.AsyncClient, texts: list[str]) -> list[list[float]
             redact=redact,
         )
     except DataAggregatorError as exc:
-        logger.warning("semantic re-rank skipped: %s", exc)
+        # _http and the check redacted the key from every excerpt before cutting it.
+        return _skipped(str(exc))
+    return [row["embedding"] for row in body["data"]], None
+
+
+def _direction(vec: list[float]) -> list[float] | None:
+    """``vec`` at length 1, or None for the zero vector.
+
+    Scaled by its largest coordinate before squaring: a finite coordinate of 1e200
+    squares to infinity and one of 1e-200 to zero, so a norm summed from the raw
+    squares read a huge vector's every cosine as 0 or NaN, and a tiny one as having
+    no direction at all. Scaled, every square is at most 1 and the largest is 1."""
+    big = max((abs(x) for x in vec), default=0)
+    if big == 0:
         return None
-    return [row["embedding"] for row in body["data"]]
+    scaled = [x / big for x in vec]
+    norm = math.sqrt(sum(x * x for x in scaled))
+    return [x / norm for x in scaled]
 
 
 def cosine_rank(query_vec: list[float], cand_vecs: list[list[float]]) -> list[int]:
     """Indices of candidates sorted by descending cosine similarity to the query
     (ties broken by original order).
 
-    The query norm is a constant across the whole ranking, so it is computed once
-    here rather than per candidate — this runs on the search path for every
+    The query's direction is a constant across the whole ranking, so it is computed
+    once here rather than per candidate — this runs on the search path for every
     ``rank=semantic`` page and every multi-query merge.
     """
-    qn = math.sqrt(sum(x * x for x in query_vec))
-    if qn == 0.0:
+    q = _direction(query_vec)
+    if q is None:
         # Every score would tie at the zero-norm sentinel, so the tiebreak (original
         # order) decides the whole ranking.
         return list(range(len(cand_vecs)))
     scores = []
     for vec in cand_vecs:
-        cn = math.sqrt(sum(y * y for y in vec))
-        if cn == 0.0:
+        c = _direction(vec)
+        if c is None:
             scores.append(-1.0)  # the lowest cosine; ties with an opposite vector keep order
             continue
-        scores.append(sum(x * y for x, y in zip(query_vec, vec, strict=True)) / (qn * cn))
+        scores.append(sum(x * y for x, y in zip(q, c, strict=True)))
     return sorted(range(len(cand_vecs)), key=lambda i: (-scores[i], i))
 
 
@@ -187,10 +217,8 @@ async def rerank(
         return resources, None
     texts = [f"{r.title or ''}\n{r.description or ''}"[:_MAX_CHARS] for r in resources]
     # embed's check guarantees one vector per input, all of one dimension.
-    vecs = await embed(client, [query, *texts])
+    vecs, why = await embed(client, [query, *texts])
     if vecs is None:
-        return resources, (
-            "semantic re-rank unavailable (no embedding endpoint configured or embed failed)"
-        )
+        return resources, f"semantic re-rank unavailable: {why}"
     order = cosine_rank(vecs[0], vecs[1:])
     return [resources[i] for i in order], None

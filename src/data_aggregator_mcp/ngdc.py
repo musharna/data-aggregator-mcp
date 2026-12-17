@@ -142,6 +142,10 @@ async def search(
     """NGDC's own BioProjects matching ``query``: (total, compact resources). The
     endpoint pages by ``start``/``length``, so ``offset`` is sent as is."""
     query = drop_stray_marks(query, ":;")
+    # A backslash ending the query unpaired escapes nothing of it, but inside the group
+    # below it escaped the ")" that closes it, and the native filter landed inside.
+    if (len(query) - len(query.rstrip("\\"))) % 2:
+        query = query[:-1]
     q = with_plurals(query) if plurals else query
     total, rows = await _query(
         client,

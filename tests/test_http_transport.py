@@ -11,18 +11,25 @@ initialize + list_tools handshake, mirroring the stdio check in
 
 from __future__ import annotations
 
+import asyncio
 import contextlib
+import ipaddress
 import json
 import logging
+import queue
+import re
 import socket
 import subprocess
 import sys
+import threading
 import time
 from collections.abc import AsyncIterator, Generator
 from typing import Any
 
 import httpx
 import pytest
+from hypothesis import example, given, settings
+from hypothesis import strategies as st
 from mcp import ClientSession
 from mcp.client.streamable_http import streamable_http_client
 from mcp.server.streamable_http_manager import StreamableHTTPSessionManager
@@ -306,6 +313,111 @@ async def test_app_enforces_the_host_and_origin_allowlist_it_was_built_with() ->
     assert (evil_origin.status_code, evil_origin.text) == (403, "Invalid Origin header")
 
 
+async def _status(app: Starlette, base_url: str, origin: str | None = None) -> int:
+    """The status an initialize POST to ``app`` earns, addressed as ``base_url`` writes it."""
+    headers = _POST if origin is None else {**_POST, "Origin": origin}
+    async with _in_process(app, base_url) as client:
+        resp = await client.post(f"{http_transport.MCP_PATH}/", json=_INITIALIZE, headers=headers)
+    return resp.status_code
+
+
+@pytest.mark.parametrize(
+    ("bind", "base_url"),
+    [
+        # All of 127/8 is loopback, so `--host 127.0.0.2` is a loopback bind, and a
+        # client can reach that socket only by 127.0.0.2: 127.0.0.1 is another address.
+        ("127.0.0.2", "http://127.0.0.2:8000"),
+        ("127.0.0.53", "http://127.0.0.53:8000"),
+        # ::1 written out in full: a client that is handed this address writes it so.
+        ("0:0:0:0:0:0:0:1", "http://[0:0:0:0:0:0:0:1]:8000"),
+        ("[0:0:0:0:0:0:0:1]", "http://[0:0:0:0:0:0:0:1]:8000"),
+    ],
+)
+async def test_a_loopback_bind_admits_a_client_that_names_the_address_it_bound(
+    bind: str, base_url: str
+) -> None:
+    """The derived allowlist named only 127.0.0.1, localhost and [::1], whatever loopback
+    address was bound, so a server on any other one answered every request that reached
+    it with 421: it was reachable only under names that do not reach it."""
+    settings = http_transport.build_security_settings(bind, 8000)
+    assert await _status(http_transport.build_app(settings), base_url, base_url) == 200
+    # Positive and negative controls on the same settings: the usual names still pass,
+    # and a name that is not the bound address is still refused.
+    app = http_transport.build_app(settings)
+    assert await _status(app, "http://localhost:8000", "http://localhost:8000") == 200
+    assert await _status(http_transport.build_app(settings), "http://evil.example:8000") == 421
+
+
+@pytest.mark.parametrize(
+    "base_url", ["http://127.0.0.1", "http://localhost", "http://[::1]", "http://127.0.0.1:80"]
+)
+async def test_a_port_80_loopback_bind_admits_a_host_header_without_the_default_port(
+    base_url: str,
+) -> None:
+    """An HTTP client leaves the default port out of ``Host`` and a browser leaves it out
+    of ``Origin``, so on port 80 every client sent ``127.0.0.1``, and an allowlist naming
+    only ``127.0.0.1:80`` refused them all with 421."""
+    settings = http_transport.build_security_settings("127.0.0.1", 80)
+    origin = base_url.removesuffix(":80")  # a browser's Origin never carries :80 for http
+    assert await _status(http_transport.build_app(settings), base_url, origin) == 200
+    assert await _status(http_transport.build_app(settings), "http://evil.example") == 421
+    evil_origin = await _status(http_transport.build_app(settings), base_url, "http://evil.example")
+    assert evil_origin == 403
+
+
+@pytest.mark.parametrize(
+    "base_url", ["http://127.0.0.1:43123", "http://localhost:1", "http://[::1]:65535"]
+)
+async def test_a_port_0_loopback_bind_admits_the_port_the_system_picked(base_url: str) -> None:
+    """``--port 0`` has the system pick a free port. The allowlist named port 0, which no
+    client can send, so every request to the port actually bound was refused with 421."""
+    settings = http_transport.build_security_settings("127.0.0.1", 0)
+    assert await _status(http_transport.build_app(settings), base_url, base_url) == 200
+    assert await _status(http_transport.build_app(settings), "http://evil.example:43123") == 421
+    evil_origin = await _status(
+        http_transport.build_app(settings), base_url, "http://evil.example:43123"
+    )
+    assert evil_origin == 403
+
+
+@pytest.mark.parametrize("port", [-1, 65536, 70000])
+def test_a_port_no_socket_can_bind_is_refused_before_anything_is_built(
+    port: int, managers: list[StreamableHTTPSessionManager], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An out-of-range ``--port`` used to reach uvicorn, which started the app and then died
+    in ``bind()`` with an OverflowError traceback and exit 1, where every other bad
+    argument earns a one-line ValidationError and exit 2."""
+    runs: list[Any] = []
+    monkeypatch.setattr(http_transport.uvicorn, "run", lambda *a, **kw: runs.append(a))
+    with pytest.raises(ValidationError) as refused:
+        http_transport.serve_http(port=port)
+    assert str(refused.value) == (
+        f"[ValidationError] port {port} is out of range: a TCP port is 0 to 65535 "
+        "(0 has the system pick a free one)"
+    )
+    assert (runs, managers) == ([], [])
+    # Positive control: both ends of the range are served.
+    http_transport.serve_http(port=0)
+    http_transport.serve_http(port=65535)
+    assert len(runs) == len(managers) == 2
+
+
+@pytest.mark.parametrize(
+    ("given", "bound"),
+    [("[::1]", "::1"), ("[127.0.0.1]", "127.0.0.1"), ("::1", "::1"), ("127.0.0.1", "127.0.0.1")],
+)
+def test_serve_http_binds_the_address_inside_brackets(
+    given: str, bound: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """``_is_loopback`` reads ``[::1]`` as the address inside, as a URL writes it, so the
+    security check passed it; but uvicorn was handed the brackets, which name no
+    interface, and the server died at startup with 'Name or service not known'."""
+    runs: list[dict[str, Any]] = []
+    monkeypatch.setattr(http_transport.uvicorn, "run", lambda *a, **kw: runs.append(kw))
+    http_transport.serve_http(given, 8000)
+    assert runs == [{"host": bound, "port": 8000, "log_level": "info"}]
+
+
 @pytest.fixture
 def managers(monkeypatch: pytest.MonkeyPatch) -> list[StreamableHTTPSessionManager]:
     """Every session manager build_app makes: the SDK's own class, each instance kept."""
@@ -558,6 +670,94 @@ def test_entrypoint_refuses_non_loopback_bind_without_allow_host() -> None:
     assert "--allow-host" in proc.stderr.decode(errors="replace")
 
 
+@contextlib.contextmanager
+def _announced_server(*args: str) -> Generator[str]:
+    """Launch the entry point over HTTP with ``args``; yield the base URL uvicorn announces.
+
+    The address is read from uvicorn's own startup line, so ``--port 0`` yields the port
+    the system picked. stderr is drained on a thread to the end, so a chatty server can
+    never fill the pipe and stall.
+    """
+    proc = subprocess.Popen(
+        [sys.executable, "-m", "data_aggregator_mcp", "--transport", "http", *args],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+    lines: queue.Queue[str | None] = queue.Queue()
+
+    def drain() -> None:
+        assert proc.stderr is not None
+        for line in proc.stderr:
+            lines.put(line)
+        lines.put(None)  # EOF: the server exited
+
+    threading.Thread(target=drain, daemon=True).start()
+    seen: list[str] = []
+    try:
+        deadline = time.monotonic() + 30
+        while True:
+            try:
+                line = lines.get(timeout=max(0.0, deadline - time.monotonic()))
+            except queue.Empty:  # pragma: no cover
+                pytest.fail(f"server announced no address within 30s: {''.join(seen)}")
+            if line is None:
+                pytest.fail(f"server exited before serving: {''.join(seen)}")
+            seen.append(line)
+            match = re.search(r"Uvicorn running on (http://\S+)", line)
+            if match:
+                break
+        yield match.group(1)
+    finally:
+        proc.terminate()
+        try:
+            proc.wait(timeout=10)
+        except subprocess.TimeoutExpired:  # pragma: no cover
+            proc.kill()
+            proc.wait(timeout=10)
+
+
+@pytest.mark.parametrize(
+    ("args", "announced"),
+    [
+        # A loopback address other than 127.0.0.1, on a port the system picks.
+        (("--host", "127.0.0.2", "--port", "0"), r"http://127\.0\.0\.2:\d+"),
+        # The bracketed form _is_loopback accepts; bound as the address inside.
+        (("--host", "[127.0.0.1]", "--port", "0"), r"http://127\.0\.0\.1:\d+"),
+    ],
+)
+def test_live_server_answers_at_the_address_it_announces(
+    args: tuple[str, ...], announced: str
+) -> None:
+    """Real execution of the derived allowlist and the bind: before the fix the first
+    server refused every request with 421 and the second never started."""
+    with _announced_server(*args) as base:
+        assert re.fullmatch(announced, base), base
+        assert not base.endswith(":0")  # the port the system picked, not the one asked
+        with httpx.Client(timeout=15) as client:
+            ok = client.post(f"{base}{http_transport.MCP_PATH}/", json=_INITIALIZE, headers=_POST)
+            spoofed = client.post(
+                f"{base}{http_transport.MCP_PATH}/",
+                json=_INITIALIZE,
+                headers={**_POST, "Host": "evil.example"},
+            )
+    assert ok.status_code == 200, ok.text
+    assert _reply(ok)["result"]["serverInfo"]["name"] == "data-aggregator-mcp"
+    assert spoofed.status_code == 421, spoofed.text
+
+
+def test_entrypoint_refuses_a_port_out_of_range_with_exit_2() -> None:
+    proc = subprocess.run(
+        [sys.executable, "-m", "data_aggregator_mcp", "--transport", "http", "--port", "70000"],
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert proc.returncode == 2, proc.stderr
+    assert "port 70000 is out of range" in proc.stderr
+    assert "Traceback" not in proc.stderr
+
+
 def test_bare_invocation_still_defaults_to_stdio() -> None:
     # Guard the compatibility contract: no args = stdio, exactly as before.
     from data_aggregator_mcp import server as server_mod
@@ -574,3 +774,153 @@ def test_bare_invocation_still_defaults_to_stdio() -> None:
     finally:
         server_mod._serve = original  # type: ignore[assignment]
     assert called == {"stdio": True}
+
+
+# --------------------------------------------------------------------------
+# Invariants, property-based (Hypothesis)
+# --------------------------------------------------------------------------
+# Every request a derived allowlist admits or refuses is judged by the SDK's own
+# middleware, the code that answers on the wire, so the allowlist is read the way the
+# server reads it. Deterministic and bounded, as in test_fuzz_properties.py.
+
+_PROPS = settings(max_examples=200, derandomize=True, database=None, deadline=None)
+
+_ports = st.integers(min_value=0, max_value=65535)
+_bad_ports = st.one_of(st.integers(max_value=-1), st.integers(min_value=65536))
+_loopback_v4 = st.ip_addresses(v=4, network="127.0.0.0/8").map(str)
+_loopback_v6 = st.sampled_from(["::1", "0:0:0:0:0:0:0:1", "0::1", "0000::0001"])
+# Every spelling of a loopback bind that _is_loopback accepts: bare, and in one pair of
+# brackets as a URL writes an address.
+_loopback_binds = st.one_of(_loopback_v4, _loopback_v6, st.just("localhost")).flatmap(
+    lambda h: st.sampled_from([h, f"[{h}]"]) if h != "localhost" else st.just(h)
+)
+# A DNS name: what a rebinding page makes a browser send. Some are dressed as loopback.
+_label = st.from_regex(r"[a-z][a-z0-9-]{0,8}", fullmatch=True)
+_dns_names = st.one_of(
+    st.lists(_label, min_size=1, max_size=4).map(".".join),
+    _label.map(lambda s: f"127.0.0.1.{s}"),
+    _label.map(lambda s: f"localhost.{s}"),
+).filter(lambda name: name != "localhost")
+
+
+def _verdict(settings: TransportSecuritySettings, host: str, origin: str | None = None) -> int:
+    """The status the SDK's middleware gives a POST with these headers (200 = admitted)."""
+    from mcp.server.transport_security import TransportSecurityMiddleware
+    from starlette.requests import Request
+
+    headers = [(b"host", host.encode()), (b"content-type", b"application/json")]
+    if origin is not None:
+        headers.append((b"origin", origin.encode()))
+    request = Request({"type": "http", "method": "POST", "headers": headers})
+    refused = asyncio.run(TransportSecurityMiddleware(settings).validate_request(request, True))
+    return 200 if refused is None else refused.status_code
+
+
+def _client_authority(bind: str, port: int, picked: int = 43123) -> str:
+    """``Host`` as a client sends it for the bound address: an IPv6 literal bracketed, the
+    default port left out, and on port 0 the port the system picked (``picked``)."""
+    address = bind[1:-1] if bind.startswith("[") and bind.endswith("]") else bind
+    name = f"[{address}]" if ":" in address else address
+    if port == 80:
+        return name
+    return f"{name}:{picked if port == 0 else port}"
+
+
+@_PROPS
+@given(bind=_loopback_binds, port=_ports, picked=st.integers(1, 65535), evil=_dns_names)
+@example(bind="127.0.0.1", port=80, picked=1, evil="evil.example")
+@example(bind="[::1]", port=0, picked=65535, evil="localhost.evil")
+def test_property_a_loopback_bind_admits_its_clients_and_no_dns_name(
+    bind: str, port: int, picked: int, evil: str
+) -> None:
+    settings = http_transport.build_security_settings(bind, port)
+    assert settings.enable_dns_rebinding_protection is True
+    authority = _client_authority(bind, port, picked)
+    # Its own clients: by the bound address and by every usual loopback name, with and
+    # without a browser Origin.
+    assert _verdict(settings, authority) == 200
+    assert _verdict(settings, authority, f"http://{authority}") == 200
+    for name in ("127.0.0.1", "localhost", "[::1]"):
+        assert _verdict(settings, _client_authority(name, port, picked)) == 200
+    # No DNS name, on the port bound or any other, nor an Origin from one.
+    for evil_host in (evil, f"{evil}:{port}", f"{evil}:{picked}"):
+        assert _verdict(settings, evil_host) == 421, evil_host
+        assert _verdict(settings, authority, f"http://{evil_host}") == 403, evil_host
+    # Every entry names a loopback address, and the origins are exactly its http(s) forms.
+    for entry in settings.allowed_hosts:
+        # httpx parses an authority as a URL does; `:*` is the SDK's any-port pattern.
+        assert http_transport._is_loopback(httpx.URL(f"http://{entry.replace(':*', ':1')}").host)
+    assert settings.allowed_origins == [f"http://{h}" for h in settings.allowed_hosts] + [
+        f"https://{h}" for h in settings.allowed_hosts
+    ]
+
+
+_non_loopback_binds = st.one_of(
+    st.ip_addresses().filter(lambda ip: not ip.is_loopback).map(str),
+    _dns_names,
+    st.sampled_from(["", "LOCALHOST", "::1]", "[[::1]]", "127.0.0.1 ", "[::]"]),
+)
+
+
+@_PROPS
+@given(
+    bind=_non_loopback_binds,
+    port=_ports,
+    hosts=st.lists(_dns_names.map(lambda n: f"{n}:8000"), min_size=1, max_size=4),
+    origins=st.lists(_dns_names.map(lambda n: f"https://{n}"), max_size=3),
+)
+def test_property_an_unproven_local_bind_needs_an_allowlist_and_keeps_the_one_given(
+    bind: str, port: int, hosts: list[str], origins: list[str]
+) -> None:
+    with pytest.raises(ValidationError, match="--allow-host"):
+        http_transport.build_security_settings(bind, port)
+    given_hosts, given_origins = list(hosts), list(origins)
+    settings = http_transport.build_security_settings(bind, port, given_hosts, given_origins)
+    # Verbatim and in order, duplicates kept; copies, and the caller's lists untouched.
+    assert settings.allowed_hosts == hosts and settings.allowed_hosts is not given_hosts
+    assert (given_hosts, given_origins) == (hosts, origins)
+    if origins:
+        assert settings.allowed_origins == origins
+    else:
+        assert settings.allowed_origins == [f"http://{h}" for h in hosts] + [
+            f"https://{h}" for h in hosts
+        ]
+    assert _verdict(settings, hosts[0]) == 200
+    assert _verdict(settings, "127.0.0.1:8000") == 421
+
+
+@_PROPS
+@given(
+    port=_bad_ports,
+    bind=st.sampled_from(["127.0.0.1", "0.0.0.0", "[::1]"]),
+    hosts=st.sampled_from([None, ["h:1"]]),
+)
+def test_property_a_port_out_of_range_is_refused_whatever_else_is_given(
+    port: int, bind: str, hosts: list[str] | None
+) -> None:
+    with pytest.raises(ValidationError, match=f"port {port} is out of range"):
+        http_transport.build_security_settings(bind, port, hosts)
+
+
+@_PROPS
+@given(inner=st.text(max_size=12), outer=st.text(max_size=12))
+@example(inner="::1", outer="[::1")
+@example(inner="[::1]", outer="::1]")
+def test_property_unbracket_takes_off_exactly_one_matched_pair(inner: str, outer: str) -> None:
+    assert http_transport._unbracket(f"[{inner}]") == inner
+    if not (outer.startswith("[") and outer.endswith("]")):
+        assert http_transport._unbracket(outer) == outer
+
+
+@_PROPS
+@given(ip=st.ip_addresses(), bracketed=st.booleans())
+@example(ip=ipaddress.ip_address("::1"), bracketed=True)
+@example(ip=ipaddress.ip_address("127.0.0.1"), bracketed=False)
+def test_property_is_loopback_agrees_with_ipaddress(
+    ip: ipaddress.IPv4Address | ipaddress.IPv6Address, bracketed: bool
+) -> None:
+    host = f"[{ip}]" if bracketed else str(ip)
+    assert http_transport._is_loopback(host) is ip.is_loopback
+    # Anything around the address makes it a name, which is never taken as local.
+    assert http_transport._is_loopback(f"{host}]") is False
+    assert http_transport._is_loopback(f" {host}") is False

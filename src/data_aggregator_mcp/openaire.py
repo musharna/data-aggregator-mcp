@@ -16,7 +16,7 @@ from collections.abc import Mapping
 
 import httpx
 
-from data_aggregator_mcp import _http, europepmc, fulltext, idconv, omics, scholix
+from data_aggregator_mcp import _http, europepmc, fulltext, idconv, scholix
 from data_aggregator_mcp.errors import NotFoundError, ValidationError
 from data_aggregator_mcp.models import Creator, DataResource, normalize_access
 
@@ -36,8 +36,20 @@ MAX_OPERATORS = 4
 _WINDOW = 10_000
 _GET = "GET"
 _ESCAPE_ALL = ""  # quote(safe=...): an id is one path segment, so even "/" is escaped
+# ... but quote() leaves "." alone, and a URL path drops these two segments (RFC 3986
+# 5.2.4; httpx does): "openaire:." asked the search endpoint and "openaire:.." /graph/v2,
+# and their answers failed the record check as an OpenAIRE outage. No record id is one.
+_DOT_SEGMENTS = frozenset({".", ".."})
 
-_TAG = re.compile(r"<[^>]+>")  # bounded, no nested quantifiers — safe on short strings
+# A tag is read as an HTML tokenizer reads one: it opens with "<" then a letter ("<i>",
+# "</jats:p>"), "<!" or "<?" (a comment, a declaration), and runs to the first ">", any
+# "<" inside included (``<a<b>`` is one tag). "p < 0.05" and "x<0.5" open nothing:
+# `<[^>]+>` took everything from such a "<" to the next ">" as one tag. A body that
+# stopped at "<" instead left an open with no close behind ("<a" of "<a<b>b>"), and the
+# space its stripped neighbour left joined it to the next ">" as a new tag ("<a b>").
+# Here an open that is not stripped has no ">" after it at all, so nothing it leaves can
+# close: stripping twice changes nothing.
+_TAG = re.compile(r"<(?:/?[A-Za-z]|[!?])[^>]*>")
 _WS = re.compile(r"\s+")
 
 # The Graph API's four research-product types, each also a DataResource kind. Search
@@ -66,7 +78,11 @@ _ACCESS_FIELDS = {"label": str}
 
 
 def _strip_tags(text: str) -> str:
-    return _WS.sub(" ", _TAG.sub(" ", text)).strip()
+    # Nothing after the last ">" can be a tag, so the pattern runs only up to it: there,
+    # every open finds its ">" at the first it meets and each scan ends at one, where over
+    # the whole text each unclosed "<a" of "<a<a<a..." scanned to the end (quadratic).
+    closed = text.rfind(">") + 1
+    return _WS.sub(" ", _TAG.sub(" ", text[:closed]) + text[closed:]).strip()
 
 
 def _typed(item: object, kinds: Mapping[str, type]) -> bool:
@@ -109,11 +125,13 @@ def _check_record(body: dict) -> None:
 
 def _check_page(body: dict) -> None:
     """The hit count and result list every search answer carries: no match is
-    ``numFound`` 0 and ``results: []``, and a page past the last is ``results: []``."""
+    ``numFound`` 0 and ``results: []``, and a page past the last is ``results: []``. A
+    negative count is no count: it reached the caller as the search's total."""
     header, results = body.get("header"), body.get("results")
     if not (
         isinstance(header, dict)
         and type(header.get("numFound")) is int
+        and header["numFound"] >= 0
         and isinstance(results, list)
         and all(_is_record(r) for r in results)
     ):
@@ -152,9 +170,24 @@ def _kind_of(record: dict) -> str:
     return kind if kind in _KINDS else "other"
 
 
+def _year_of(record: dict) -> int | None:
+    """The year ``publicationDate`` ("2012-03-30") starts with. ``isdecimal`` is what
+    ``int`` reads; ``isdigit`` also passes superscripts ("²⁰¹²") that ``int`` refuses, and
+    that ``ValueError`` failed the whole search page the record was on."""
+    head = (record.get("publicationDate") or "")[:4]
+    return int(head) if len(head) == 4 and head.isdecimal() else None
+
+
+def _description_of(record: dict) -> str | None:
+    """The first description with text once its markup is stripped. A null, empty or
+    markup-only first entry is no description, not "" and not a reason to stop looking."""
+    for text in record.get("descriptions") or []:
+        if text and (stripped := _strip_tags(text)):
+            return stripped
+    return None
+
+
 def _normalize_openaire(record: dict) -> DataResource:
-    descriptions = record.get("descriptions") or []
-    description = _strip_tags(descriptions[0]) if descriptions and descriptions[0] else None
     return DataResource(
         id=f"openaire:{record['id']}",
         source="openaire",
@@ -163,8 +196,8 @@ def _normalize_openaire(record: dict) -> DataResource:
         creators=[
             Creator(name=a["fullName"]) for a in (record.get("authors") or []) if a.get("fullName")
         ],
-        year=omics._year_from(record.get("publicationDate")),
-        description=description,
+        year=_year_of(record),
+        description=_description_of(record),
         doi=_doi_of(record),
         subjects=[
             s["subject"]["value"]
@@ -183,6 +216,13 @@ async def search(
     size: int = DEFAULT_SIZE,
     offset: int = 0,
 ) -> tuple[int, list[DataResource]]:
+    # A page of no records has no page number (size 0 divided by zero below), and
+    # OpenAIRE numbers pages from 1 (a negative offset asked for page 0 or less).
+    if size < 1 or offset < 0:
+        raise ValidationError(
+            f"OpenAIRE search needs a page size of at least 1 and an offset of at least 0, "
+            f"got size {size} and offset {offset}"
+        )
     capped = min(size, MAX_SIZE)
     page = offset // capped + 1
     if page * capped > _WINDOW:
@@ -209,7 +249,7 @@ async def search(
 async def resolve(client: httpx.AsyncClient, resource_id: str) -> DataResource:
     """Resolve ``openaire:<internal id>`` to a full record + Scholix data links."""
     prefix, _, oid = resource_id.partition(":")
-    if prefix != "openaire" or not oid:
+    if prefix != "openaire" or not oid or oid in _DOT_SEGMENTS:
         raise NotFoundError(f"unroutable openaire id {resource_id!r}")
     record = await _http.request_json(
         client,

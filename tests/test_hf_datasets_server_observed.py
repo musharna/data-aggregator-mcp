@@ -10,6 +10,7 @@ import pytest
 
 from data_aggregator_mcp import _http, hf_datasets_server, huggingface
 from data_aggregator_mcp.errors import NotFoundError, UpstreamUnavailableError
+from data_aggregator_mcp.models import derive_access_modes
 from tests.test_hf_datasets_server_answers import _C4, _GATED, _LICHESS, _SCRIPT
 from tests.test_huggingface_answers import _SROIE
 
@@ -130,6 +131,14 @@ async def test_any_other_error_status_is_an_outage(status):
         {"parquet_files": [_entry(0), _entry(1, url=f"{_BRANCH}//s/0001.parquet")]},
         # the branch path itself holds the branch again
         {"parquet_files": [_entry(0), _entry(1, url=f"{_BRANCH}/c{_ON_BRANCH}c/s/0001.parquet")]},
+        # the branch only in the query or the fragment: the file's path is not on it
+        {
+            "parquet_files": [
+                _entry(0),
+                _entry(1, url=f"https://h/x?r={_ON_BRANCH}c/s/0001.parquet"),
+            ]
+        },
+        {"parquet_files": [_entry(0), _entry(1, url=f"https://h/x#{_ON_BRANCH}c/s/0001.parquet")]},
         {"parquet_files": [_entry(0), _entry(1, size="12")]},
         {"parquet_files": [_entry(0), _entry(1, size=True)]},
         {"parquet_files": [_entry(0), _entry(1, size=1.5)]},
@@ -199,6 +208,26 @@ async def test_the_name_is_the_files_path_on_the_conversion_branch():
     assert [(f.name, f.url) for f in lichess] == [
         ("default/train-part0/0000.parquet", _LICHESS["parquet_files"][0]["url"]),
         ("default/train-part1/0000.parquet", _LICHESS["parquet_files"][1]["url"]),
+    ]
+
+
+@pytest.mark.parametrize("suffix", ["", "?download=true", "#x", "?a=1#b", "#?a"])
+@pytest.mark.asyncio
+async def test_a_query_or_fragment_is_not_part_of_the_files_name(suffix):
+    """The name is the file's path on the branch, and a query or a fragment is not part of
+    a path. Kept in the name, ``0000.parquet?download=true`` no longer ended in
+    ``.parquet``, so operate took a converted Parquet file for a non-tabular one."""
+    url = f"{_BRANCH}/c/s/0000.parquet{suffix}"
+    body = {"parquet_files": [_entry(0, url=url)], "partial": False}
+    async with _client(lambda r: httpx.Response(200, json=body)) as c:
+        (f,) = await hf_datasets_server.parquet_files(c, "o/n")
+    assert (f.name, f.url) == ("c/s/0000.parquet", url)  # the URL is fetched as sent
+    assert derive_access_modes([f], operate=True, fetchable=True) == [
+        "fetch",
+        "schema",
+        "preview",
+        "head",
+        "sql",
     ]
 
 

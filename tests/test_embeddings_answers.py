@@ -43,7 +43,6 @@ _ANSWER = {
     "model": "all-minilm",
     "usage": {"prompt_tokens": 9, "total_tokens": 9},
 }
-_REASON = "semantic re-rank unavailable (no embedding endpoint configured or embed failed)"
 
 
 def _resources() -> list[DataResource]:
@@ -119,8 +118,11 @@ async def test_a_malformed_answer_skips_the_rerank_after_retries(text, caplog):
     # Positive control: the real answer is read and re-ranks.
     assert await _rerank_answering(json.dumps(_ANSWER)) == (["b", "a"], None, 1)
     with caplog.at_level(logging.WARNING, logger="data_aggregator_mcp.embeddings"):
-        assert await _rerank_answering(text) == (["a", "b"], _REASON, 3)
+        order, reason, sent = await _rerank_answering(text)
     [message] = caplog.messages
+    # The caller is told what the log says, not "configured or failed".
+    why = message.removeprefix("semantic re-rank skipped: ")
+    assert (order, reason, sent) == (["a", "b"], f"semantic re-rank unavailable: {why}", 3)
     assert message.startswith(
         "semantic re-rank skipped: [UpstreamUnavailableError] embeddings returned an "
         "unparseable 200 body after 3 tries: UpstreamEnvelopeError("
@@ -210,11 +212,14 @@ async def test_a_key_that_is_not_a_bearer_token_is_refused_without_quoting_it(
     async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
         # Positive control: an RFC 6750 token is sent as the bearer credential.
         monkeypatch.setenv("EMBEDDING_API_KEY", "sk-proj-AB_c.d~e+f/g==")
-        assert await embeddings.embed(client, ["q"]) == [[1.0]]
+        assert await embeddings.embed(client, ["q"]) == ([[1.0]], None)
         assert sent[0].headers["Authorization"] == "Bearer sk-proj-AB_c.d~e+f/g=="
         monkeypatch.setenv("EMBEDDING_API_KEY", key)
         with caplog.at_level(logging.WARNING, logger="data_aggregator_mcp.embeddings"):
-            assert await embeddings.embed(client, ["q"]) is None
+            assert await embeddings.embed(client, ["q"]) == (
+                None,
+                "EMBEDDING_API_KEY is not a bearer token",
+            )
     assert len(sent) == 1
     assert caplog.messages == ["semantic re-rank skipped: EMBEDDING_API_KEY is not a bearer token"]
 
@@ -262,8 +267,59 @@ async def test_live_answers_pass_the_check(live_env):
     batches = [words[:1], words[:2], words[2:6], words[6:]]
     async with httpx.AsyncClient() as client:
         for texts in batches:
-            vecs = await embeddings.embed(client, texts)
-            assert vecs is not None, texts
+            vecs, why = await embeddings.embed(client, texts)
+            assert vecs is not None, (texts, why)
             assert len(vecs) == len(texts)
             assert len({len(v) for v in vecs}) == 1
             assert all(math.isfinite(x) for v in vecs for x in v)
+
+
+# An integer coordinate is a JSON number like any other, and Python reads it exactly,
+# however long. One past the float range cannot be a coordinate: math.isfinite raised
+# OverflowError inside the check, which is not one of _http's parse errors, so it left
+# the search as a bare exception. One whose square passes the float range raised the
+# same error from cosine_rank's norm.
+_PAST_FLOAT = 10**400
+
+
+@pytest.mark.asyncio
+async def test_an_integer_coordinate_past_the_float_range_skips_the_rerank(caplog):
+    # Positive controls: integer vectors are read, including one near the float limit.
+    assert await _rerank_answering(_rows([0, 1], [1, 0], [0, 1])) == (["b", "a"], None, 1)
+    near = 10**200  # a float (1e200), whose square is not
+    assert await _rerank_answering(_rows([0, near], [near, 0], [0, near])) == (
+        ["b", "a"],
+        None,
+        1,
+    )
+    with caplog.at_level(logging.WARNING, logger="data_aggregator_mcp.embeddings"):
+        order, reason, sent = await _rerank_answering(_rows([0, 1], [_PAST_FLOAT, 0], [0, 1]))
+    [message] = caplog.messages
+    why = message.removeprefix("semantic re-rank skipped: ")
+    assert (order, reason, sent) == (["a", "b"], f"semantic re-rank unavailable: {why}", 3)
+    assert message.startswith(
+        "semantic re-rank skipped: [UpstreamUnavailableError] embeddings returned an "
+        "unparseable 200 body after 3 tries: UpstreamEnvelopeError("
+        "\"no embedding for each of 3 inputs in {'data': [{'embedding': [0, 1], 'index': 0}, "
+    )
+
+
+def test_the_check_refuses_an_integer_past_the_float_range_and_keeps_one_inside_it():
+    biggest = int(1.7976931348623157e308)  # sys.float_info.max, exactly
+    for inside in (biggest, -biggest, 0, 2**53 + 1):
+        embeddings._checker(1)({"data": [{"embedding": [inside, 1]}]})
+    for past in (biggest + 2**971, -(biggest + 2**971), _PAST_FLOAT):
+        with pytest.raises(_http.UpstreamEnvelopeError, match=r"^no embedding for each of 1 "):
+            embeddings._checker(1)({"data": [{"embedding": [past, 1]}]})
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("scale", [1e200, 1e-200], ids=["huge", "tiny"])
+async def test_coordinates_near_the_float_limits_rank_as_their_direction_says(scale):
+    """Finite coordinates of 1e200 squared to infinity, and of 1e-200 to zero, so the
+    query read as having no direction and the re-rank kept keyword order while reporting
+    success. The same vectors at unit scale are the positive control."""
+    q, apple, banana = [0.0, 1.0], [1.0, 0.0], [0.0, 1.0]
+    assert await _rerank_answering(_rows(q, apple, banana)) == (["b", "a"], None, 1)
+    scaled = [[x * scale for x in v] for v in (q, apple, banana)]
+    assert await _rerank_answering(_rows(*scaled)) == (["b", "a"], None, 1)
