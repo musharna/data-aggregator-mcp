@@ -133,24 +133,21 @@ class TokenBucket:
             # at a wall clock's magnitude empty_at itself is rounded to ~2.4e-7 s, short
             # by up to that times the rate: a few of the clock's ulps, in tokens.
             if tokens >= 1.0 - max(_EPS, 4 * math.ulp(now) * self.rate):
-                self._spend(max(0.0, tokens - 1.0), now)
-                return
-            # Recorded before the sleep: a waiter cancelled in it has taken no token.
-            self._tokens, self._updated = max(0.0, tokens), now
+                self._tokens, self._updated = max(0.0, tokens - 1.0), now
+            else:
+                # Recorded before the sleep: a waiter cancelled in it has taken no token.
+                self._tokens, self._updated = max(0.0, tokens), now
+                self._left = (self._tokens, self._updated)
+                wait = max(0.0, self._empty_at + (self._spent + 1) / self.rate - now)
+                await self._sleep(wait)
+                # The sleep paid for the missing fraction: spend the token without reading
+                # the clock again. At a wall clock's magnitude (~1.8e9 s, resolution
+                # ~2.4e-7 s) a re-read finds it short by a rounding error and sleeps for
+                # less than the clock can show, again and again. The token was full at
+                # ``now + wait``; time slept past that refills the next one.
+                self._tokens, self._updated = 0.0, now + wait
+            self._spent += 1
             self._left = (self._tokens, self._updated)
-            wait = max(0.0, self._empty_at + (self._spent + 1) / self.rate - now)
-            await self._sleep(wait)
-            # The sleep paid for the missing fraction: spend the token without reading
-            # the clock again. At a wall clock's magnitude (~1.8e9 s, resolution ~2.4e-7 s)
-            # a re-read finds it short by a rounding error and sleeps for less than the
-            # clock can show, again and again. The token was full at ``now + wait``; time
-            # slept past that refills the next one.
-            self._spend(0.0, now + wait)
-
-    def _spend(self, tokens: float, at: float) -> None:
-        self._spent += 1
-        self._tokens, self._updated = tokens, at
-        self._left = (tokens, at)
 
 
 def state_dir() -> Path:
