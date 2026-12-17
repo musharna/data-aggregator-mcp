@@ -372,6 +372,44 @@ async def test_documented_bucket_grants_exactly_its_limit_per_window(name, limit
     assert next_grant > window
 
 
+@pytest.mark.parametrize(
+    ("name", "limit", "window", "burst"),
+    [("zenodo-search", 27, 60.0, 4), ("datacite", 450, 300.0, 10)],
+)
+@pytest.mark.parametrize(
+    "lag",
+    [lambda k: 0.0, lambda k: 1e-3, lambda k: (k % 7) * 1.3e-4],
+    ids=["back-at-once", "back-1ms-late", "back-at-varying-lags"],
+)
+async def test_documented_bucket_keeps_its_window_whenever_callers_come_back(
+    name, limit, window, burst, lag
+):
+    """A real caller is never back at the instant its token was due: the event loop and
+    the request itself take time. Grants must stay on the documented schedule anyway:
+    the burst at once, then the k-th paced token at exactly k * window / (limit - burst),
+    so the limit-th lands inside the window. Back-at-once is the positive control."""
+    t = [0.0]
+
+    async def advance(d: float) -> None:
+        t[0] += d
+
+    bucket = _ratelimit.TokenBucket(
+        (limit - burst) / window, burst, now=lambda: t[0], sleep=advance
+    )
+    grants: list[float] = []
+    for k in range(2 * limit):
+        await bucket.acquire()
+        if t[0] > window:
+            break
+        grants.append(t[0])
+        t[0] += lag(k)
+    assert len(grants) == limit
+    assert grants[-1] <= window
+    step = window / (limit - burst)
+    paced = grants[burst:]
+    assert paced == pytest.approx([step * (j + 1) for j in range(len(paced))], abs=1e-9)
+
+
 def test_ncbi_rate_is_two_thirds_of_the_documented_ceiling(monkeypatch):
     monkeypatch.delenv("NCBI_API_KEY", raising=False)
     assert _ratelimit._ncbi_rate() == 2.0  # 3 req/s * 2/3, exact in binary
