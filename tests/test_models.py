@@ -432,3 +432,67 @@ def test_compact_leaves_lists_at_the_cap_and_keeps_an_earlier_cut_note() -> None
     assert compact(over).truncated["accessions"] == (
         "first 10 of 100 in this search hit; resolve for all (first 100 of 891 SRA runs)"
     )
+
+
+# --- regressions: a "<" that opens no tag, a digit int() refuses, a non-ASCII ORCID ---
+
+
+def test_strip_html_keeps_a_comparison_that_opens_no_tag() -> None:
+    """A ``<`` followed by a digit or a space opens no tag, so the text up to the next
+    ``>`` is the description's own: "<10 µM and >5 µM" lost "10 µM and ". Positive
+    control: the tags in the same string still go."""
+    assert strip_html("<p>Kept at <10 µM and >5 µM</p>") == "Kept at <10 µM and >5 µM"
+    assert strip_html("p < 0.05 in A; effect > 2") == "p < 0.05 in A; effect > 2"
+    assert strip_html("a <= b, c <- d >= e") == "a <= b, c <- d >= e"
+    assert strip_html("<<b>bold</b>>") == "< bold >"
+    assert strip_html('<a href="x">l</a><!-- c --><?xml v?><br/>') == "l"
+    assert strip_html("x <y and z> w") == "x w"  # a letter after "<" opens a tag, as in HTML
+
+
+def test_strip_html_is_linear_on_angle_brackets_that_never_close() -> None:
+    """Every ``<`` scanned to the end of the text for a ``>``, so 400k characters of
+    unclosed tags took ~30 s. Positive control: a tag after them is still stripped."""
+    from tests._bounded import within
+
+    unclosed = "<a" * 200_000
+    with within(2, "strip_html on 400k unclosed tags"):
+        assert strip_html(unclosed) == unclosed
+    assert strip_html("<a<a<a<b>end") == "<a<a<a end"
+
+
+def test_year_from_skips_a_digit_int_cannot_read() -> None:
+    """``str.isdigit`` holds for superscripts, which ``int`` refuses: "²⁰²⁰" raised
+    ValueError. Positive control: a decimal digit of any script is still a year, as
+    before."""
+    assert year_from("²⁰²⁰-01-01", "2021-02-03") == 2021
+    assert year_from("²⁰²⁰") is None
+    assert year_from("١٩٩٩-05") == 1999  # Arabic-Indic: int() reads it, so it always did
+
+
+async def test_one_record_with_an_unreadable_year_leaves_the_rest_of_the_page() -> None:
+    """The search page is normalized in one comprehension; a raise there lost every hit
+    on the page, not just the bad one. Driven through GBIF search."""
+    import httpx
+
+    from data_aggregator_mcp import gbif
+
+    def hit(key: str, date: str) -> dict:
+        return {"key": key, "title": key, "pubDate": date}
+
+    page = {"count": 2, "results": [hit("bad", "²⁰¹⁹-01-01"), hit("good", "2019-01-01")]}
+
+    async with httpx.AsyncClient(
+        transport=httpx.MockTransport(lambda _: httpx.Response(200, json=page))
+    ) as client:
+        total, hits = await gbif.search(client, "q")
+    assert total == 2
+    assert [(h.id, h.year) for h in hits] == [("gbif:bad", None), ("gbif:good", 2019)]
+
+
+def test_orcid_refuses_digits_outside_ascii() -> None:
+    """``\\d`` matches every script's decimal digits, so an iD in Arabic-Indic or
+    full-width digits was returned as canonical and became a broken orcid.org URL.
+    Positive control: the ASCII iD with a lowercase checksum still normalizes."""
+    assert _orcid("٠٠٠٠-٠٠٠٢-١٨٢٥-٠٠٩٧") is None
+    assert _orcid("００００-０００２-１８２５-００９７") is None
+    assert _orcid("https://orcid.org/0000-0002-1825-009x") == "0000-0002-1825-009X"

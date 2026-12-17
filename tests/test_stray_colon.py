@@ -80,6 +80,19 @@ def test_a_stray_mark_is_dropped_for_an_upstream_with_no_escape() -> None:
     assert drop_stray_marks("a; b", ":") == "a; b"  # only the marks named are dropped
 
 
+def test_a_run_of_stray_marks_goes_whole() -> None:
+    """Only the last mark of a run ends the word, so one pass left the rest: "BEEHIVE::"
+    went as "BEEHIVE:" to an upstream that reads that as a field, and escaped as
+    "BEEHIVE:\\:", a field named BEEHIVE searched for a colon."""
+    assert drop_stray_marks("BEEHIVE:: a dataset", ":") == "BEEHIVE a dataset"
+    assert drop_stray_marks("SLE:; insights", ":;") == "SLE insights"
+    assert escape_stray_colons("BEEHIVE:: a dataset") == r"BEEHIVE\:\: a dataset"
+    assert escape_stray_colons(r"BEEHIVE\:: a") == r"BEEHIVE\:\: a"
+    # Positive controls: a run with its value attached is syntax and is sent as written.
+    assert drop_stray_marks("a::b TAXONOMY:9606", ":") == "a::b TAXONOMY:9606"
+    assert escape_stray_colons("a::b title:wolf") == "a::b title:wolf"
+
+
 def _query_part(sent: str) -> str:
     return sent.split(") AND ")[0]
 

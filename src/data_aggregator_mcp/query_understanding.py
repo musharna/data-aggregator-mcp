@@ -5,7 +5,8 @@ Turns a free-text research-data query into a keyword core + structured params
 router's shipped ``_expand_*`` ontology resolvers (NCBI/MeSH/UBERON/ChEBI/EDAM) and
 ``_VALID_KINDS`` gate VALIDATE — a hallucinated entity that doesn't resolve simply
 yields no expansion. Opt-in + fail-soft: when no LLM endpoint is configured (or any
-error occurs) ``rewrite`` returns None and the caller keeps the raw query. NEVER raises.
+error occurs) ``rewrite`` returns None, and why, and the caller keeps the raw query and
+reports the why. NEVER raises.
 
 This module performs NO ontology calls itself — validation happens downstream in the
 router. Its only side effect is the single LLM call inside ``llm.complete_json``.
@@ -128,16 +129,18 @@ def _clean_float(value: object) -> float | None:
     return max(0.0, min(1.0, f))
 
 
-async def rewrite(client: httpx.AsyncClient, query: str) -> ParsedRewrite | None:
-    """Rewrite ``query`` into a ``ParsedRewrite`` via the configured LLM endpoint.
+async def rewrite(client: httpx.AsyncClient, query: str) -> tuple[ParsedRewrite | None, str | None]:
+    """Rewrite ``query`` into a ``ParsedRewrite`` via the configured LLM endpoint, and
+    None; or None and why there is none.
 
-    Returns None when no endpoint is configured, on any LLM/parse failure, or when the
-    rewrite yields nothing usable (all fields None). NEVER raises into the search path."""
+    None when no endpoint is configured, on any LLM/parse failure (``llm``'s reason), or
+    when the rewrite yields nothing usable (all fields None). NEVER raises into the
+    search path."""
     if llm._config() is None:
-        return None
-    data = await llm.complete_json(client, system=_SYSTEM_PROMPT, user=query)
+        return None, llm.UNCONFIGURED
+    data, why = await llm.complete_json(client, system=_SYSTEM_PROMPT, user=query)
     if data is None:
-        return None
+        return None, why
 
     parsed = ParsedRewrite(
         # keyword_core replaces the user's query in the router, so it must be one.
@@ -176,28 +179,33 @@ async def rewrite(client: httpx.AsyncClient, query: str) -> ParsedRewrite | None
             parsed.year_max,
         )
     ):
-        return None
-    return parsed
+        return None, "the rewrite held nothing usable"
+    return parsed, None
 
 
-async def expand(client: httpx.AsyncClient, query: str, *, n: int) -> list[str] | None:
+async def expand(
+    client: httpx.AsyncClient, query: str, *, n: int
+) -> tuple[list[str] | None, str | None]:
     """Generate up to ``n - 1`` deliberately-diverse ALTERNATIVE reformulations of ``query``
     via the configured LLM endpoint (A2.P2 multi-query recall expansion).
 
     The prompt demands genuinely diverse reformulations (different facets/synonyms/framings,
     not paraphrases); we parse the LLM's ``variants`` list defensively (strings holding a
-    letter or digit only). Returns None when no endpoint is configured, on any LLM/parse failure, or when the
-    expansion yields nothing usable. The CALLER prepends the original query as variant 0,
-    case-insensitively dedups, and caps to ``MAX_QUERY_VARIANTS``. NEVER raises into the
-    search path (same fail-soft discipline as ``rewrite``)."""
+    letter or digit only). Returns the variants and None; or None and why there are none:
+    no endpoint is configured, an LLM/parse failure (``llm``'s reason), or nothing usable
+    in the answer. The CALLER prepends the original query as variant 0, case-insensitively
+    dedups, and caps to ``MAX_QUERY_VARIANTS``. NEVER raises into the search path (same
+    fail-soft discipline as ``rewrite``)."""
     if llm._config() is None:
-        return None
+        return None, llm.UNCONFIGURED
     system = _EXPAND_SYSTEM_PROMPT.format(n=max(n - 1, 1))
-    data = await llm.complete_json(client, system=system, user=query)
+    data, why = await llm.complete_json(client, system=system, user=query)
     if data is None:
-        return None
+        return None, why
     raw = data.get("variants")
     if not isinstance(raw, list):
-        return None
+        return None, f"the expansion held no variants list: {raw!r:.200}"
     variants = [s for s in (_clean_search(v) for v in raw) if s is not None]
-    return variants or None
+    if not variants:
+        return None, f"the expansion held no usable variant: {raw!r:.200}"
+    return variants, None

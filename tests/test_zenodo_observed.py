@@ -13,7 +13,7 @@ import pytest
 
 from data_aggregator_mcp import _http, zenodo
 from data_aggregator_mcp._cache import TTLCache
-from data_aggregator_mcp.errors import NotFoundError, UpstreamUnavailableError
+from data_aggregator_mcp.errors import NotFoundError, UpstreamUnavailableError, ValidationError
 from tests.test_zenodo_answers import _FULL, _hits
 
 _OLD, _NEW = 7421899, 10396807
@@ -233,3 +233,53 @@ def test_an_empty_concept_doi_links_no_concept():
     # An empty string is no concept, not a link to "".
     blank = zenodo._normalize({**_FULL, "conceptdoi": ""})
     assert not any(lnk.rel == "is_version_of" for lnk in blank.links)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("size", "offset", "named"),
+    [
+        (0, 0, "size 0"),
+        (-2, 0, "size -2"),
+        (10, -1, "offset -1"),
+        (-1, 5, "size -1"),
+        (0, -3, "size 0, offset -3"),
+    ],
+)
+async def test_a_size_below_one_or_a_negative_offset_is_refused_before_any_request(
+    size, offset, named
+):
+    """``search`` divided the offset by the page size, so ``size=0`` (the CLI's
+    ``search --size 0``) escaped as ``ZeroDivisionError``; a negative size was sent to
+    Zenodo as ``size=-2``, and a negative offset as ``page=0``, each answered with a 400
+    that read as Zenodo failing rather than the caller."""
+    sent: list[httpx.Request] = []
+    async with _routed(sent, record=_FULL, latest=httpx.Response(404)) as c:
+        with pytest.raises(ValidationError) as err:
+            await zenodo.search(c, "climate", size=size, offset=offset)
+        assert str(err.value) == (
+            f"[ValidationError] Zenodo search needs a size of at least 1 and an offset of at "
+            f"least 0; got {named}"
+        )
+        assert sent == []
+        # Positive control: the smallest valid page and offset are asked for and read.
+        total, recs = await zenodo.search(c, "climate", size=1, offset=0)
+    assert [dict(s.url.params) for s in sent] == [{"q": "(climate OR climates)", "size": "1"}]
+    assert (total, [r.id for r in recs]) == (1, ["zenodo:1491532"])
+
+
+@pytest.mark.asyncio
+async def test_the_last_page_inside_the_window_is_asked_for_and_the_next_is_refused():
+    sent: list[httpx.Request] = []
+    async with _routed(sent, record=_FULL, latest=httpx.Response(404)) as c:
+        # page 400 of 25 ends at record 10,000 exactly: served.
+        await zenodo.search(c, "climate", size=25, offset=9_999)
+        with pytest.raises(ValidationError) as err:
+            await zenodo.search(c, "climate", size=25, offset=10_000)
+    assert str(err.value) == (
+        "[ValidationError] Zenodo serves only the first 10000 records of a search; the page "
+        "holding offset 10000 ends past them, so narrow the query"
+    )
+    assert [dict(s.url.params) for s in sent] == [
+        {"q": "(climate OR climates)", "size": "25", "page": "400"}
+    ]

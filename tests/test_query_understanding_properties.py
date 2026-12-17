@@ -168,7 +168,7 @@ def test_clean_search_is_a_stripped_clean_str_with_a_letter_or_digit(value: obje
 @example({"confidence": 0.9})
 def test_rewrite_is_each_field_cleaned_from_its_own_key(monkeypatch, answer: dict) -> None:
     content = json.dumps(answer)
-    ru = _run(monkeypatch, content, lambda c: qu.rewrite(c, "q"))
+    ru, why = _run(monkeypatch, content, lambda c: qu.rewrite(c, "q"))
     parsed = json.loads(content)  # what the module was handed (NaN/Infinity included)
     kind = qu._clean_str(parsed.get("kind"))
     want = {
@@ -181,9 +181,10 @@ def test_rewrite_is_each_field_cleaned_from_its_own_key(monkeypatch, answer: dic
     if want["year_min"] is not None and want["year_max"] is not None:
         want["year_min"], want["year_max"] = sorted((want["year_min"], want["year_max"]))
     if all(v is None for v in want.values()):
-        assert ru is None  # nothing usable (a confidence alone is not)
+        # Nothing usable (a confidence alone is not).
+        assert (ru, why) == (None, "the rewrite held nothing usable")
         return
-    assert ru is not None
+    assert ru is not None and why is None
     assert {f: getattr(ru, f) for f in want} == want
     assert ru.confidence == qu._clean_float(parsed.get("confidence"))
     # The invariants the router relies on.
@@ -196,7 +197,11 @@ def test_rewrite_is_each_field_cleaned_from_its_own_key(monkeypatch, answer: dic
 @_SETTINGS
 @given(_json.filter(lambda v: not isinstance(v, dict)))
 def test_rewrite_is_none_for_an_answer_that_is_not_an_object(monkeypatch, value: Any) -> None:
-    assert _run(monkeypatch, json.dumps(value), lambda c: qu.rewrite(c, "q")) is None
+    content = json.dumps(value)
+    assert _run(monkeypatch, content, lambda c: qu.rewrite(c, "q")) == (
+        None,
+        f"the message content is not a JSON object: {content!r:.200}",
+    )
 
 
 # --- expand ----------------------------------------------------------------------------
@@ -208,14 +213,17 @@ def test_rewrite_is_none_for_an_answer_that_is_not_an_object(monkeypatch, value:
 @example([], 1)
 def test_expand_keeps_the_worded_variants_in_order(monkeypatch, raw: Any, n: int) -> None:
     content = json.dumps({"variants": raw})
-    out = _run(monkeypatch, content, lambda c: qu.expand(c, "q", n=n))
+    out, why = _run(monkeypatch, content, lambda c: qu.expand(c, "q", n=n))
     raw = json.loads(content)["variants"]
     if not isinstance(raw, list):
-        assert out is None
+        assert (out, why) == (None, f"the expansion held no variants list: {raw!r:.200}")
         return
     want = [s for s in (qu._clean_search(v) for v in raw) if s is not None]
     # Not deduped or capped here: the router prepends the query, dedups and caps.
-    assert out == (want or None)
+    if want:
+        assert (out, why) == (want, None)
+    else:
+        assert (out, why) == (None, f"the expansion held no usable variant: {raw!r:.200}")
     # Independent of the cleaner: each variant is a search, stripped, with a word in it.
     assert out is None or all(v == v.strip() and any(c.isalnum() for c in v) for v in out)
 
@@ -230,12 +238,12 @@ def test_expand_asks_for_at_least_one_alternative(monkeypatch, n: int) -> None:
         sent.append(json.loads(req.content))
         return httpx.Response(200, json={"choices": [{"message": {"content": "{}"}}]})
 
-    async def go() -> list[str] | None:
+    async def go() -> tuple[list[str] | None, str | None]:
         async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
             return await qu.expand(client, "maize", n=n)
 
     _ratelimit.reset()
-    assert asyncio.run(go()) is None  # no "variants" key
+    assert asyncio.run(go()) == (None, "the expansion held no variants list: None")
     (body,) = sent
     system = body["messages"][0]["content"]
     assert system == qu._EXPAND_SYSTEM_PROMPT.format(n=max(n - 1, 1))

@@ -35,10 +35,10 @@ _MD5 = re.compile(r"(?:[0-9a-f]{32})?")
 _COLUMNS = (("fastq_ftp", _PATH), ("fastq_bytes", _SIZE), ("fastq_md5", _MD5))
 
 
-def _columns(rec: object) -> tuple[list[str], list[str], list[str]]:
+def _columns(rec: object) -> tuple[list[str], list[int | None], list[str]]:
     """A run's FASTQ paths, byte counts and md5s, index-aligned (an empty field is one
-    empty slot). Raises ``UpstreamEnvelopeError`` naming the run and the field when the
-    record breaks the contract above."""
+    empty slot; an empty size is ``None``). Raises ``UpstreamEnvelopeError`` naming the
+    run and the field when the record breaks the contract above."""
     if not isinstance(rec, dict):
         raise _http.UpstreamEnvelopeError(f"no ENA filereport run in {rec!r:.200}")
     run = rec.get("run_accession")
@@ -56,7 +56,16 @@ def _columns(rec: object) -> tuple[list[str], list[str], list[str]]:
             f"ENA filereport run {run!r:.40} lists {len(paths)} files, "
             f"{len(sizes)} sizes and {len(md5s)} md5s"
         )
-    return paths, sizes, md5s
+    # The sizes are read here, not by the caller, so the check refuses what ``int()``
+    # cannot read: more digits than ``sys.get_int_max_str_digits()`` (4300 by default).
+    try:
+        counts = [int(size) if size else None for size in sizes]
+    except ValueError as exc:
+        raise _http.UpstreamEnvelopeError(
+            f"ENA filereport run {run!r:.40} has a malformed fastq_bytes: "
+            f"{rec['fastq_bytes']!r:.200}"
+        ) from exc
+    return paths, counts, md5s
 
 
 def _check_report(body: list) -> None:
@@ -69,7 +78,7 @@ def _entries_from_record(rec: dict) -> list[FileEntry]:
     return [
         FileEntry(
             name=path.rpartition("/")[2],
-            size=int(sizes[i]) if sizes[i] else None,
+            size=sizes[i],
             url=f"https://{path}",
             checksum=f"md5:{md5s[i]}" if md5s[i] else None,
         )

@@ -12,7 +12,8 @@ The invariant every clause here must keep: the upstream predicate may never excl
 record the post-filter would keep, or pushdown silently loses results. It holds because
 the clause and the normalizer read the same ``kind_map``: a kind is exactly the upstream
 types mapped to it, and every unmapped type (image, poster, Other, a missing type, ...)
-normalizes to ``"other"`` — the complement of all mapped types.
+normalizes to ``"other"``, as does a type the map names as ``"other"`` — the complement
+of the types mapped to any other kind.
 """
 
 from __future__ import annotations
@@ -61,15 +62,17 @@ def kind_clause(
 ) -> str | None:
     """Upstream clause selecting exactly the records ``kind_map`` normalizes to ``kind``,
     or None when no upstream type maps to it (the post-filter then decides). ``other`` is
-    every type the map does not name. ``quoted`` quotes each type, for a clause that goes
-    into the query text, where an unquoted type is sent with its plural ("Dataset" as
+    every type the map does not send to another kind: the unnamed ones, and any it names
+    as ``other`` itself. ``quoted`` quotes each type, for a clause that goes into the
+    query text, where an unquoted type is sent with its plural ("Dataset" as
     "(Dataset OR Datasets)")."""
 
     def types(names: list[str]) -> str:
         return " OR ".join(f'"{n}"' if quoted else n for n in names)
 
     if kind == OTHER_KIND:
-        return f"NOT {field}:({types(sorted(kind_map))})" if kind_map else None
+        named = sorted(t for t, k in kind_map.items() if k != OTHER_KIND)
+        return f"NOT {field}:({types(named)})" if named else None
     mine = sorted(t for t, k in kind_map.items() if k == kind)
     return f"{field}:({types(mine)})" if mine else None
 
