@@ -51,6 +51,27 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **One odd file in a record no longer fails the whole `fetch`.** A file name
+  holding a NUL byte failed with a bare `ValueError` and one over 255 bytes (a long
+  CJK dataset title on CELLxGENE) with `OSError: File name too long`, each cancelling
+  every other download. The first is now listed in `skipped`; the second lands
+  under a name shortened to fit, keeping its extension. A record declaring a
+  `shake_128` / `shake_256` checksum failed with a bare `TypeError`; the file is now
+  listed in `unverified`, like any algorithm the server cannot compute.
+- **`fetch` no longer overwrites a deposit's `.dataresource.json` with its own.** A
+  file of that name was downloaded to the path the provenance sidecar is then written
+  to, so `paths` returned the sidecar as the file. Such a file is now saved as
+  `.dataresource~<hash>.json`.
+- **The provenance sidecar is written as UTF-8.** It was written in the locale's
+  encoding, so under an ASCII locale or a Windows code page a record with a
+  non-ASCII title failed after every file had downloaded.
+- **`fetch` reports an unreadable response as its own error.** A body that is not
+  the `Content-Encoding` it declares, or a redirect loop, left `fetch` as a raw
+  httpx exception; it is now an `UpstreamUnavailableError` naming the file and URL.
+- **The login-page guard reads a media type in any case or with parameters.**
+  `Application/PDF` or `application/pdf; charset=binary` (data.gov passes a
+  publisher's `mediaType` through as written), or a page starting with a byte-order
+  mark, let an HTML page served in place of a PDF or XML file through as the file.
 - **One DataCite record with an unreadable publication year no longer fails the
   whole DataCite page.** A `publicationYear` written in superscript digits, or a
   digit string past Python's 4,300-digit `int()` limit, raised `ValueError`, and
