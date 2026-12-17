@@ -67,11 +67,6 @@ def no_backoff(monkeypatch: pytest.MonkeyPatch) -> None:
 # --- NCBI_API_KEY ---------------------------------------------------------------------
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="NCBI_API_KEY echoed in an NCBI 400 body is quoted unredacted into the "
-    "error text and the server's 'tool ... failed' warning",
-)
 async def test_an_ncbi_error_echoing_the_api_key_is_logged_without_it(
     httpx_mock: HTTPXMock, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
