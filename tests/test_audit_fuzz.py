@@ -219,18 +219,7 @@ _SEARCH_YEARS = {
 }
 
 
-_BIOSTUDIES_HIT_BUG = pytest.mark.xfail(
-    strict=True,
-    raises=ValueError,
-    reason="biostudies._normalize_hit tests str.isdigit() on release_date, then int(): a "
-    "superscript date raises a bare ValueError out of search and the page is lost",
-)
-
-
-@pytest.mark.parametrize(
-    "case",
-    [pytest.param(c, marks=_BIOSTUDIES_HIT_BUG) if c == "biostudies" else c for c in _SEARCH_YEARS],
-)
+@pytest.mark.parametrize("case", list(_SEARCH_YEARS))
 def test_a_superscript_year_does_not_sink_a_search_page(case: str) -> None:
     module, good, bad, rid, year = _SEARCH_YEARS[case]
     total, recs = _run_search(module, good)
@@ -249,11 +238,6 @@ def test_a_massive_count_int_cannot_read_is_refused_as_the_pages_envelope() -> N
         _run_search(massive, _massive_page("²"))
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=ValueError,
-    reason="biostudies._normalize_study tests str.isdigit() on ReleaseDate, then int()",
-)
 def test_a_biostudies_study_with_a_superscript_release_date_resolves() -> None:
     body = {"accno": "S-BSST1", "attributes": [{"name": "ReleaseDate", "value": "2021-01-02"}]}
     rec = biostudies._normalize_study(body)
