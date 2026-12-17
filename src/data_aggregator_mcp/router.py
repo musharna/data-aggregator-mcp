@@ -758,16 +758,12 @@ async def _fetch_page(
     # holds: picked first, an undated DataONE copy or a deposit's earlier version won,
     # failed the year bound, and took the deposit with it. So the copies that pass are
     # deduped first; one that fails is kept only for a deposit no passing copy holds.
-    passing = [c[2] for c in unique if _passes_filters(c[2], filters)]
-    won = _dedup(passing)
-    held = {k for r in won if (k := _deposit_key(r))}
-    won += _dedup(
-        [
-            c[2]
-            for c in unique
-            if not _passes_filters(c[2], filters) and _deposit_key(c[2]) not in held
-        ]
-    )
+    # Each candidate's filters are evaluated once, here, and read by id below.
+    passed = {id(c[2]): _passes_filters(c[2], filters) for c in unique}
+    won = _dedup([c[2] for c in unique if passed[id(c[2])]])
+    if failing := [c[2] for c in unique if not passed[id(c[2])]]:
+        held = {k for r in won if (k := _deposit_key(r))}
+        won += _dedup([r for r in failing if _deposit_key(r) not in held])
     winners = {id(r) for r in won}
     kept: list[tuple[str, int, DataResource]] = []
     for c in unique:
@@ -833,6 +829,7 @@ async def _fetch_page(
     for key, i, r in kept:
         if len(emitted) == size:
             break
+        passes = passed[id(r)]  # before `r` is replaced by an annotated copy
         # Such a source matched every word, so a word the hit does not show was matched
         # in text it leaves out; without the note the hit reads as off-topic.
         if key in every_word and (unshown := tiers.unshown(r)):
@@ -840,7 +837,6 @@ async def _fetch_page(
         # Ranked on another copy's text, the hit shows less than set its rank: name that copy.
         if (dk := _deposit_key(r)) and best[dk] > score(r):
             r = r.model_copy(update={"ranked_by_copy": best_copy[dk]})
-        passes = _passes_filters(r, filters)
         cost = _hit_chars(r) if passes else 0
         # A hit that does not fit stays unhandled, so the cursor returns it next page.
         if emitted and used + cost > SEARCH_PAGE_CHARS:
@@ -865,8 +861,7 @@ async def _fetch_page(
     # how many name the query is the one signal a page has that the next is on topic:
     # agents shown none stopped at page 1 (R4 re-runs, 2026-10-06).
     waiting = sum(
-        i not in handled[key] and _passes_filters(r, filters) and tiers.names_every_term(r)
-        for key, i, r in kept
+        i not in handled[key] and passed[id(r)] and tiers.names_every_term(r) for key, i, r in kept
     )
     if waiting:
         errors["next_page"] = (
