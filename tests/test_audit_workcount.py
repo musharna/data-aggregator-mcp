@@ -129,15 +129,6 @@ def _rec(i: int, **kw) -> DataResource:
 # --- 1. taxon enrichment of a search page ---------------------------------------------
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason=(
-        "taxonomy.resolve_taxon does not coalesce concurrent lookups of one name: "
-        "router._enrich gathers a page, so 6 hits naming 'Homo sapiens' cost 6 esearch + "
-        "6 efetch NCBI requests instead of 1 + 1"
-    ),
-)
 async def test_a_page_of_hits_naming_one_organism_costs_one_taxon_lookup(
     monkeypatch: pytest.MonkeyPatch, acquires: Counter[str]
 ) -> None:
