@@ -850,6 +850,14 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   waited for again, in sleeps shorter than the wall clock can show. Requests that met
   an unlockable state directory at once each logged the warning and each went
   unpaced; they now share one schedule and one warning.
+- **A `cite` style with a control character is refused at once, not reported as a
+  doi.org outage.** `resolve(cite=...)` puts a style name into the `Accept` header as
+  typed. One holding a line break or NUL was refused by the HTTP client, tried three
+  times with 3 s of backoff and logged as "DOI content negotiation unreachable"; one
+  holding DEL was sent. A non-ASCII style failed while the request was built. Each is
+  now refused before any request; the citation stays null, as it did, and
+  `errors.citation` names the malformed format. Styles with parameters
+  (`apa; locale=fr-FR`) are sent as before.
 
 ### Security
 
