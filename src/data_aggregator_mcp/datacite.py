@@ -511,15 +511,19 @@ async def resolve(client: httpx.AsyncClient, resource_id: str) -> DataResource:
                 file_list = await resolver(client, record_doi, landing_url=landing)
             else:
                 file_list = await resolver(client, record_doi)
-            # A second call to the same host, which can stop serving the record between
-            # the two: that answer is read as the listing's would be.
-            left_out = await unlisted(client, record_doi) if unlisted is not None else None
         except NotFoundError as exc:
             # The host no longer serves the record (a withdrawn Figshare article or OSF
             # registration) though DataCite still lists it: keep the record, say why it
             # has no files. An outage is not this, and still raises.
             note = f"none listed: {exc.args[0]}; DataCite still holds the record"
             return resource.model_copy(update={"truncated": {**resource.truncated, "files": note}})
+        # A second call to the same host, which can stop serving the record between the
+        # two. The files already listed stand: only what the listing leaves out is
+        # unknown, and the note says so. An outage still raises.
+        try:
+            left_out = await unlisted(client, record_doi) if unlisted is not None else None
+        except NotFoundError as exc:
+            left_out = f"not checked for files this listing leaves out: {exc.args[0]}"
         if file_list:
             resource = resource.model_copy(update={"files": file_list})
         if left_out:

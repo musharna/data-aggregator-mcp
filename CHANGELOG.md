@@ -188,8 +188,9 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **An OSF record removed while `resolve` read it keeps its DataCite record.**
   `resolve` lists an OSF node's files and then asks OSF what that list leaves out.
   A node OSF stopped serving between the two calls failed the whole resolve with
-  `NotFoundError` for a DOI DataCite holds; it now resolves as a withdrawn record
-  does, with `files=[]` and the reason in `truncated["files"]`.
+  `NotFoundError` for a DOI DataCite holds; it now resolves with the files already
+  listed, and `truncated["files"]` says what the listing leaves out could not be
+  checked, and why.
 - **Whole-value patterns end in `\Z`, not `$`.** Without MULTILINE, `$` also
   matched before a trailing newline, so `biostudies.search(collection=
   "ArrayExpress\n")` passed the accession gate and failed with httpx's

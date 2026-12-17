@@ -1066,8 +1066,9 @@ async def test_an_osf_node_gone_after_its_files_were_listed_keeps_the_record(
     """``resolve`` lists an OSF node's files, then asks OSF what that list leaves out,
     in two calls. A node OSF stopped serving between them (404 on ``nodes/`` and
     ``registrations/``) raised NotFoundError out of ``resolve``, for a DOI DataCite
-    holds: the user decision of 2026-10-04 keeps such a record, files=[] and a note,
-    and only the first call was inside that handling."""
+    holds: the user decision of 2026-10-04 keeps such a record with a note. The files
+    the first call already listed are kept too (guardrails-review on #517): only the
+    second question went unanswered, and the note says so."""
     doi = "10.17605/osf.io/ezcuj"
     listed = {
         "data": [
@@ -1100,10 +1101,10 @@ async def test_an_osf_node_gone_after_its_files_were_listed_keeps_the_record(
     async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
         r = await datacite.resolve(client, doi)
     assert (r.doi, r.title) == (doi, "t")
+    assert [f.name for f in r.files] == ["a.csv"]
     if children_status == 404:
-        assert r.files == []
-        assert r.truncated["files"].startswith("none listed: OSF ")
-        assert r.truncated["files"].endswith("; DataCite still holds the record")
+        note = r.truncated["files"]
+        assert note.startswith("not checked for files this listing leaves out: OSF ")
+        assert "none listed" not in note
     else:  # positive control: a node OSF still serves lists its file and no note
-        assert [f.name for f in r.files] == ["a.csv"]
         assert r.truncated == {}
