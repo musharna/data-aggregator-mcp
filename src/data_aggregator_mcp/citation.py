@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 
 import httpx
 
@@ -54,6 +55,13 @@ def _doi_url(doi: str) -> str:
 # (probed 2026-10-02), which is the same plain-text reference.
 _STYLE_MEDIA = "text/x-bibliography"
 _STYLE_ANSWERS = frozenset({_STYLE_MEDIA, "text/plain"})
+
+
+# A style name is sent inside the Accept header as typed, so it must be a field value
+# (RFC 9110 §5.5: VCHAR, SP and HTAB) that httpx can encode (ASCII). CR, LF and NUL made h11
+# refuse the request, which ``_http`` retried as a transport error and reported as doi.org
+# unreachable; a non-ASCII name raised while the request was built.
+_FIELD_VALUE = re.compile(r"[\t\x20-\x7e]*")
 
 
 def _accept_for(fmt: str) -> str:
@@ -104,6 +112,10 @@ async def render(
             if fmt == "csl-json":
                 return _csl_json_from_metadata(resource), None
             return _not_rendered(f"format {fmt!r} needs a DOI; {resource.id} has none")
+        if not _FIELD_VALUE.fullmatch(fmt):
+            return _not_rendered(
+                f"format {fmt!r} is malformed; nothing was asked for {resource.id}"
+            )
         if not resource.doi.isprintable():
             # No DOI contains a control character; quoting one would turn a malformed
             # upstream value into a real request instead of a refusal.
