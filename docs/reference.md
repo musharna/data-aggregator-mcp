@@ -28,7 +28,8 @@ within 20 s"); the page is served without it.
   Hits that name as much stay in the sources' own order, taken in turn, and
   nothing is dropped. `semantic` re-ranks the fetched page by embedding
   similarity to the query; it needs `EMBEDDING_API_BASE` and falls back to
-  `relevance` order otherwise.
+  `relevance` order otherwise, with `errors['semantic']` saying why (no endpoint, a
+  malformed setting, or the endpoint's own error, any key it echoes redacted).
 - `understand` — opt into LLM query understanding (default false). A free-text
   query is **normalized** into a focused keyword query: conversational fluff
   (`"I'm looking for…"`, `"where can I find…"`) is stripped while the scientific
@@ -39,8 +40,8 @@ within 20 s"); the page is served without it.
   upstreams over-constrains and hurts recall. Only the cleaned `keyword_core` and
   explicit `year` scopes are applied; the ontology resolvers still run on the
   facets **you** pass (the LLM proposes, you dispose). Needs an LLM endpoint
-  (`LLM_API_BASE`); with none configured the search runs unchanged and notes it in
-  `errors['understand']`. **Effectiveness is query- and model-dependent — opt-in /
+  (`LLM_API_BASE`); with none configured, or when the call fails or answers nothing
+  usable, the search runs unchanged and `errors['understand']` says which. **Effectiveness is query- and model-dependent — opt-in /
   default-off; validate the recall lift on your own corpus and LLM (see the eval
   harness below).** `understand=` was measured once (v0.38.0, 2026-06-11) on a
   5-query verified gold set: mean recall@20 lift −0.10 against the plain query,
@@ -55,8 +56,9 @@ within 20 s"); the page is served without it.
   top `size` of the re-ranked union are returned, so a result the plain query would
   have returned can be displaced by one from a variant. Composes with
   `understand=` (which structures variant 0). The variants used are echoed in
-  `query_expansion`. Needs an LLM endpoint (`LLM_API_BASE`); with none configured
-  the search runs as a normal single query and notes it in `errors['multi_query']`.
+  `query_expansion`. Needs an LLM endpoint (`LLM_API_BASE`); with none configured,
+  or when the call fails or answers no usable variant, the search runs as a normal
+  single query and `errors['multi_query']` says which.
 - `cursor` — opaque token from a prior result's `next_cursor`; pages forward
   across every source. In `cursor` mode the other params are read from the
   token, so `query` is optional.
@@ -108,8 +110,9 @@ where available:
   full-text `FileEntry` (EuropePMC XML, or an Unpaywall PDF fallback) for papers.
 - **`citation`** — pass `cite=<format>`: `bibtex`, `ris`, `csl-json`, or any CSL
   style name (`apa`, `mla`, `vancouver`, …). DOI records use content
-  negotiation; others render CSL-JSON from metadata. Off by default; failures
-  degrade quietly.
+  negotiation; others render CSL-JSON from metadata. Off by default. A citation
+  that cannot be rendered stays `null` and `errors.citation` says why (no DOI for
+  the format, the agency does not serve the format, an outage).
 - **trust signals** — `metrics` (citations / views / downloads / likes),
   `is_latest` / `superseded_by` (derived from version links), and `last_updated`
   freshness, where the source provides them.
@@ -123,7 +126,9 @@ where available:
   e.g. a BioProject's `links` past 100 SRA runs: `first 100 of 891 SRA runs; …`. Empty
   when every list is complete.
 - **`trust=true`** — attach retraction status (via Crossref) under `trust{}`.
-  One extra Crossref call; meaningful for DOI-bearing records only.
+  One extra Crossref call; meaningful for DOI-bearing records only. A lookup that
+  fails (an outage, an unreadable answer) leaves the verdict unknown and is named in
+  `errors.trust`, so it is not mistaken for a DOI Crossref does not register.
 - **`fair=true`** — attach an RDA-grounded FAIRness score (0–100 + F/A/I/R
   sub-scores + actionable gaps) computed from the record metadata under `fair{}`.
   Pure/local — no extra network call.
@@ -191,7 +196,9 @@ first tabular file on the resolved record). Ops:
 - `peek` — per-column profile via DuckDB `SUMMARIZE` (type, null-rate,
   approximate distinct count, min/max, numeric quartiles) **without
   downloading** the file. Like `head`/`sql`, reads the whole file and honors
-  the source-size ceiling.
+  the source-size ceiling. A column DuckDB cannot summarize (the standard
+  deviation of a column holding an infinity is out of range) carries DuckDB's
+  message in `error`, its statistics `null`; the other columns are profiled.
 
 Backed by the Parquet footer reader + DuckDB `httpfs` range reads. `sql` runs in
 a locked-down DuckDB (read-only, local filesystem disabled, single-SELECT
@@ -318,8 +325,10 @@ All optional, set via environment variables:
 - `LLM_API_BASE` / `LLM_API_KEY` / `LLM_MODEL` — an OpenAI-compatible
   `/chat/completions` endpoint enabling `search(understand=true)` (NL→structured
   query rewriting) **and** `search(multi_query=true)` (diverse multi-query recall
-  expansion). Absent ⇒ both run the raw query unchanged and note it in
-  `errors['understand']` / `errors['multi_query']`. Key is optional (keyless local
+  expansion). Absent, malformed, or failing ⇒ both run the raw query unchanged and
+  `errors['understand']` / `errors['multi_query']` name the cause (unset, the setting
+  refused, the upstream error with the key redacted, or the answer that held nothing
+  usable). Key is optional (keyless local
   servers supported); model defaults to `gpt-4o-mini` (a passthrough string — set
   it to whatever your endpoint serves). `multi_query` fans out at most
   `MAX_QUERY_VARIANTS` (4, incl. the original) variants, bounding the N× cost.

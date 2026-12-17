@@ -266,6 +266,34 @@ async def test_resolve_uses_gateway_route_when_keyed_and_quotes_the_id(monkeypat
     assert seen[1].url.raw_path == b"/technology/datagov/v4/dataset/..%2Fsearch"
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize("keyed", [False, True])
+@pytest.mark.parametrize("ident", ["", ".", ".."])
+async def test_a_dot_segment_id_is_no_dataset_and_is_never_sent(monkeypatch, keyed, ident):
+    """quote() leaves "." and ".." as they are, and the URL layer resolves them: the id
+    ".." was sent as GET /api (the dataset path's parent), "." as /api/dataset, "" as
+    /api/dataset/. An upstream answering any of those with a result list made resolve
+    return some other dataset under the id. None of the three names a dataset."""
+    if keyed:
+        monkeypatch.setenv("DATA_GOV_API_KEY", "k")
+    prefix = b"/technology/datagov/v4/dataset/" if keyed else b"/api/dataset/"
+    seen: list[httpx.Request] = []
+
+    def handler(request):  # answers every path with a record, as a listing would
+        seen.append(request)
+        return httpx.Response(200, json=_DATASET)
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as c:
+        # Positive control: dots inside a segment are an ordinary id, sent as one segment.
+        for ok in ("...", "a..b", ".hidden"):
+            assert (await datagov.resolve(c, f"datagov:{ok}")).title
+        assert [r.url.raw_path for r in seen] == [prefix + s for s in (b"...", b"a..b", b".hidden")]
+        seen.clear()
+        with pytest.raises(NotFoundError, match=r"^\[NotFoundError\] data\.gov has no dataset "):
+            await datagov.resolve(c, f"datagov:{ident}")
+    assert seen == []
+
+
 def test_files_fall_back_to_access_url_and_skip_url_less_distributions():
     hit = _SEARCH["results"][2]  # water-shortage-vulnerability-datasets: accessURL only
     files = datagov._files(hit["dcat"])

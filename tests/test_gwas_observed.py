@@ -224,6 +224,25 @@ async def test_a_malformed_id_sends_nothing():
 
 
 @pytest.mark.asyncio
+async def test_an_accession_too_long_for_any_study_is_malformed_not_an_httpx_error():
+    """`GCST` + 70,000 digits matched the accession pattern, so resolve built its URL
+    and httpx refused it ("URL too long"): a bare ``httpx.InvalidURL`` out of resolve,
+    where every other malformed id is a ``NotFoundError`` sent nowhere. 5,000 digits
+    went upstream as a 60 s request for a study no Catalog accession can name. The
+    Catalog's accessions have 6 or 8 digits; an id is well-formed up to 12."""
+    sent: list[httpx.Request] = []
+    async with _recording(sent, _routed) as c:
+        for digits in (70_000, 5_000, 13):
+            bad = "gwas:GCST" + "1" * digits
+            with pytest.raises(NotFoundError, match=r"^\[NotFoundError\] malformed GWAS id "):
+                await gwas.resolve(c, bad)
+        assert sent == []
+        # positive control: the longest well-formed accession is still asked for
+        await gwas.resolve(c, "gwas:GCST" + "9" * 12)
+    assert sent[0].url.path == "/gwas/rest/api/v2/studies/GCST999999999999"
+
+
+@pytest.mark.asyncio
 async def test_a_mid_page_offset_drops_the_rows_already_returned():
     studies = [copy.deepcopy(_RECORD) for _ in range(3)]
     for i, s in enumerate(studies):

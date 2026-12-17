@@ -41,15 +41,14 @@ _DOI_PREFIXES = (
 def _norm(value: str | None) -> str | None:
     """Case-insensitive, stripped, DOI-canonicalized key for exact-match comparison;
     None if empty. DOI resolver/scheme prefixes are removed so the same DOI matches
-    across its bare / `doi:` / `https://doi.org/` representations."""
+    across its bare / `doi:` / `https://doi.org/` representations, including the
+    `doi: 10.x` that PubMed citations write (the space after the prefix is stripped)."""
     if not value:
         return None
     s = value.strip().lower()
-    if not s:
-        return None
     for prefix in _DOI_PREFIXES:
         if s.startswith(prefix):
-            s = s[len(prefix) :]
+            s = s[len(prefix) :].strip()
             break
     return s or None
 
@@ -113,13 +112,19 @@ _URL_ID_RULES: tuple[tuple[re.Pattern[str], str], ...] = (
 )
 
 
+# A URL's scheme and host (everything before the path, query or fragment). RFC 3986 makes
+# both case-insensitive, so `HTTPS://Zenodo.org/records/2` is the page the rules name; the
+# path is case-sensitive and keeps its case.
+_SCHEME_AND_HOST = re.compile(r"^(?:[A-Za-z][A-Za-z0-9+.-]*://)?[^/?#]*")
+
+
 def _url_to_id(value: str | None) -> str | None:
     """Canonicalize a known source landing-page URL to its ``<source>:<localpart>`` id, or
-    to the DOI a page names its record by. Non-URL values and unrecognized URLs are
-    returned unchanged."""
+    to the DOI a page names its record by. The scheme and host match in any case. Non-URL
+    values and unrecognized URLs are returned unchanged."""
     if not value:
         return value
-    s = value.strip()
+    s = _SCHEME_AND_HOST.sub(lambda m: m.group(0).lower(), value.strip(), count=1)
     for pattern, template in _URL_ID_RULES:
         m = pattern.match(s)
         if m:
@@ -205,6 +210,14 @@ def _shared_accession(resources: list[DataResource]) -> list[JoinHint]:
     return hints
 
 
+def _own_addresses(r: DataResource) -> set[str]:
+    """What names `r` itself: its id and its DOI, normalized. A link or successor naming
+    one of these is a self-reference, whichever record `_address_map` gave the address
+    to: a twin record of the same deposit (its Zenodo and its DataCite record) shares
+    the DOI, and the first writer may be the twin."""
+    return {n for n in (_norm(r.id), _norm(r.doi)) if n}
+
+
 def _address_map(addresses: list[tuple[str, str | None]]) -> dict[str, str]:
     """Map each ``(owner id, address)`` pair's address, normalized, to the OWNING resource
     id. First writer wins on a collision (shared doi is handled by the identifier
@@ -223,11 +236,13 @@ def _explicit_link(resources: list[DataResource]) -> list[JoinHint]:
     hints: list[JoinHint] = []
     seen: set[tuple[str, str, str]] = set()
     for r in resources:
+        own = _own_addresses(r)
         for link in r.links:
             n = _norm(_url_to_id(link.target_id))
-            if not n:
+            if not n or n in own:
                 continue
             target = addr.get(n)
+            # `r` may be the first holder of an accession it links to
             if not target or target == r.id:
                 continue
             dedup = (r.id, target, link.rel)
@@ -260,10 +275,10 @@ def _version_lineage(resources: list[DataResource]) -> list[JoinHint]:
         if not raw:
             continue
         n = _norm(_url_to_id(raw))
-        if not n:
+        if not n or n in _own_addresses(r):
             continue
         newer = addr.get(n)  # the resource r.superseded_by points to
-        if not newer or newer == r.id:
+        if not newer:
             continue
         edges.append((r.id, newer, raw))
         succ[r.id] = newer

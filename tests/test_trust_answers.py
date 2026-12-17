@@ -89,7 +89,7 @@ def _resource(doi: str = "10.1/x") -> DataResource:
 async def _verdict(body: object) -> tuple[bool | None, str | None, bool | None]:
     client, _ = _client(body)
     async with client:
-        t = await trust.annotate(client, _resource())
+        t, _ = await trust.annotate(client, _resource())
     return t.retracted, t.retraction_doi, t.concern
 
 
@@ -134,6 +134,24 @@ async def test_a_retraction_notice_without_a_doi_is_still_a_retraction():
     assert await _verdict(body) == (True, None, False)
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize("notice_doi", [12, ["10.1/r"], {"DOI": "10.1/r"}])
+async def test_a_retraction_notice_whose_doi_is_not_a_string_is_still_a_retraction(notice_doi):
+    """The notice's DOI went into ``TrustSignals.retraction_doi`` as it came, so a notice
+    DOI of another type failed pydantic's validation and the whole lookup read as failed:
+    the retraction on record came back unknown. Only the notice DOI is unreadable."""
+    body = _work(
+        "10.1/x", _update("10.1/c", "correction"), {"type": "retraction", "DOI": notice_doi}
+    )
+    assert await _verdict(body) == (True, None, False)
+    # positive control: a string notice DOI is reported
+    assert await _verdict(_work("10.1/x", _update("10.1/r", "retraction"))) == (
+        True,
+        "10.1/r",
+        False,
+    )
+
+
 def _without_message() -> dict:
     body = copy.deepcopy(_CLEAN)
     del body["message"]
@@ -171,14 +189,18 @@ async def test_a_malformed_answer_is_unknown_not_clean(body):
     not an empty one. It is retried, then reported unknown."""
     client, seen = _client(body)
     async with client:
-        t = await trust.annotate(client, _resource())
+        t, why = await trust.annotate(client, _resource())
     assert (t.retracted, t.retraction_doi, t.concern) == (None, None, None)
     assert len(seen) == trust.MAX_RETRIES  # retried as a malformed answer
+    assert why is not None and why.startswith(
+        "Crossref lookup of 10.1/x failed: UpstreamUnavailableError: [UpstreamUnavailableError] "
+        "Crossref retraction returned an unparseable 200 body after 2 tries: "
+    )
     # positive control: a retry that gets a well-formed answer reads it
     client, seen = _client(body, _CLEAN)
     async with client:
-        t = await trust.annotate(client, _resource())
-    assert (t.retracted, t.concern, len(seen)) == (False, False, 2)
+        t, why = await trust.annotate(client, _resource())
+    assert (t.retracted, t.concern, len(seen), why) == (False, False, 2, None)
 
 
 def test_check_work_names_the_answer():

@@ -208,7 +208,7 @@ def test_normalize_fallbacks():
     [
         ("a" * 500, "a" * 500),
         ("a" * 497 + "   " + "b", "a" * 497 + "…"),
-        ("  lead" + "c" * 600, "  lead" + "c" * 494 + "…"),
+        ("  lead" + "c" * 600, "  lead" + "c" * 493 + "…"),  # 500 with the "…"
     ],
 )
 def test_description_is_cut_at_500_characters(text, expected):

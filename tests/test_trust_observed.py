@@ -6,7 +6,7 @@ import httpx
 import pytest
 
 from data_aggregator_mcp import _http, trust
-from data_aggregator_mcp.models import DataResource, Link
+from data_aggregator_mcp.models import DataResource, Link, TrustSignals
 
 _CLEAN = {"message": {"DOI": "10.1234/w"}}
 
@@ -42,7 +42,7 @@ async def _annotate(resource, answer=lambda doi: (200, _CLEAN)):
         return httpx.Response(status, json=body)
 
     async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as c:
-        out = await trust.annotate(c, resource)
+        out, _ = await trust.annotate(c, resource)
     return out, seen
 
 
@@ -79,6 +79,51 @@ async def test_an_outage_is_tried_twice_and_logged_with_the_doi_and_the_error(ca
     caplog.clear()
     out, _ = await _annotate(_resource("10.1234/x"))
     assert out.retracted is False and caplog.records == []
+
+
+def _crossref(answer) -> httpx.AsyncClient:
+    def handler(request: httpx.Request) -> httpx.Response:
+        status, body = answer(request.url.path.removeprefix("/works/"))
+        return httpx.Response(status, json=body)
+
+    return httpx.AsyncClient(transport=httpx.MockTransport(handler))
+
+
+_OUTAGE = (
+    "UpstreamUnavailableError: [UpstreamUnavailableError] "
+    "Crossref retraction exhausted 2 retries (last HTTP 503)"
+)
+
+
+@pytest.mark.asyncio
+async def test_a_failed_lookup_is_told_apart_from_a_doi_crossref_does_not_register():
+    """Both leave the verdict unknown, and the record said no more: a Crossref outage on
+    the retraction check read exactly like "Crossref holds no such work", so a caller
+    had no reason to check again. The failure now comes back beside the signals."""
+    async with _crossref(lambda doi: (503, {})) as c:
+        out = await trust.annotate(c, _resource("10.1234/x"))
+    assert out == (TrustSignals(), f"Crossref lookup of 10.1234/x failed: {_OUTAGE}")
+
+    # Each failed DOI is named, in the order checked; a found one adds nothing.
+    record = _resource("10.1234/a", links=[_paper("10.1234/b"), _paper("10.1234/c")])
+    answers = {"10.1234/a": (503, {}), "10.1234/b": (200, _CLEAN), "10.1234/c": (503, {})}
+    async with _crossref(answers.__getitem__) as c:
+        out = await trust.annotate(c, record)
+    assert out == (
+        TrustSignals(),
+        f"Crossref lookup of 10.1234/a failed: {_OUTAGE}; "
+        f"Crossref lookup of 10.1234/c failed: {_OUTAGE}",
+    )
+
+    # Positive controls: a DOI Crossref does not register (404) and a clean work are
+    # answers, not failures, and carry no reason.
+    async with _crossref(lambda doi: (404, {})) as c:
+        assert await trust.annotate(c, _resource("10.1234/x")) == (TrustSignals(), None)
+    async with _crossref(lambda doi: (200, _CLEAN)) as c:
+        assert await trust.annotate(c, _resource("10.1234/x")) == (
+            TrustSignals(retracted=False, concern=False),
+            None,
+        )
 
 
 @pytest.mark.asyncio
@@ -132,6 +177,66 @@ async def test_a_retracted_record_keeps_a_concern_raised_on_another_doi():
 async def test_a_described_in_paper_is_checked_in_every_doi_form(target):
     _, seen = await _annotate(_resource("10.1234/own", links=[_paper(target)]))
     assert _dois(seen) == ["10.1234/own", "10.1234/Paper"]
+
+
+_RETRACTED_PAPER = {
+    "message": {"DOI": "10.1234/paper", "updated-by": [{"type": "retraction", "DOI": "10.1/n"}]}
+}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "target",
+    [
+        "http://dx.doi.org/10.1234/paper",
+        "HTTP://DX.DOI.ORG/10.1234/paper",
+        "doi.org/10.1234/paper",
+        "dx.doi.org/10.1234/paper",
+        "https://www.doi.org/10.1234/paper",
+        "info:doi/10.1234/paper",
+        "doi: 10.1234/paper",
+    ],
+)
+async def test_a_retracted_paper_in_any_resolver_spelling_is_retracted(target):
+    """A described_in paper written ``http://dx.doi.org/…`` (or without a scheme, or as
+    ``info:doi/``, or ``doi: `` with a space, as free-text BioStudies and NeuroVault
+    fields carry it) was not read as a DOI, so it was never asked about: a record built
+    on a retracted paper was reported ``retracted=False``, a false clean."""
+
+    def answer(doi):
+        return (200, _RETRACTED_PAPER) if doi == "10.1234/paper" else (200, _CLEAN)
+
+    out, seen = await _annotate(_resource("10.1234/own", links=[_paper(target)]), answer)
+    assert _dois(seen) == ["10.1234/own", "10.1234/paper"]
+    assert (out.retracted, out.retraction_doi) == (True, "10.1/n")
+    # positive control: the bare spelling of the same paper is read the same way
+    out, seen = await _annotate(_resource("10.1234/own", links=[_paper("10.1234/paper")]), answer)
+    assert (_dois(seen), out.retracted) == (["10.1234/own", "10.1234/paper"], True)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "own",
+    [
+        "https://doi.org/10.1234/Own",
+        "http://dx.doi.org/10.1234/Own",
+        "doi:10.1234/Own",
+        "  10.1234/Own\n",
+    ],
+)
+async def test_the_record_doi_is_asked_about_as_a_bare_doi(own):
+    """The record's own DOI went to Crossref verbatim, so a source that spells it as a
+    resolver URL, ``doi:`` or with whitespace asked Crossref about a string that is not
+    the DOI, and the same paper linked bare was asked about a second time."""
+    out, seen = await _annotate(_resource(own, links=[_paper("10.1234/own")]))
+    assert _dois(seen) == ["10.1234/Own"]
+    assert out.retracted is False
+    # positive control: the bare DOI is asked about as it is
+    _, seen = await _annotate(_resource("10.1234/Own"))
+    assert _dois(seen) == ["10.1234/Own"]
+    # a record DOI that is only a prefix or whitespace names no DOI: nothing is asked
+    out, seen = await _annotate(_resource("https://doi.org/ "))
+    assert (out.retracted, seen) == (None, [])
 
 
 @pytest.mark.asyncio

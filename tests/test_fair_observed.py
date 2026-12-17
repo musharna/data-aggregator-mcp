@@ -11,6 +11,7 @@ import pytest
 
 from data_aggregator_mcp import fair
 from data_aggregator_mcp.fair import ESSENTIAL, IMPORTANT, USEFUL
+from data_aggregator_mcp.license_compat import normalize_spdx
 from data_aggregator_mcp.models import Creator, FileEntry, FundingRef, Link, Taxon
 from tests.test_fair import _bare, _gap_ids, _live_only, _rich
 
@@ -304,6 +305,120 @@ def test_i2_taxa_or_subjects():
 def test_machine_readable_licence(lic, machine):
     assert fair._machine_readable_license(lic) is machine
     assert ("RDA-R1.1-03M" in _ids(_bare().model_copy(update={"license": lic}))) is not machine
+
+
+# --- defects: R1.1-03M against the product's own licence reader ----------------
+
+
+@pytest.mark.parametrize(
+    ("lic", "spdx"),
+    [
+        # DataCite's rights *name*, which the datacite adapter keeps when a rights entry
+        # has no rightsIdentifier; Kaggle keeps a licence name it has no id for.
+        ("Creative Commons Attribution 4.0 International", "CC-BY-4.0"),
+        ("Creative Commons Attribution-NonCommercial 4.0 International", "CC-BY-NC-4.0"),
+        ("Open Government Licence v3.0", "OGL-UK-3.0"),
+    ],
+)
+def test_r11_03_credits_a_licence_license_compat_reads_an_id_from(lic, spdx):
+    # resolve(use=...) reports this record's licence as an SPDX id; the FAIR gap
+    # must not say on the same record that it has no machine-readable licence id.
+    assert normalize_spdx(lic) == spdx
+    assert fair._machine_readable_license(lic) is True
+    assert "RDA-R1.1-03M" not in _ids(_bare().model_copy(update={"license": lic}))
+    # Positive control: free prose of the same length is still a gap.
+    assert "RDA-R1.1-03M" in _ids(_bare().model_copy(update={"license": "Contact the authors"}))
+
+
+@pytest.mark.parametrize(
+    ("lic", "machine"),
+    [
+        ("Released under MIT.", True),
+        ("Licensed under the GPL.", True),
+        ("GPL+", True),
+        ("Released under MIT", True),
+        ("Released under the licence.", False),
+    ],
+)
+def test_r11_03_reads_a_family_token_before_sentence_punctuation(lic, machine):
+    # "." and "+" stay inside a token for "4.0" and "GPL-2.0+", so a family name ending
+    # a sentence was the token "mit." and was not read as MIT.
+    assert fair._machine_readable_license(lic) is machine
+
+
+@pytest.mark.parametrize(
+    ("lic", "machine"),
+    [
+        # The licence host sitting in someone else's path, query or subdomain: the
+        # CHANGELOG says a hostile rightsUri of this shape no longer feeds the FAIR score.
+        ("http://evil.example.com/creativecommons.org/licenses/by-x/four/", False),
+        ("https://evil.example.com/?u=creativecommons.org/licenses/by/four/", False),
+        ("https://creativecommons.org.evil.example.com/licenses/by/four/", False),
+        ("http://evil.example.com/spdx.org/licenses/Zed.html", False),
+        ("I have not put this on creativecommons at all", False),
+        # Positive controls: the real hosts, with and without a scheme or a subdomain.
+        ("https://creativecommons.org/publicdomain/mark/1.0/", True),
+        ("https://www.creativecommons.org/licenses/by/4.0/", True),
+        ("spdx.org/licenses/Zed.html", True),
+        ("https://spdx.org/licenses/Zed.html", True),
+    ],
+)
+def test_r11_03_reads_a_licence_url_by_its_host(lic, machine):
+    assert fair._machine_readable_license(lic) is machine
+
+
+# --- defects: blank text is not metadata ---------------------------------------
+
+
+@pytest.mark.parametrize("blank", [" ", "\t\n", " ", "　 "])
+def test_r11_01_blank_licence_is_no_licence(blank):
+    ids = _ids(_bare().model_copy(update={"license": blank}))
+    assert "RDA-R1.1-01M" in ids
+    assert "RDA-R1.1-03M" in ids
+    # Positive control: any non-blank licence text is a licence, padded or not.
+    ids = _ids(_bare().model_copy(update={"license": " see LICENSE.txt "}))
+    assert "RDA-R1.1-01M" not in ids
+
+
+@pytest.mark.parametrize("field", ["title", "description"])
+@pytest.mark.parametrize("blank", [" ", "\n\t", " "])
+def test_f2_blank_title_or_description_is_sparse(field, blank):
+    full = _bare().model_copy(update={"description": "d", "subjects": ["soil"]})
+    assert not _fails(full, "F2")  # positive control
+    assert _fails(full.model_copy(update={field: blank}), "F2")
+
+
+_CREATED = _bare().model_copy(update={"creators": [Creator(name="A")]})
+
+
+@pytest.mark.parametrize(
+    ("indicator", "with_value"),
+    [
+        ("RDA-F1-01D", lambda v: _bare().model_copy(update={"doi": v})),
+        ("RDA-F1-01D", lambda v: _bare().model_copy(update={"identifiers": {"doi": v}})),
+        ("RDA-F2-01M", lambda v: _bare().model_copy(update={"description": "d", "subjects": [v]})),
+        ("RDA-F3-01M", lambda v: _bare().model_copy(update={"doi": v})),
+        ("RDA-F3-01M", lambda v: _bare().model_copy(update={"accessions": [v]})),
+        ("RDA-F3-01M", lambda v: _bare().model_copy(update={"identifiers": {"pmid": v}})),
+        (
+            "RDA-A1-01M",
+            lambda v: _bare().model_copy(update={"files": [FileEntry(name="d", url=v)]}),
+        ),
+        ("RDA-A1.1-01D", lambda v: _bare().model_copy(update={"doi": v})),
+        (
+            "RDA-I1-01D",
+            lambda v: _bare().model_copy(update={"files": [FileEntry(name="d", mime=v)]}),
+        ),
+        ("RDA-I2-01M", lambda v: _bare().model_copy(update={"subjects": [v]})),
+        ("RDA-R1.2-01M", lambda v: _CREATED.model_copy(update={"last_updated": v})),
+        ("RDA-R1.3-01D", lambda v: _bare().model_copy(update={"accessions": [v]})),
+    ],
+)
+@pytest.mark.parametrize("blank", [" ", "\t\n", " "])
+def test_blank_text_does_not_pass_an_indicator(indicator, with_value, blank):
+    # Positive control: a real value in the same field passes the indicator.
+    assert indicator not in _ids(with_value("https://e.org/10.1/x"))
+    assert indicator in _ids(with_value(blank))
 
 
 # --- live: records whose shape the defects were found on ----------------------

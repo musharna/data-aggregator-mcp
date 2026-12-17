@@ -192,3 +192,18 @@ async def test_a_412_without_an_error_object_is_a_failure_not_a_crash(answer):
             await openml.search(c, "iris", size=5)
     async with _client({"5": _error("372", "No results")}, seen) as c:
         assert await openml.search(c, "iris", size=5) == (0, [])  # positive control
+
+
+@pytest.mark.parametrize("bad", [{"name": "A"}, ["A"], 7, True])
+@pytest.mark.asyncio
+async def test_a_non_text_creator_or_tag_item_is_dropped_not_rendered(bad):
+    """``_str_list`` ran ``str()`` over every list item, so an object in ``creator`` or
+    ``tag`` became a creator named ``{'name': 'A'}`` (or a subject ``True``): a value the
+    record does not carry. Only that item is left out; the rest of the list is kept."""
+    desc = {**_IRIS["data_set_description"], "creator": ["R.A. Fisher", bad], "tag": [bad, "uci"]}
+    seen: list[str] = []
+    async with _client({"61": httpx.Response(200, json={"data_set_description": desc})}, seen) as c:
+        r = await openml.resolve(c, "openml:61")
+    assert [c.name for c in r.creators] == ["R.A. Fisher"]
+    assert r.subjects == ["uci"]
+    assert r.files[0].name == "iris.arff"  # positive control: the record still resolves

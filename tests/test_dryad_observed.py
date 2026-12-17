@@ -84,17 +84,19 @@ async def test_each_file_field_is_read_from_its_own_key():
         checksum="sha256:aa7ba327021e3929ea9348a836893196ed29969ae48069fbc371d18e9b934f2d",
     )
     bare: dict = {"_links": {}}
-    no_type = {**_NYMPHS, "digestType": None}
-    no_digest = {**_NYMPHS, "digest": None}
+    # Each its own file id: one id listed twice is one file (test_dryad_answers).
+    no_type = {**_NYMPHS, "digestType": None, "_links": {"self": {"href": "/api/v2/files/1"}}}
+    no_digest = {**_NYMPHS, "digest": None, "_links": {"self": {"href": "/api/v2/files/2"}}}
     out = await _files(
         {_PKG_URL: _PKG, _FILES_URL: _page(_NYMPHS, _SHA_FILE, bare, no_type, no_digest)}
     )
+    stream = "https://datadryad.org/downloads/file_stream/"
     assert out == [
         _NYMPHS_ENTRY,
         sha,  # "sha-256" is read as the hashlib name "sha256"
         FileEntry(name="", size=None, url="", checksum=None),
-        _NYMPHS_ENTRY.model_copy(update={"checksum": None}),
-        _NYMPHS_ENTRY.model_copy(update={"checksum": None}),
+        _NYMPHS_ENTRY.model_copy(update={"checksum": None, "url": f"{stream}1"}),
+        _NYMPHS_ENTRY.model_copy(update={"checksum": None, "url": f"{stream}2"}),
     ]
 
 

@@ -397,3 +397,112 @@ def test_search_listings_in_full() -> None:
 )
 def test_license_takes_the_first_of_a_list_or_a_bare_string(raw: object, want: str | None) -> None:
     assert dandi._license(raw) == want  # type: ignore[arg-type]
+
+
+# --------------------------------------------------------------------------
+# Correctness review, 2026-12-15: inputs the checks admit, read wrongly
+# --------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_a_role_that_is_not_text_is_not_an_author_role() -> None:
+    """``_check_info`` admits any list as a contributor's ``roleName``, and
+    ``_creators`` tested each role with ``in`` a set, so one role that is an object or
+    a list raised ``TypeError: unhashable type`` out of resolve, losing the whole record
+    for one contributor. Such a role names no authorship; the contributor's text roles
+    still count. Positive control: the authors around it are kept, in order."""
+    info = {
+        "metadata": {
+            **_INFO["metadata"],
+            "contributor": [
+                {"name": "Kept, First", "roleName": ["dcite:Author"]},
+                {"name": "Object role", "roleName": [{"id": "dcite:Author"}]},
+                {"name": "List role", "roleName": [["dcite:Author"]]},
+                {"name": "Mixed, Kept", "roleName": [{"x": 1}, 7, None, "dcite:Creator"]},
+                {"name": "NIH", "roleName": ["dcite:Funder"]},
+            ],
+        }
+    }
+    async with httpx.AsyncClient(transport=_server([], info=httpx.Response(200, json=info))) as c:
+        r = await dandi.resolve(c, "dandi:000004")
+    assert r.creators == [Creator(name="Kept, First"), Creator(name="Mixed, Kept")]
+    assert r.files == _FILES
+
+
+@pytest.mark.parametrize(
+    ("raw", "want"),
+    [
+        # Before: str() of whatever came first, so a null licence read "None".
+        ([None], None),
+        ([5], None),
+        ([{"id": "spdx:CC0-1.0"}], None),
+        ([["spdx:CC0-1.0"]], None),
+        ([None, "spdx:CC0-1.0"], "spdx:CC0-1.0"),
+        # A blank string names no licence, bare or listed.
+        ("", None),
+        ([""], None),
+        (["", "spdx:CC0-1.0"], "spdx:CC0-1.0"),
+        # Positive controls: the first licence of a list, or a bare one, as served.
+        (["spdx:CC-BY-4.0", "spdx:CC0-1.0"], "spdx:CC-BY-4.0"),
+        ("spdx:CC0-1.0", "spdx:CC0-1.0"),
+        ({"id": "spdx:CC0-1.0"}, None),
+        (7, None),
+    ],
+)
+def test_a_licence_is_the_first_text_one_never_a_stringified_value(
+    raw: object, want: str | None
+) -> None:
+    assert dandi._license(raw) == want  # type: ignore[arg-type]
+
+
+@pytest.mark.asyncio
+async def test_a_null_licence_resolves_to_none_not_the_word_none() -> None:
+    """End to end: version info listing ``[null]`` as its licence resolved with
+    ``license="None"``, a licence the record does not have. Positive control: the
+    served licence list resolves to its first entry."""
+    async with httpx.AsyncClient(transport=_server([])) as c:
+        assert (await dandi.resolve(c, "dandi:000004")).license == "spdx:CC-BY-4.0"
+    info = {"metadata": {**_INFO["metadata"], "license": [None]}}
+    async with httpx.AsyncClient(transport=_server([], info=httpx.Response(200, json=info))) as c:
+        r = await dandi.resolve(c, "dandi:000004")
+    assert r.license is None
+
+
+def _assets(listed: int, count: object) -> dict:
+    body: dict = {
+        "results": [
+            {"asset_id": f"id-{i}", "path": f"sub-{i}.nwb", "size": i} for i in range(listed)
+        ]
+    }
+    if count is not None:
+        body["count"] = count
+    return body
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("listed", "count", "note"),
+    [
+        (100, 891, "first 100 of 891 assets; the manifest is capped at 100"),
+        (100, 101, "first 100 of 101 assets; the manifest is capped at 100"),
+        # Positive controls: the whole listing, or no count to compare with.
+        (100, 100, None),
+        (3, 3, None),
+        (0, 0, None),
+        (2, None, None),
+        # `true` is JSON's, not a count (bool is an int subclass).
+        (0, True, None),
+    ],
+)
+async def test_a_capped_manifest_is_named_in_truncated(
+    listed: int, count: object, note: str | None
+) -> None:
+    """``DataResource.truncated`` is documented as empty when every list is complete
+    (models.py, docs/reference.md). DANDI's manifest is cut at ASSET_PAGE assets, and
+    a dandiset of 891 assets resolved with 100 files and ``truncated == {}``, so nothing
+    on the record said the rest exist. The listing's ``count`` says how many there are."""
+    body = _assets(listed, count)
+    async with httpx.AsyncClient(transport=_server([], assets=httpx.Response(200, json=body))) as c:
+        r = await dandi.resolve(c, "dandi:000004")
+    assert len(r.files) == listed
+    assert r.truncated == ({"files": note} if note else {})

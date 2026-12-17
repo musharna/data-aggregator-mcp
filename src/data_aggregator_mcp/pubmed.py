@@ -13,6 +13,8 @@ from __future__ import annotations
 
 import logging
 import re
+from collections.abc import Iterable
+from typing import Any
 
 import httpx
 from defusedxml import ElementTree as ET  # remote XML: entity-expansion safe
@@ -110,10 +112,22 @@ async def _abstract_for(client: httpx.AsyncClient, pmid: str) -> tuple[str | Non
     except Exception as exc:  # noqa: BLE001 — enrichment: never raise (spec §8)
         logger.warning("pubmed abstract fetch failed for %r: %r", pmid, exc)
         return None, f"NCBI efetch (abstract) failed: {type(exc).__name__}: {exc}"
+    # The article's own ``Abstract`` (under ``Article`` or a book's ``BookDocument``).
+    # An ``OtherAbstract`` (a translation, a plain-language summary) holds AbstractText
+    # too; it is read only when the record has no abstract of its own, and then only the
+    # first, so the description is one abstract in one language.
+    own = _abstract_text(root.iter("Abstract"))
+    return own or _abstract_text(list(root.iter("OtherAbstract"))[:1]), None
+
+
+def _abstract_text(abstracts: Iterable[Any]) -> str | None:
+    """Every non-blank AbstractText of ``abstracts``, stripped and joined by one space."""
     parts = [
-        t.strip() for t in ("".join(el.itertext()) for el in root.iter("AbstractText")) if t.strip()
+        t.strip()
+        for t in ("".join(el.itertext()) for a in abstracts for el in a.iter("AbstractText"))
+        if t.strip()
     ]
-    return " ".join(parts) or None, None
+    return " ".join(parts) or None
 
 
 async def search(
@@ -135,9 +149,12 @@ async def search(
     return count, [_normalize_pubmed(d) for d in docs]
 
 
-async def _links_via_elink(client: httpx.AsyncClient, pmid: str) -> tuple[list[Link], str | None]:
+async def _links_via_elink(
+    client: httpx.AsyncClient, pmid: str
+) -> tuple[list[Link], str | None, str | None]:
     """Discover data the paper links to via NCBI elink (pubmed → sra/gds/bioproject),
-    and a truncation note when a db's links were capped.
+    a truncation note when a db's links were capped, and the linked summaries that could
+    not be read (None when every one was).
 
     Each elinked uid is run through the matching omics normalizer so the link
     target is exactly the canonical id the omics adapter resolves
@@ -147,17 +164,27 @@ async def _links_via_elink(client: httpx.AsyncClient, pmid: str) -> tuple[list[L
     thousands of SRA records (PMID 42544407: 7,498), and NCBI summarises at most 500 uids
     per JSON esummary and refuses a URL holding 2,000 (HTTP 414), so such a paper did not
     resolve at all.
+
+    A linked summary the omics normalizer cannot read is left out and named, not raised:
+    one bad record among a paper's links is that record's failure, not the paper's.
     """
     out: list[Link] = []
     cut: list[str] = []
+    unreadable: list[str] = []
     for db in _ELINK_DBS:
         uids = await _eutils.elink(client, dbfrom="pubmed", db=db, ids=[pmid])
         if len(uids) > omics.MAX_LINKED_RUNS:
             cut.append(f"first {omics.MAX_LINKED_RUNS} of {len(uids)} linked {db} records")
         docs = await _eutils.esummary(client, db, uids[: omics.MAX_LINKED_RUNS])
-        normalize = omics._NORMALIZERS[db]
-        out.extend(Link(rel="has_data", target_id=normalize(doc).id) for doc in docs)
-    return out, "; ".join(cut) or None
+        for doc in docs:
+            try:
+                target = omics._normalize(db, doc)
+            except UpstreamUnavailableError as exc:
+                logger.warning("pubmed %s: linked %s", pmid, exc.args[0])
+                unreadable.append(exc.args[0])
+                continue
+            out.append(Link(rel="has_data", target_id=target.id))
+    return out, "; ".join(cut) or None, "; ".join(unreadable) or None
 
 
 async def resolve(client: httpx.AsyncClient, resource_id: str) -> DataResource:
@@ -174,7 +201,7 @@ async def resolve(client: httpx.AsyncClient, resource_id: str) -> DataResource:
     if not docs:
         raise NotFoundError(f"no pubmed record for {pmid!r}")
     resource = _normalize_pubmed(docs[0])
-    links, links_cut = await _links_via_elink(client, pmid)
+    links, links_cut, links_error = await _links_via_elink(client, pmid)
     mined, mined_cut, mined_error = await europepmc.mined_links(client, pmid=pmid)
     links = europepmc.merge(links, mined)
     ft = await fulltext.find(client, pmcid=resource.identifiers.get("pmcid"), doi=resource.doi)
@@ -186,8 +213,9 @@ async def resolve(client: httpx.AsyncClient, resource_id: str) -> DataResource:
         errors["files"] = ft.error
     if abstract_error:
         errors["description"] = abstract_error
-    if mined_error:
-        errors["links"] = mined_error
+    links_errors = "; ".join(e for e in (links_error, mined_error) if e)
+    if links_errors:
+        errors["links"] = links_errors
     if errors != resource.errors:
         update["errors"] = errors
     if links:

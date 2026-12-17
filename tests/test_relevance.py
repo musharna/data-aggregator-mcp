@@ -3,7 +3,13 @@
 from __future__ import annotations
 
 from data_aggregator_mcp._ontology import FacetGroup
-from data_aggregator_mcp._relevance import MatchTiers, _text, query_phrase, query_terms
+from data_aggregator_mcp._relevance import (
+    MatchTiers,
+    _text,
+    holding_words,
+    query_phrase,
+    query_terms,
+)
 from data_aggregator_mcp.models import DataResource, Taxon
 
 _ORGANISM = FacetGroup(
@@ -123,3 +129,45 @@ def test_a_hit_without_a_description_is_read_from_its_other_fields_alone() -> No
     # Control: a description is read between the title and the subjects.
     hit = _rec("Soil moisture", description="Sahel plots", subjects=["drought"])
     assert _text(hit) == " soil moisture sahel plots drought "
+
+
+def test_a_word_with_a_combining_accent_is_one_word_in_either_unicode_form() -> None:
+    """A "Müller" written as ``u`` + U+0308 (NFD, as macOS file names and some exports
+    write it) is the same word as the precomposed "Müller" (NFC) a query is typed in.
+    Read with the accent as a word break, the NFD title was the words "mu" and "ller":
+    the query named nothing in it, and "ller" named it as a whole word."""
+    nfd = "Müller lab field notes"
+    nfc = "Müller lab field notes"
+    assert MatchTiers("Müller", []).score(_rec(nfd)) == (0, 1, 1, 1)
+    assert MatchTiers("Müller", []).score(_rec(nfc)) == (0, 1, 1, 1)
+    assert MatchTiers("ller", []).score(_rec(nfd)) == (0, 0, 0, 0)
+    # A mark with no precomposed form (the dot casefolding leaves on Turkish "İ") is part
+    # of its word too: "stanbul" is not a word of "İstanbul".
+    assert MatchTiers("stanbul", []).score(_rec("İstanbul")) == (0, 0, 0, 0)
+    assert MatchTiers("İSTANBUL", []).score(_rec("İstanbul")) == (0, 1, 1, 1)
+    # Positive controls: punctuation still breaks words, and the same form still matches.
+    assert MatchTiers("Müller", []).score(_rec("(Müller), lab")) == (0, 1, 1, 1)
+    assert MatchTiers("lab", []).score(_rec(nfd)) == (0, 1, 1, 1)
+    assert query_terms("Müller") == query_terms("Müller") == ["müller"]
+
+
+def _holding(names: list[str], words: dict[str, set[str]], terms: list[str]) -> list[str]:
+    return holding_words(names, lambda n, t: t in words[n], terms, some_words=True)
+
+
+def test_hits_holding_words_as_rare_keep_their_order() -> None:
+    """Rarity was a sum of float logs, so word sets as rare by the documented measure
+    did not tie: "x" held by 1 hit and "y" by 10 is as rare as "a" by 2 and "b" by 5,
+    but log 1 + log 10 rounds above log 2 + log 5, and the {a, b} hit jumped the {x, y}
+    hit listed before it."""
+    words = {"xy": {"x", "y"}, "ab": {"a", "b"}, "a0": {"a"}}
+    words |= {f"b{i}": {"b"} for i in range(4)} | {f"y{i}": {"y"} for i in range(9)}
+    terms = ["x", "y", "a", "b", "z"]
+    rest = [n for n in words if n not in ("xy", "ab")]
+    assert _holding(["xy", "ab", *rest], words, terms)[:2] == ["xy", "ab"]
+    assert _holding(["ab", "xy", *rest], words, terms)[:2] == ["ab", "xy"]
+    # Positive control: a rarer pair still comes first, whichever was listed first.
+    words["ab"] = {"a", "x2"}
+    words["x2"] = {"x2"}  # "x2" held by 2 hits, "a" by 2: rarer than {x, y}
+    for order in (["xy", "ab", *rest, "x2"], ["ab", "xy", *rest, "x2"]):
+        assert _holding(order, words, [*terms, "x2"])[:2] == ["ab", "xy"]

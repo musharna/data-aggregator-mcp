@@ -217,3 +217,77 @@ async def test_a_body_that_is_not_an_entry_is_retried_then_an_outage(call, body)
         out = await call(c, "uniprot:P01308")
     rec = out[1][0] if call is uniprot.search else out
     assert (rec.id, rec.title) == ("uniprot:P01308", "Insulin")
+
+
+@pytest.mark.parametrize(
+    ("header", "total"),
+    [
+        ([(b"x-total-results", b"1887")], 1887),  # positive control: the corpus count
+        ([], 1),  # absent: the page length
+        ([(b"x-total-results", b"")], 1),
+        ([(b"x-total-results", b"1,887")], 1),
+        # Latin-1 superscripts are digits to str.isdigit but not to int(): the header
+        # check passed and int() raised a bare ValueError out of search.
+        ([(b"x-total-results", "²".encode())], 1),
+        ([(b"x-total-results", b"\xb2")], 1),
+        ([(b"x-total-results", "1²".encode())], 1),
+    ],
+    ids=["count", "absent", "empty", "comma", "utf8-superscript", "latin1-superscript", "mixed"],
+)
+async def test_a_hit_count_int_cannot_read_falls_back_to_the_page_length(header, total):
+    server = _Server(httpx.Response(200, json={"results": [_ENTRY]}, headers=header))
+    async with server.client() as c:
+        got, recs = await uniprot.search(c, "insulin")
+    assert (got, [r.id for r in recs]) == (total, ["uniprot:P01308"])
+
+
+_TREMBL = {
+    "primaryAccession": "A0A123",
+    "entryType": "UniProtKB unreviewed (TrEMBL)",
+    "proteinDescription": {"submissionNames": [{"fullName": {"value": "Uncharacterized"}}]},
+}
+
+
+async def test_a_row_that_is_not_an_entry_is_dropped_not_the_page(caplog):
+    """One malformed row in a page of 25 made the whole page an outage, retried, and every
+    good row was lost with it. The row is dropped and logged; the rest of the page is
+    answered on the first try. Positive control: a page none of whose rows is an entry is
+    still retried, then an outage (``test_a_body_that_is_not_an_entry_...`` above)."""
+    rows = [_ENTRY, {}, 1, {**_ENTRY, "organism": "Homo sapiens"}, _TREMBL, None]
+    server = _Server(httpx.Response(200, json={"results": rows}, headers={"x-total-results": "40"}))
+    with caplog.at_level("WARNING", logger="data_aggregator_mcp.uniprot"):
+        async with server.client() as c:
+            total, recs = await uniprot.search(c, "insulin")
+    assert (total, [r.id for r in recs]) == (40, ["uniprot:P01308", "uniprot:A0A123"])
+    assert [r.title for r in recs] == ["Insulin", "Uncharacterized"]
+    assert len(server.requests) == 1  # answered, not retried
+    (warning,) = [r for r in caplog.records if r.name == "data_aggregator_mcp.uniprot"]
+    assert warning.getMessage().startswith("UniProt search dropped 4 of 6 rows that are not ")
+    all_bad = _Server(httpx.Response(200, json={"results": [{}, None]}))
+    async with all_bad.client() as c:
+        with pytest.raises(UpstreamUnavailableError, match="unparseable 200 body"):
+            await uniprot.search(c, "insulin")
+    assert len(all_bad.requests) == uniprot.MAX_RETRIES
+
+
+@pytest.mark.parametrize(
+    ("targets", "now"),
+    [
+        (["P2", "P3"], "; now uniprot:P2, uniprot:P3"),  # positive control
+        ([None, "P2"], "; now uniprot:P2"),  # was "uniprot:None, uniprot:P2"
+        (["", "P2", ""], "; now uniprot:P2"),  # was "uniprot:, uniprot:P2, uniprot:"
+        (["P2", "P3", "P2"], "; now uniprot:P2, uniprot:P3"),
+        ([None, ""], ""),  # was "; now uniprot:None, uniprot:"
+    ],
+)
+async def test_the_inactive_message_names_only_real_targets_once(targets, now):
+    """``_is_inactive_stub`` admits a null target (``_text``), and the message printed it
+    as ``uniprot:None``: an id that names no entry, offered as where the entry went."""
+    stub = {
+        "entryType": "Inactive",
+        "inactiveReason": {"inactiveReasonType": "MERGED", "mergeDemergeTo": targets},
+    }
+    async with _Server(httpx.Response(200, json=stub)).client() as c:
+        with pytest.raises(NotFoundError) as err:
+            await uniprot.resolve(c, "uniprot:P1")
+    assert str(err.value) == f"[NotFoundError] UniProtKB entry P1 is inactive (MERGED){now}"

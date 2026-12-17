@@ -12,8 +12,10 @@ from __future__ import annotations
 
 import asyncio
 import ipaddress
+import itertools
 import os
 import socket
+import sys
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -205,6 +207,71 @@ async def test_an_approval_lasts_strictly_less_than_the_window(guard_on, monkeyp
     assert egress._approved == {"8.8.8.8": 1030.0}
 
 
+async def test_a_lapsed_approval_is_dropped_not_kept_forever(guard_on, monkeypatch) -> None:
+    """The cache is keyed by host, and a record (or a redirect it answers with) picks
+    the host. An approval that had lapsed was only ever overwritten by a new check of
+    the same host, never removed, so every distinct name a long-running server was
+    sent to stayed in memory for the life of the process: a thousand hosts approved
+    once were a thousand entries an hour later. Lapsed entries are dropped when the
+    next approval is recorded; live ones stay and are still served from the cache."""
+    loop = asyncio.get_running_loop()
+    clock = [1000.0]
+    monkeypatch.setattr(loop, "time", lambda: clock[0])
+    calls = _spy_resolver(monkeypatch, answer=["8.8.8.8"])
+
+    for i in range(1000):
+        await egress.assert_public_url(f"http://h{i}.example/a.csv", what="probe")
+    assert len(egress._approved) == 1000
+    # Positive control: inside the window an approval is kept and answers from the cache.
+    clock[0] = 1000.0 + egress._APPROVAL_TTL_S - 0.001
+    await egress.assert_public_url("http://h0.example/a.csv", what="probe")
+    assert len(calls) == 1000, "a live approval was not served from the cache"
+
+    clock[0] = 1000.0 + egress._APPROVAL_TTL_S
+    await egress.assert_public_url("http://fresh.example/a.csv", what="probe")
+    assert egress._approved == {"fresh.example": 1030.0}, "lapsed approvals were kept"
+
+
+async def test_approvals_recorded_from_many_threads_at_once_all_land(guard_on) -> None:
+    """Real threads, no stub: the sync hook records approvals from ``operate``'s worker
+    threads while the event loop records its own. The sweep took the oldest entry with
+    ``next(iter(_approved))``, an iterator built and then advanced, and another thread
+    adding a host between the two raised "dictionary changed size during iteration" out
+    of the guard, failing a fetch of a public URL. Measured before the fix: 7 of 8
+    threads died this way, on every run. The switch interval is shortened so threads
+    interleave inside the sweep often enough to see it."""
+    errors: list[str] = []
+    counter = itertools.count()
+
+    def approve_many() -> None:
+        try:
+            for _ in range(5000):
+                i = next(counter)
+                # timestamps climb, so each call's sweep finds lapsed hosts to drop
+                egress._remember(f"h{i}.example", float(i // 50))
+        except RuntimeError as exc:
+            errors.append(repr(exc))
+
+    interval = sys.getswitchinterval()
+    sys.setswitchinterval(1e-6)
+    try:
+        threads = [threading.Thread(target=approve_many) for _ in range(8)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+    finally:
+        sys.setswitchinterval(interval)
+    assert errors == [], errors
+    # Positive control: the cache is still a working cache. Approvals inside the window
+    # are present, and one approval recorded a window after the newest sweeps them all.
+    newest = max(egress._approved.values())
+    assert newest == float((5000 * 8 - 1) // 50)
+    later = newest + egress._APPROVAL_TTL_S
+    egress._remember("fresh.example", later)
+    assert egress._approved == {"fresh.example": later}
+
+
 # --- the request hook ----------------------------------------------------------------
 
 
@@ -258,6 +325,71 @@ async def test_a_refused_url_is_never_connected_to(guard_on, monkeypatch) -> Non
             assert hits == ["/secret.csv"]
     finally:
         srv.shutdown()
+
+
+# --- the sync hook (operate's worker threads) ----------------------------------------
+
+
+async def test_the_sync_hook_checks_every_request_through_a_sync_client(
+    guard_on, monkeypatch
+) -> None:
+    """Real execution: ``sourceio`` reads operate's source through an ``httpx.Client`` in
+    a worker thread, with ``enforce_on_request_sync`` as its hook. Through such a client
+    a request to a listener on 127.0.0.1 is refused with the guard's text and the
+    listener sees nothing; with the operator opt-out the same request reaches it."""
+    hits: list[str] = []
+
+    class _Target(BaseHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+
+        def do_GET(self):
+            hits.append(self.path)
+            self.send_response(200)
+            self.send_header("Content-Length", "4")
+            self.end_headers()
+            self.wfile.write(b"a,b\n")
+
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), _Target)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    url = f"http://127.0.0.1:{srv.server_address[1]}/secret.csv"
+
+    def get(target: str) -> httpx.Response:
+        with httpx.Client(event_hooks={"request": [egress.enforce_on_request_sync]}) as client:
+            return client.get(target)
+
+    try:
+        with pytest.raises(ValidationError) as exc:
+            await asyncio.to_thread(get, url)
+        assert str(exc.value) == _refusal("request", "127.0.0.1", "127.0.0.1", url)
+        assert hits == [], "a refused URL was connected to"
+        # The hook passes a public address, judged on the worker's own loop.
+        await asyncio.to_thread(
+            egress.enforce_on_request_sync, httpx.Request("GET", "http://8.8.8.8/")
+        )
+        assert "8.8.8.8" in egress._approved
+
+        monkeypatch.setenv(egress.ALLOW_PRIVATE_ENV, "1")
+        resp = await asyncio.to_thread(get, url)
+        assert resp.status_code == 200 and resp.content == b"a,b\n"
+        assert hits == ["/secret.csv"]
+    finally:
+        srv.shutdown()
+        srv.server_close()
+
+
+async def test_the_sync_hook_on_a_running_loop_raises_rather_than_skip(guard_on) -> None:
+    """On a thread that runs a loop the sync hook cannot start its own, and skipping the
+    check there would pass a private URL; it raises instead, naming the async hook."""
+    private = httpx.Request("GET", "http://127.0.0.1:9/a.csv")
+    with pytest.raises(RuntimeError) as exc:
+        egress.enforce_on_request_sync(private)
+    assert str(exc.value) == (
+        "enforce_on_request_sync called on a running event loop; hook an async client"
+    )
+    # Control: off the loop, the same request reaches the guard and is refused by it.
+    with pytest.raises(ValidationError, match="non-public address 127.0.0.1"):
+        await asyncio.to_thread(egress.enforce_on_request_sync, private)
 
 
 # --- live: real public DNS -----------------------------------------------------------
