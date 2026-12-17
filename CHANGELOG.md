@@ -51,6 +51,17 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **`search(understand=true)` no longer fails on an out-of-range confidence.** A
+  model answering `confidence` as an integer too long for a float (past about
+  1.8e308) raised `OverflowError` out of the rewrite and failed the whole search.
+  It is now clamped to 1 (or 0 when negative) like any other number outside [0, 1].
+- **`search(understand=true)` keeps your query when the model's rewrite has no
+  words in it.** A `keyword_core` of only punctuation, symbols or invisible
+  characters (a lone `"`, `*`, a zero-width space) replaced the query, and a lone
+  quote was then dropped as unbalanced, so every source was searched for the
+  empty string. Such a core is now ignored, as a missing one is, and your query is
+  searched; the rest of the rewrite still applies. `multi_query=true` likewise
+  drops a variant with no letter or digit instead of searching it.
 - **`scripts/eval_multi_query.py` no longer reports a lift it did not measure.** When
   the LLM expansion failed, search fell back to the single query and said so in
   `errors['multi_query']`; the harness ignored it and counted the row as a measured
