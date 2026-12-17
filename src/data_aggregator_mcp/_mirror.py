@@ -21,8 +21,10 @@ element type and shared with multi-db adapters; everything here is specific to
 
 from __future__ import annotations
 
+import hashlib
 import itertools
 import re
+import unicodedata
 from collections.abc import Callable
 
 from data_aggregator_mcp import sources
@@ -56,7 +58,7 @@ def dedup_by_doi(resources: list[DataResource]) -> list[DataResource]:
     so the fetchable copy survives regardless of encounter order; ties keep the first seen.
     Records without a DOI are always kept.
     """
-    return _dedup_by(resources, lambda r: r.doi.casefold() if r.doi else None)
+    return _dedup_by(resources, lambda r: _doi_key(r.doi))
 
 
 # A record linked to another DOI by one of these is a copy of that deposit: figshare's
@@ -65,6 +67,18 @@ def dedup_by_doi(resources: list[DataResource]) -> list[DataResource]:
 # collapses less, never two deposits into one.)
 _SAME_DEPOSIT_RELS = ("is_identical_to", "is_version_of")
 _DOI_PREFIX = re.compile(r"^(?:https?://(?:dx\.)?doi\.org/|doi:)", re.IGNORECASE)
+
+
+def _doi_key(doi: str | None) -> str | None:
+    """``"doi:<doi>"`` with the resolver or ``doi:`` prefix and surrounding blanks taken
+    off and the case folded, so one DOI written two ways is one key; None when nothing
+    is left. A blank ``relatedIdentifier`` (DataCite keeps any non-empty one) or a bare
+    resolver URL names no deposit: keyed as ``"doi:"`` it made every such record on a
+    page one deposit, and all but one of them were dropped."""
+    bare = _DOI_PREFIX.sub("", (doi or "").strip()).strip()
+    return "doi:" + bare.casefold() if bare else None
+
+
 # A sequencing run's study accession: SRA, ENA and DDBJ number studies SRP, ERP and DRP.
 _STUDY_ACCESSION = re.compile(r"^[SED]RP\d+\Z")
 # A Metabolomics Workbench study: the mwb source and OmicsDI's copy of it share no DOI,
@@ -85,12 +99,12 @@ def deposit_key(r: DataResource) -> str | None:
     of 50 hits on runs of one SRA study and 6 on second and third copies of three
     deposits, while three keyed studies waited just past it."""
     for link in r.links:
-        if link.rel in _SAME_DEPOSIT_RELS and link.target_id:
-            return "doi:" + _DOI_PREFIX.sub("", link.target_id.strip()).casefold()
+        if link.rel in _SAME_DEPOSIT_RELS and (key := _doi_key(link.target_id)):
+            return key
     if dataset := next((a for a in r.accessions if _MASSIVE_DATASET.match(a)), None):
         return f"study:{dataset}"
-    if r.doi:
-        return "doi:" + r.doi.casefold()
+    if key := _doi_key(r.doi):
+        return key
     if r.kind == "sequencing_run":
         study = next((a for a in r.accessions if _STUDY_ACCESSION.match(a)), None)
         return f"study:{study}" if study else None
@@ -111,7 +125,7 @@ def _rank(r: DataResource, key: str) -> tuple[int, bool]:
     figshare's unversioned DOI and its ``.v1`` among them, so the copy shown for S29
     changed from one search to the next (nightly live, 2026-10-16). Two versions of a
     deposit whose own DOI is absent still go to the first seen."""
-    return fetch_priority(r), r.doi is not None and "doi:" + r.doi.casefold() == key
+    return fetch_priority(r), _doi_key(r.doi) == key
 
 
 def _dedup_by(
@@ -134,16 +148,21 @@ def _dedup_by(
     return [by_key[k] for k in order] + keyless
 
 
-_PUNCT_RE = re.compile(r"[^\w\s]", re.UNICODE)
-_WS_RE = re.compile(r"\s+")
+def _in_word(ch: str) -> bool:
+    """A letter, digit or ``_`` (what ``\\w`` matches), or a combining mark. A mark
+    belongs to the letter it sits on: ``\\w`` does not match it, and read as
+    punctuation it split "é" written decomposed into "e" and a space, and erased the
+    vowel signs that tell Hindi "दिल" from "दाल" (both read "द ल")."""
+    return ch.isalnum() or ch == "_" or unicodedata.category(ch).startswith("M")
 
 
 def normalize_title(title: str) -> str:
-    """Lowercase, drop punctuation, collapse whitespace. Compared for EXACT
-    normalized equality (never substring, never fuzzy) — the conservative
-    content-dedup title key."""
-    lowered = _PUNCT_RE.sub(" ", title.lower())
-    return _WS_RE.sub(" ", lowered).strip()
+    """Lowercase, compose (NFC), drop punctuation, collapse whitespace. Compared for
+    EXACT normalized equality (never substring, never fuzzy) — the conservative
+    content-dedup title key. Composing makes one text written with precomposed or
+    combining accents one key."""
+    text = unicodedata.normalize("NFC", title.lower())
+    return " ".join("".join(ch if _in_word(ch) else " " for ch in text).split())
 
 
 def first_author_name_key(r: DataResource) -> str | None:
@@ -174,10 +193,24 @@ def fingerprint_key(r: DataResource) -> tuple[str, str, int] | None:
     return (title, author, r.year)
 
 
+# The ``algo:hex`` of zero bytes under each algorithm an adapter reports. An empty file (a
+# ``.gitkeep``, an empty README) is in many unrelated deposits, so its checksum is no
+# evidence that two records hold the same data.
+_EMPTY_DIGESTS = frozenset(
+    f"{algo}:{hashlib.new(algo, usedforsecurity=False).hexdigest()}"
+    for algo in ("md5", "sha1", "sha224", "sha256", "sha384", "sha512")
+)
+
+
 def checksums(r: DataResource) -> set[str]:
     """Full ``algo:hex`` checksum strings present on a record's files (byte-level
-    identity signal)."""
-    return {f.checksum for f in r.files if f.checksum}
+    identity signal), leaving out every file that holds no bytes: one declared
+    ``size`` 0 or whose checksum is the empty input's, in either case."""
+    return {
+        f.checksum
+        for f in r.files
+        if f.checksum and f.size != 0 and f.checksum.lower() not in _EMPTY_DIGESTS
+    }
 
 
 def survivor_rank(r: DataResource) -> tuple[bool, bool]:
@@ -202,8 +235,8 @@ def collapse_mirrors(records: list[DataResource]) -> list[DataResource]:
     other members.
 
     A mirror is a copy in ANOTHER repository, so only records of different sources
-    match: two share ANY full ``algo:hex`` file checksum (byte-identical → the same
-    data) OR the same ``fingerprint_key`` (normalized-title + first-author name +
+    match: two share ANY full ``algo:hex`` checksum of a non-empty file
+    (byte-identical → the same data; see ``checksums``) OR the same ``fingerprint_key`` (normalized-title + first-author name +
     year, all present). Title-only or partial matches never match. Matches chain
     (A~B, B~C puts A, B, C in one group).
 

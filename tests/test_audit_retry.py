@@ -501,13 +501,6 @@ async def test_a_refused_re_extraction_leaves_the_earlier_runs_files(tmp_path: P
     assert ((target / "a.csv").read_bytes(), (target / "b.csv").read_bytes()) == (a, b)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=httpx.DecodingError,
-    reason="fetch._download_one maps only TimeoutException/TransportError, so a download "
-    "whose Content-Encoding body cannot be decoded escapes as raw httpx.DecodingError, "
-    "not UpstreamUnavailableError",
-)
 async def test_a_download_that_cannot_be_decoded_fails_typed_and_leaves_no_part(
     tmp_path: Path, real: _Real
 ) -> None:

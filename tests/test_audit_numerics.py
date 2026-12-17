@@ -173,11 +173,6 @@ def test_biostudies_release_date_superscript_digits_is_no_year():
     assert biostudies._normalize_hit(hit).year is None
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="huggingface._normalize guards int() with str.isdigit, so a createdAt "
-    "starting with superscript digits raises ValueError out of search",
-)
 def test_huggingface_created_at_superscript_digits_is_no_year():
     assert huggingface._normalize({"id": "a/b", "createdAt": "2021-03-04T00:00:00Z"}).year == 2021
     assert huggingface._normalize({"id": "a/b", "createdAt": _SUPERSCRIPT_YEAR}).year is None
@@ -205,22 +200,12 @@ async def _datacite_search_years(years: list[object]) -> list[int | None]:
     return [r.year for r in recs]
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="datacite._year guards int() with str.isdigit, so one record whose "
-    "publicationYear is '²⁰²⁰' makes datacite.search raise ValueError for the whole page",
-)
 async def test_datacite_search_survives_a_superscript_publication_year():
     # Positive control: int and digit-string years both read.
     assert await _datacite_search_years([2020, "2021", None]) == [2020, 2021, None]
     assert await _datacite_search_years([2020, "²⁰²⁰"]) == [2020, None]
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="datacite._year accepts a bool as an int (isinstance(True, int)), so "
-    "a record with publicationYear: true is returned with year 1 (pydantic coerces True)",
-)
 async def test_datacite_search_reads_a_boolean_publication_year_as_no_year():
     assert datacite._year(2020) == 2020 and datacite._year("2020") == 2020  # positive control
     assert datacite._year(True) is None

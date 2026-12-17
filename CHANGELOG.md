@@ -51,6 +51,146 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **`scripts/eval_multi_query.py` no longer reports a lift it did not measure.** When
+  the LLM expansion failed, search fell back to the single query and said so in
+  `errors['multi_query']`; the harness ignored it and counted the row as a measured
+  lift of 0, pulling the mean toward zero. Such a row is now marked "not measured" with
+  the reason and left out of the mean, as is a fixture entry with no labels or a
+  malformed one (a string `relevant` was read character by character). A query whose
+  search raises no longer aborts the run and loses every row after it. Rows whose runs
+  reported errors (a source down or rate-limited) list each run's error keys
+  underneath, measured or not; the summary line says how many queries were measured,
+  and prints `n/a` when none were.
+- **Metabolomics Workbench search finds hyphenated and quoted terms.** A query
+  term of several words ("COVID-19", "single-cell", `"heat stress"`) was sent to
+  the Workbench's title search as its words joined by a space, a substring no
+  title writing "COVID-19" or "Heat-stress" holds, so those studies were never
+  fetched and `mwb` answered 0. Each term's search now sends its longest word,
+  and the term is still required whole of every study kept. The any-word fill
+  sends every term's, short ones too, so a study naming only "LC-MS" of
+  "LC-MS liver" is in it. A study whose
+  `license` field is blank or "-" no longer reads as disagreeing with its
+  `license_url`: the URL's license is reported. When one word's title search
+  fails, the others are cancelled instead of running on after the search has
+  returned its error.
+- **An `LLM_API_BASE` with a query or a fragment reaches `/chat/completions`.** The
+  endpoint path was appended to the whole base, so it went into the query (Azure
+  OpenAI's `?api-version=`) or the fragment, and `search(understand=true)` and
+  `multi_query=true` posted to the base path and got no answer. The path now goes on
+  the base's path, the query is kept and the fragment dropped. An empty `LLM_MODEL`
+  now means the documented default, `gpt-4o-mini`, as an empty `LLM_API_BASE`
+  already meant unset; `"model": ""` was sent before.
+- **The egress guard's approval cache no longer grows for the life of the server.**
+  It remembers a host it judged public for 30 seconds, but a lapsed approval was
+  only ever replaced by a new check of the same host, never removed, so every
+  distinct host a record or a redirect named stayed in memory until the process
+  exited. Lapsed approvals are now dropped when the next one is recorded.
+- **`operate` head and sql keep every column of a result whose names repeat.** Each
+  row maps column names to values, so `SELECT 1 AS x, 2 AS x` answered `{"x": 2}` and
+  a self-join (`SELECT * FROM data a JOIN data b ...`) answered rows holding only the
+  right table's values. A repeated name now takes the first `_n` suffix no column
+  holds (`x`, `x_1`), in `columns` and in every row; distinct names are unchanged.
+- **`operate` head and sql answer sources with date, decimal and other typed
+  columns.** Any DATE, TIME, TIMESTAMP, DECIMAL, BLOB, UUID or INTERVAL value failed
+  the whole call with "Object of type date is not JSON serializable" (a CSV with an
+  ISO date column was enough), and a TIMESTAMPTZ failed for want of `pytz`. Each such
+  value now arrives in the form the tool layer sends it (`"2024-01-02"`,
+  `"2024-01-02T03:04:05"`, `"1.50"`, binary as base64), and an INTERVAL, a TIMESTAMPTZ
+  or a nanosecond TIMESTAMP as DuckDB's exact text for it, inside lists, structs and
+  maps too; `columns` still names the DuckDB type. Numbers, text,
+  booleans, lists and structs of them are unchanged.
+- **`operate` peek profiles a file with an infinity in a numeric column.** DuckDB
+  fails a whole `SUMMARIZE` when one column's standard deviation is out of range,
+  as it is for any DOUBLE column holding `inf` or values whose squares overflow, so
+  one such column failed the peek of every column. That column now carries DuckDB's
+  message in a new `error` field, its statistics `null`; every other column is
+  profiled as before, and a file with no such column is answered exactly as before.
+- **Search no longer drops hits whose identity link names no DOI.** A DataCite
+  record whose `IsVersionOf` or `IsIdenticalTo` relation held a blank identifier
+  or a bare resolver URL (`https://doi.org/`) was keyed as the deposit `doi:`, so
+  every such record on a page was taken for one deposit and all but one were
+  dropped. Such a link is now ignored and the record is keyed by its own DOI or
+  its next link. A DOI written as a resolver URL is now the same deposit as the
+  bare DOI.
+- **`collapse_mirrors` no longer folds two datasets that each hold an empty
+  file.** Mirrors are matched on any shared file checksum, and an empty file (a
+  `.gitkeep`, an empty README) has the same checksum in every deposit, so two
+  unrelated datasets from different repositories folded into one hit. A file
+  declared 0 bytes, or whose checksum is that of no bytes, no longer counts.
+- **`collapse_mirrors` reads accents and vowel signs as part of a word.** The
+  title and author comparison dropped combining marks as punctuation, so distinct
+  Hindi or Thai titles that differ only in a vowel sign ("दिल" and "दाल") matched
+  and folded, while one title written with precomposed accents by one
+  repository and combining accents by another ("Données") did not. Titles and
+  names are now composed (NFC) and their marks kept.
+- **data.gov: three ways one input broke a search or a resolve.**
+  `resolve("datagov:..")` was sent as `GET /api` and `datagov:.` as `/api/dataset`
+  (`quote()` keeps a dot segment, and the URL layer resolves it), so an answer from
+  either path could be read as a dataset; a dot segment or an empty id is now "not
+  found" and nothing is sent. A licence URL naming opendefinition.org on a host
+  `urlsplit` cannot read (`http://[x]/...`) failed the whole search page with a bare
+  `ValueError`; the licence id is now read as text, and the rest of the page is
+  returned. A search cursor upstream answers twice made the cursor walk send it
+  forever (until the router's 20 s stream deadline reported data.gov down); the walk
+  now ends there, keeps what it read and logs the repeat.
+- **A Creative Commons restriction written as two words is no longer dropped.**
+  "Creative Commons Attribution Non Commercial 4.0", "… No Derivatives 4.0" and
+  "… Share Alike 4.0" were read as plain `CC-BY-4.0`, so `resolve(use="commercial")`
+  answered `ALLOW` for NonCommercial data, `modify` answered `ALLOW` for NoDerivatives
+  data, and `redistribute` missed the ShareAlike obligation. Each element is now
+  recognized however its words are joined (a space, a hyphen, U+2011, or nothing).
+- **A licence verdict no longer says a stated version is missing.** A Creative Commons
+  licence stated with a version CC issued only as a port (`CC BY-SA 2.1 JP`) or never
+  issued (`CC BY 5.0`) was reported as "licence stated as CC-BY-SA but with no
+  version". It now reads as stated but not recognized, quoting the licence. The
+  verdict was and stays `REVIEW`.
+- **A record whose licence field holds only whitespace takes its source's blanket
+  licence.** The verdict already called such a licence "not stated", but the source's
+  published default (CC0 for an archive that dedicates every record) applied only to
+  an empty or absent field, so a field holding a space was answered `REVIEW`
+  "defaults to all-rights-reserved". It is now assessed from the source's policy, as
+  an empty field is.
+- **One odd file in a record no longer fails the whole `fetch`.** A file name
+  holding a NUL byte failed with a bare `ValueError` and one over 255 bytes (a long
+  CJK dataset title on CELLxGENE) with `OSError: File name too long`, each cancelling
+  every other download. The first is now listed in `skipped`; the second lands
+  under a name shortened to fit, keeping its extension. A record declaring a
+  `shake_128` / `shake_256` checksum failed with a bare `TypeError`; the file is now
+  listed in `unverified`, like any algorithm the server cannot compute.
+- **`fetch` no longer overwrites a deposit's `.dataresource.json` with its own.** A
+  file of that name was downloaded to the path the provenance sidecar is then written
+  to, so `paths` returned the sidecar as the file. Such a file is now saved as
+  `.dataresource~<hash>.json`.
+- **The provenance sidecar is written as UTF-8.** It was written in the locale's
+  encoding, so under an ASCII locale or a Windows code page a record with a
+  non-ASCII title failed after every file had downloaded.
+- **`fetch` reports an unreadable response as its own error.** A body that is not
+  the `Content-Encoding` it declares, or a redirect loop, left `fetch` as a raw
+  httpx exception; it is now an `UpstreamUnavailableError` naming the file and URL.
+- **The login-page guard reads a media type in any case or with parameters.**
+  `Application/PDF` or `application/pdf; charset=binary` (data.gov passes a
+  publisher's `mediaType` through as written), or a page starting with a byte-order
+  mark, let an HTML page served in place of a PDF or XML file through as the file.
+- **One DataCite record with an unreadable publication year no longer fails the
+  whole DataCite page.** A `publicationYear` written in superscript digits, or a
+  digit string past Python's 4,300-digit `int()` limit, raised `ValueError`, and
+  the search reported DataCite as failed (`errors["datacite"]`) with every other
+  hit on that page lost. Such a record now comes back with `year` unset, as does
+  one whose year is not a four-digit `YYYY` (`"20201"`) or is JSON `true`, which was
+  read as the year 1.
+- **`resolve` no longer lets a `.` or `..` in a DOI step out of DataCite's DOI
+  lookup.** The DOI is the request path, and the HTTP client collapses those
+  segments: `datacite:../dois/10.5061/x` (or a bare `10.1/../../dois/10.5061/x`)
+  returned the record of a different DOI, and `datacite:`, `../clients` and the like
+  asked another DataCite endpoint and were reported as a DataCite outage. They are
+  now `NotFoundError` ("DataCite has no DOI ...") with no request sent; a DOI whose
+  dots sit inside a segment (`10.1/..a`) is asked as before.
+- **An OSF record removed while `resolve` read it keeps its DataCite record.**
+  `resolve` lists an OSF node's files and then asks OSF what that list leaves out.
+  A node OSF stopped serving between the two calls failed the whole resolve with
+  `NotFoundError` for a DOI DataCite holds; it now resolves with the files already
+  listed, and `truncated["files"]` says what the listing leaves out could not be
+  checked, and why.
 - **Whole-value patterns end in `\Z`, not `$`.** Without MULTILINE, `$` also
   matched before a trailing newline, so `biostudies.search(collection=
   "ArrayExpress\n")` passed the accession gate and failed with httpx's
@@ -357,6 +497,23 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `literature` search reported `literature/openaire` as failed and every
   `openaire:` id failed to resolve. The adapter now calls v2, which serves the
   same records, paging limits and errors.
+- **An OpenAIRE abstract keeps the text beside a `<` or `>`.** Markup was
+  stripped as anything from a `<` to the next `>`, so "p < 0.05 when dose > 2"
+  read as "p 2". Only a real tag (`<` then a letter, `!` or `?`) is stripped
+  now. An abstract of markup alone is no description (was `""`), and an empty
+  first description no longer hides the one written after it.
+- **One OpenAIRE hit with an odd date no longer fails the whole search page.**
+  A `publicationDate` in superscript digits ("²⁰¹²") raised a bare
+  `ValueError` that sank every hit on the page; that hit now has no year.
+- **`openaire:.` and `openaire:..` are unroutable ids, not an OpenAIRE outage.**
+  The id was sent as a path segment the URL drops, so the request reached
+  another endpoint, failed three times and reported OpenAIRE as unreachable.
+  Nothing is sent now and `resolve` says the id is unroutable.
+- **An OpenAIRE search with a page size below 1 or a negative offset is
+  refused.** Size 0 raised a bare `ZeroDivisionError`; a negative size or
+  offset was sent upstream as `pageSize=-1` or `page=0`. Each is now a
+  `ValidationError` and nothing is sent. A negative hit count in an answer is
+  read as a malformed answer, not passed on as the total.
 - **`literature.search` and `literature.search_subsource` refuse bad input with
   `ValidationError`.** Called directly (the MCP `search` tool never sends these), a
   negative `size` or `offset` went to PubMed and OpenAIRE as `retmax=-1`,
@@ -414,6 +571,27 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `ValidationError`. Each is now retried, then reported as `UpstreamUnavailableError`
   naming the CELLxGENE call. Search still drops a row that is not an object or names
   no collection.
+- **A Dryad file list counts each file once.** The check that a file list is complete
+  compared the number of entries read with Dryad's file count, so a page served
+  twice under two links stood in for a page never read, and the record listed one
+  file twice and another not at all. A file listed again is now listed once, and a
+  list that then falls short of Dryad's count is reported as incomplete.
+- **A Dryad error answer is no longer read as "no files".** Any Dryad answer with a
+  `message` and no links was taken for Dryad's answer for a dataset it will not show,
+  so an error such as `{"message": "Internal Server Error"}` resolved with an empty
+  file list. That answer also names the dataset; one that does not is now retried,
+  then reported as a malformed answer.
+- **A Dryad file is named only by an ASCII file number.** A file link of
+  `/api/v2/files/٣٥` (any Unicode digit) was accepted and listed with the download
+  URL `…/file_stream/٣٥`; it is now refused as a malformed answer.
+- **One odd Hugging Face record no longer breaks the search page or the resolve.** A
+  file name holding a lone surrogate (JSON `"\ud800"`), which no URL can carry, and a
+  `createdAt` starting with non-ASCII digits (`²⁰²²`) each escaped as a bare
+  `UnicodeEncodeError` or `ValueError` that lost every other hit. The file is now
+  left out and named in the record's `truncated.files`; the year is left empty. An
+  empty licence (a `license:` tag, or `""` first in the card's list) no longer hides
+  the licence after it, and a download or like count of `true` or `false` is no
+  longer read as 1 or 0.
 - **A Kaggle id whose slug is `.` or `..` is refused, not sent.** httpx resolves dot
   segments in a path, so `resolve("kaggle:owner/..")` asked Kaggle for
   `/api/v1/datasets/view` and `kaggle:owner/.` for `/view/owner`: endpoints that are
@@ -601,6 +779,21 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   was not a JSON object or held no usable variant, and a non-http `LLM_API_BASE`
   looked the same as none set. They now name the cause and the endpoint's error, with
   the key redacted if the endpoint echoes it.
+- **A failed OSF resolve stops its other requests.** `osf:<guid>` lists a node's files
+  and its component and storage lists at once. When one failed (a 401 on the files, an
+  outage, a list OSF does not have), the error reached the caller while the others ran
+  on, and their requests and retries went on after it. They are now cancelled before the
+  error is raised.
+- **A blank OSF name is no creator, licence or subject.** An OSF search hit took an
+  empty or whitespace-only contributor name as a creator, and both search and resolve
+  took a whitespace-only licence name as the licence and a whitespace-only keyword or
+  tag as a subject. They are now left out, as an empty name on a resolved record
+  already was; a contributor whose user name is blank is named by the name given on
+  the project, as with an empty one.
+- **An OSF id holding a non-ASCII letter is malformed.** `osf:` ids and OSF DOIs were
+  lower-cased before they were checked, and Python lower-cases the Kelvin sign (U+212A)
+  to an ASCII `k`, so an id written with that sign where a `K` belongs resolved the
+  project with a `k` there. Only ASCII letters and digits now make a guid.
 - **A MetaboLights hash entry that is not a sha256 no longer fails its file's
   download.** Any non-empty string in a study's `HASHES/metadata_sha256.json` became
   the file's `sha256:` checksum: a placeholder, another algorithm's digest, a padded
@@ -639,6 +832,19 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Security
 
+- **A licence URL on another host no longer passes as a Creative Commons, Open Data
+  Commons or Open Government licence.** The host check passed when the steward's
+  domain appeared anywhere in the licence text, and the licence was then read from the
+  whole text, so `https://evil.example.com/licenses/by/4.0/ creativecommons.org` came
+  back `CC-BY-4.0` and `ALLOW` for every use. A steward-shaped piece of another URL also
+  counted as a host when the scanner stopped short of it at `,`, `;`, `)`, `]`, `\`, a
+  port, or a letter, digit or `_` that continues the host
+  (`https://evil.example.com/x,creativecommons.org/licenses/by/4.0/`,
+  `https://écreativecommons.org/…`, `evil.example.com:creativecommons.org/…`,
+  `evil.example.com(creativecommons.org/…`). A licence is now read only from the path of
+  a URL whose own host is the steward's, and a URL counts only when it stands on its
+  own: at the start, or after whitespace or an opening quote, bracket or `:`, with no
+  other URL earlier in the same whitespace-free run.
 - **`operate`'s `head`, `sql` and `peek` stop downloading a source at the 100 MB
   ceiling.** The ceiling was checked against the size the server declares, and the
   download that followed had no limit, so a source that declared no size, or whose

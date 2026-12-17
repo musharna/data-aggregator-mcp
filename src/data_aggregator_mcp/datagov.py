@@ -40,10 +40,11 @@ breadth (government / economic / climate / civic data), not cross-source collaps
 
 from __future__ import annotations
 
+import logging
 import os
 from collections.abc import Mapping
 from pathlib import PurePosixPath
-from urllib.parse import quote, urlsplit
+from urllib.parse import quote
 
 import httpx
 
@@ -73,6 +74,11 @@ _ACCEPT_JSON = {"Accept": "application/json"}
 _KEY_HEADER = "X-Api-Key"
 # A slug or UUID is one path segment: quote() escapes "/" too.
 _SEGMENT_SAFE = ""
+# ...but not "." or "..", which the URL layer resolves as dot segments (RFC 3986 5.2.4),
+# so neither (nor the empty id) stays a segment under the dataset path.
+_NOT_A_SEGMENT = {"", ".", ".."}
+
+logger = logging.getLogger(__name__)
 
 # Licence URLs of the form http://www.opendefinition.org/licenses/<id> end in a CKAN
 # license_id that normalize_spdx does not recognize; these map unambiguously to a
@@ -153,8 +159,12 @@ def _license(dcat: dict) -> str | None:
     if not url:
         return None
     url = url.strip()
-    if _OPENDEFINITION in url.lower():
-        lid = PurePosixPath(urlsplit(url).path).name.lower()
+    _, marker, rest = url.lower().partition(_OPENDEFINITION)
+    if marker:
+        # The id is the path segment after the marker. Read as text, not by parsing the
+        # URL: urlsplit raises ValueError on a host it cannot read ("http://[x]/...").
+        path = rest.partition("?")[0].partition("#")[0]
+        lid = PurePosixPath(f"/{path}").name
         return _LICENSE_ID_SPDX.get(lid) or normalize_spdx(lid)
     return normalize_spdx(url)
 
@@ -241,6 +251,7 @@ async def search(
     hits: list[dict] = []
     seen: set[str] = set()
     cursor: dict[str, str] = {}
+    sent: set[str] = set()
     more = False
     while len(hits) < want:
         params = {"q": query, "per_page": str(_WALK_PAGE), **cursor}
@@ -261,8 +272,16 @@ async def search(
                 hits.append(hit)
         # An empty page ends the walk even if it carries a cursor.
         more = bool(page) and bool(body.get("after"))
+        if more and body["after"] in sent:
+            # A cursor already sent can only return a page already read: the walk would
+            # repeat forever. No further record is reachable, so none is promised.
+            logger.warning(
+                "data.gov search cursor %.80r was already sent; walk ended", body["after"]
+            )
+            more = False
         if not more:
             break
+        sent.add(body["after"])
         cursor = {"after": body["after"]}
     total = len(hits) + int(more)
     return total, [compact(_normalize(h)) for h in hits[offset:want]]
@@ -272,6 +291,8 @@ async def resolve(client: httpx.AsyncClient, resource_id: str) -> DataResource:
     """One dataset by catalog slug (the ``datagov:`` id; CKAN-era names still resolve)
     or by catalog dataset UUID. The lookup is an exact term match upstream."""
     ident = local_id(resource_id, "datagov")
+    if ident in _NOT_A_SEGMENT:
+        raise NotFoundError(f"data.gov has no dataset {ident!r}")
     base, dataset_path, headers = _api()
     body = await _http.request_json(
         client,

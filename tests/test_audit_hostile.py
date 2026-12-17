@@ -313,15 +313,6 @@ async def test_resolve_refuses_an_unroutable_id_naming_it():
     assert rec.urls == ["https://zenodo.org/api/records/7"]
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason=(
-        "_http.doi_path keeps '.'/'..' path segments; httpx normalizes them, so "
-        "resolve('datacite:10.1234/../../providers') GETs api.datacite.org/providers and "
-        "'10.1234/./x' asks DataCite about a different DOI, 10.1234/x"
-    ),
-)
 async def test_a_doi_with_dot_segments_is_asked_about_as_written():
     rec = _Recorder(status=404)
     async with rec.client() as client:
@@ -574,15 +565,6 @@ async def test_fetch_refuses_a_non_http_file_url_naming_the_scheme(tmp_path):
     assert Path(out.paths[0]).read_bytes() == b"x"
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=ValueError,
-    reason=(
-        "fetch._relative_path scrubs '..' and roots but not NUL: an uploader file name "
-        "'a\\x00b.csv' escapes fetch_files as a bare ValueError ('embedded null character') "
-        "after the download, and sinks the record's other files with it"
-    ),
-)
 async def test_fetch_does_not_crash_on_a_nul_in_an_uploaded_file_name(tmp_path):
     files = [
         FileEntry(name="good.csv", url="https://h.example/g"),
@@ -599,14 +581,6 @@ async def test_fetch_does_not_crash_on_a_nul_in_an_uploaded_file_name(tmp_path):
             assert out.skipped == ["a\x00b.csv"]
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=OSError,
-    reason=(
-        "fetch writes an uploader file name as given: a 300-character name escapes "
-        "fetch_files as a bare OSError(ENAMETOOLONG) and sinks the record's other files"
-    ),
-)
 async def test_fetch_does_not_crash_on_an_overlong_uploaded_file_name(tmp_path):
     long_name = "a" * 300 + ".csv"
     files = [
@@ -780,15 +754,6 @@ def test_licence_checker_quotes_a_hostile_licence_string_bounded_and_on_one_line
     assert license_compat.check("MIT", "commercial").verdict == "ALLOW"
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason=(
-        "license_compat.check applies the source's blanket licence only to a falsy licence: "
-        "a whitespace-only one is reported 'licence not stated' yet REVIEW, not the source "
-        "default's ALLOW"
-    ),
-)
 @pytest.mark.parametrize("blank", ["   ", "\n\t"])
 def test_a_whitespace_only_licence_falls_back_to_the_source_default(blank):
     stated_nothing = license_compat.check(

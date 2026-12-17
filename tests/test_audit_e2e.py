@@ -336,11 +336,6 @@ async def test_fetch_refuses_a_checksum_mismatch_and_an_overdraft_and_leaves_no_
     )
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="fetch writes its .dataresource.json sidecar over a deposited file of that name "
-    "and still lists it in paths",
-)
 async def test_a_deposited_file_named_like_the_sidecar_keeps_its_bytes(
     httpx_mock, tmp_path
 ) -> None:
