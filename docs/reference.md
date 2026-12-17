@@ -196,7 +196,9 @@ first tabular file on the resolved record). Ops:
 - `peek` — per-column profile via DuckDB `SUMMARIZE` (type, null-rate,
   approximate distinct count, min/max, numeric quartiles) **without
   downloading** the file. Like `head`/`sql`, reads the whole file and honors
-  the source-size ceiling.
+  the source-size ceiling. A column DuckDB cannot summarize (the standard
+  deviation of a column holding an infinity is out of range) carries DuckDB's
+  message in `error`, its statistics `null`; the other columns are profiled.
 
 Backed by the Parquet footer reader + DuckDB `httpfs` range reads. `sql` runs in
 a locked-down DuckDB (read-only, local filesystem disabled, single-SELECT

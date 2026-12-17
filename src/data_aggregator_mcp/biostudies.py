@@ -72,6 +72,23 @@ _XREF_TYPES = {"geo", "ena", "arrayexpress", "pride", "biostudies", "sra", "biop
 #: Attribute names carrying a publication DOI, lowercased for lookup.
 _DOI_KEYS = {"doi"}
 
+# ASCII digits only: ``str.isdigit`` also passes superscripts ("²⁰²⁰", which ``int``
+# refuses) and other scripts' digits ("١٢٣٤", which ``int`` reads as 1234).
+_YEAR_RE = re.compile(r"[0-9]{4}")
+_PMID_RE = re.compile(r"[0-9]+")
+
+
+def _count(value: object) -> int | None:
+    """A size or count from the JSON: an int that is not negative, else None. A JSON
+    ``true`` is a Python ``bool``, which ``isinstance(value, int)`` also accepts."""
+    return value if type(value) is int and value >= 0 else None
+
+
+def _year(date: str) -> int | None:
+    """The year an ISO date starts with (four ASCII digits), or None."""
+    m = _YEAR_RE.match(date)
+    return int(m.group()) if m else None
+
 
 def _attrs(node: dict[str, Any]) -> dict[str, str]:
     """Flatten an ``attributes`` list into a name->value dict (last wins)."""
@@ -140,11 +157,10 @@ def _collect_files(
             if not path or path in seen:
                 continue
             seen.add(str(path))
-            size = cur.get("size")
             out.append(
                 FileEntry(
                     name=str(path),
-                    size=int(size) if isinstance(size, int) else None,
+                    size=_count(cur.get("size")),
                     # Escaped as the file-list fetch is: a space made the URL invalid,
                     # and '#', '?' or '%' in a name requested a different path.
                     url=_FILES.format(acc=acc, path=quote(str(path))),
@@ -171,7 +187,7 @@ def _publication(section: dict[str, Any]) -> tuple[str | None, str | None]:
                 pmid = val
         # The Publication subsection's own accno is often the PMID.
         accno = node.get("accno")
-        if not pmid and accno and str(accno).isdigit():
+        if not pmid and accno and _PMID_RE.fullmatch(str(accno)):
             pmid = str(accno)
     return doi, pmid
 
@@ -283,8 +299,8 @@ def _normalize_hit(hit: dict[str, Any]) -> DataResource:
     """Build a compact record from a search hit (no detail call)."""
     acc = str(hit.get("accession") or "")
     release = str(hit.get("release_date") or "")
-    year = int(release[:4]) if release[:4].isdigit() else None
-    views = hit.get("views")
+    year = _year(release)
+    views = _count(hit.get("views"))
     return DataResource(
         id=f"biostudies:{acc}",
         source="biostudies",
@@ -294,7 +310,7 @@ def _normalize_hit(hit: dict[str, Any]) -> DataResource:
         accessions=[acc] if acc else [],
         last_updated=release or None,
         links=[Link(rel="landing_page", target_id=_LANDING.format(acc=acc))],
-        metrics=Metrics(views=int(views)) if isinstance(views, int) else None,
+        metrics=None if views is None else Metrics(views=views),
     )
 
 
@@ -308,7 +324,7 @@ def _normalize_study(body: dict[str, Any], listed: list[Any] | None = None) -> D
 
     title = sec.get("Title") or top.get("Title") or acc
     release = top.get("ReleaseDate") or ""
-    year = int(release[:4]) if release[:4].isdigit() else None
+    year = _year(release)
     organism = [o for o in [sec.get("Organism")] if o]
     collection = top.get("AttachTo")
     study_type = sec.get("Study type")
@@ -385,7 +401,7 @@ async def search(
     page = (offset // capped) + 1 if capped else 1
     url = (
         COLLECTION_SEARCH.format(collection=collection)
-        if collection and _ACC_RE.match(collection)
+        if collection and _ACC_RE.fullmatch(collection)
         else SEARCH
     )
     body = await _get_json(
@@ -405,13 +421,13 @@ async def search(
     # of the page holding `offset`, else a mid-page offset replays consumed rows.
     hits = hits[offset % capped :] if capped else hits
     recs = [compact(_normalize_hit(h)) for h in hits if isinstance(h, dict)]
-    total = (body or {}).get("totalHits")
-    return (int(total) if isinstance(total, int) else len(recs)), recs
+    total = _count((body or {}).get("totalHits"))
+    return (len(recs) if total is None else total), recs
 
 
 async def resolve(client: httpx.AsyncClient, resource_id: str) -> DataResource:
     acc = local_id(resource_id, "biostudies", strip=True)
-    if not _ACC_RE.match(acc):
+    if not _ACC_RE.fullmatch(acc):
         raise NotFoundError(f"malformed BioStudies id {resource_id!r}")
     try:
         body = await _get_json(

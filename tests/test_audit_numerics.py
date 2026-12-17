@@ -161,11 +161,6 @@ def test_omics_year_from_superscript_digits_is_none_not_a_crash():
     assert omics._year_from(_SUPERSCRIPT_YEAR) is None
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="biostudies._normalize_hit guards int() with str.isdigit, so a release_date "
-    "starting with superscript digits raises ValueError out of search",
-)
 def test_biostudies_release_date_superscript_digits_is_no_year():
     ok = biostudies._normalize_hit({"accession": "S-1", "title": "t", "release_date": "2020-01-01"})
     assert ok.year == 2020  # positive control
@@ -173,11 +168,6 @@ def test_biostudies_release_date_superscript_digits_is_no_year():
     assert biostudies._normalize_hit(hit).year is None
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="huggingface._normalize guards int() with str.isdigit, so a createdAt "
-    "starting with superscript digits raises ValueError out of search",
-)
 def test_huggingface_created_at_superscript_digits_is_no_year():
     assert huggingface._normalize({"id": "a/b", "createdAt": "2021-03-04T00:00:00Z"}).year == 2021
     assert huggingface._normalize({"id": "a/b", "createdAt": _SUPERSCRIPT_YEAR}).year is None
@@ -205,22 +195,12 @@ async def _datacite_search_years(years: list[object]) -> list[int | None]:
     return [r.year for r in recs]
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="datacite._year guards int() with str.isdigit, so one record whose "
-    "publicationYear is '²⁰²⁰' makes datacite.search raise ValueError for the whole page",
-)
 async def test_datacite_search_survives_a_superscript_publication_year():
     # Positive control: int and digit-string years both read.
     assert await _datacite_search_years([2020, "2021", None]) == [2020, 2021, None]
     assert await _datacite_search_years([2020, "²⁰²⁰"]) == [2020, None]
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="datacite._year accepts a bool as an int (isinstance(True, int)), so "
-    "a record with publicationYear: true is returned with year 1 (pydantic coerces True)",
-)
 async def test_datacite_search_reads_a_boolean_publication_year_as_no_year():
     assert datacite._year(2020) == 2020 and datacite._year("2020") == 2020  # positive control
     assert datacite._year(True) is None
@@ -271,26 +251,24 @@ def _llm_transport(content: str) -> httpx.MockTransport:
     return httpx.MockTransport(handler)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="query_understanding._clean_float calls float() on an int with no overflow "
-    "guard, so an LLM answering confidence as a 400-digit integer makes rewrite raise "
-    "OverflowError into search",
-)
 async def test_rewrite_survives_an_integer_confidence_too_large_for_a_float(monkeypatch):
+    """``_clean_float`` called float() on an int with no overflow guard, so an LLM answering
+    confidence as a 400-digit integer made rewrite raise OverflowError into search; the
+    int is now clamped before it is converted (#459)."""
     monkeypatch.setenv("LLM_API_BASE", "https://llm.test/v1")
     # Positive control: an in-range integer confidence is clamped to 1.0.
     async with httpx.AsyncClient(
         transport=_llm_transport('{"keyword_core": "rna", "confidence": 5}')
     ) as c:
-        ok = await query_understanding.rewrite(c, "rna please")
-    assert ok is not None and ok.keyword_core == "rna" and ok.confidence == 1.0
+        ok, why = await query_understanding.rewrite(c, "rna please")
+    assert ok is not None and why is None
+    assert ok.keyword_core == "rna" and ok.confidence == 1.0
     # json.loads reads a long digit run as an exact int; float() of it overflows.
     huge = '{"keyword_core": "rna", "confidence": 1' + "0" * 400 + "}"
     async with httpx.AsyncClient(transport=_llm_transport(huge)) as c:
-        out = await query_understanding.rewrite(c, "rna please")
-    assert out is not None and out.keyword_core == "rna"
-    assert out.confidence in (1.0, None)
+        out, why = await query_understanding.rewrite(c, "rna please")
+    assert out is not None and why is None and out.keyword_core == "rna"
+    assert out.confidence == 1.0
 
 
 # --- _relevance.holding_words: accumulation order --------------------------------------

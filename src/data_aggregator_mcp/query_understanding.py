@@ -78,6 +78,17 @@ def _clean_str(value: object) -> str | None:
     return stripped or None
 
 
+def _clean_search(value: object) -> str | None:
+    """``_clean_str`` for a string that is searched in place of, or beside, the user's
+    query: None unless it holds a letter or digit. One of only punctuation, symbols or
+    invisible characters (a lone quote, ``*``, a zero-width space) is no keyword search,
+    and searching it drops the user's own terms."""
+    cleaned = _clean_str(value)
+    if cleaned is None or not any(c.isalnum() for c in cleaned):
+        return None
+    return cleaned
+
+
 def _clean_int(value: object) -> int | None:
     """Coerce to int (accepting a numeric str/float), else None. Never raises."""
     if isinstance(value, bool):  # bool is an int subclass — reject it
@@ -100,8 +111,12 @@ def _clean_float(value: object) -> float | None:
     advisory, uncalibrated confidence axis — bool and non-numeric strings → None."""
     if isinstance(value, bool):  # bool is an int subclass — reject it
         return None
-    if isinstance(value, (int, float)):
-        f = float(value)
+    if isinstance(value, int):
+        # json.loads reads a long integer literal exactly, and float() of one past ~1.8e308
+        # raises OverflowError: clamp the int itself, then convert.
+        return float(max(0, min(1, value)))
+    if isinstance(value, float):
+        f = value
     elif isinstance(value, str):
         try:
             f = float(value.strip())
@@ -128,7 +143,8 @@ async def rewrite(client: httpx.AsyncClient, query: str) -> tuple[ParsedRewrite 
         return None, why
 
     parsed = ParsedRewrite(
-        keyword_core=_clean_str(data.get("keyword_core")),
+        # keyword_core replaces the user's query in the router, so it must be one.
+        keyword_core=_clean_search(data.get("keyword_core")),
         organism=_clean_str(data.get("organism")),
         disease=_clean_str(data.get("disease")),
         tissue=_clean_str(data.get("tissue")),
@@ -174,12 +190,12 @@ async def expand(
     via the configured LLM endpoint (A2.P2 multi-query recall expansion).
 
     The prompt demands genuinely diverse reformulations (different facets/synonyms/framings,
-    not paraphrases); we parse the LLM's ``variants`` list defensively (non-empty strings
-    only). Returns the variants and None; or None and why there are none: no endpoint is
-    configured, an LLM/parse failure (``llm``'s reason), or nothing usable in the answer.
-    The CALLER prepends the original query as variant 0, case-insensitively dedups, and
-    caps to ``MAX_QUERY_VARIANTS``. NEVER raises into the search path (same fail-soft
-    discipline as ``rewrite``)."""
+    not paraphrases); we parse the LLM's ``variants`` list defensively (strings holding a
+    letter or digit only). Returns the variants and None; or None and why there are none:
+    no endpoint is configured, an LLM/parse failure (``llm``'s reason), or nothing usable
+    in the answer. The CALLER prepends the original query as variant 0, case-insensitively
+    dedups, and caps to ``MAX_QUERY_VARIANTS``. NEVER raises into the search path (same
+    fail-soft discipline as ``rewrite``)."""
     if llm._config() is None:
         return None, llm.UNCONFIGURED
     system = _EXPAND_SYSTEM_PROMPT.format(n=max(n - 1, 1))
@@ -189,7 +205,7 @@ async def expand(
     raw = data.get("variants")
     if not isinstance(raw, list):
         return None, f"the expansion held no variants list: {raw!r:.200}"
-    variants = [s for s in (_clean_str(v) for v in raw) if s is not None]
+    variants = [s for s in (_clean_search(v) for v in raw) if s is not None]
     if not variants:
         return None, f"the expansion held no usable variant: {raw!r:.200}"
     return variants, None

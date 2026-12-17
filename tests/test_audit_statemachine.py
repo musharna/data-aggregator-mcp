@@ -551,13 +551,6 @@ async def test_a_failed_refetch_keeps_the_good_copy_and_leaves_no_partial(tmp_pa
     assert sorted(p.name for p in out.parent.iterdir()) == [".dataresource.json", "t.csv"]
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "fetch._download_one catches only TimeoutException/TransportError: a download URL "
-        "that redirect-loops raises a bare httpx.TooManyRedirects out of fetch_files"
-    ),
-)
 async def test_a_redirect_looping_download_fails_as_a_typed_error(tmp_path, public):
     async with httpx.AsyncClient(
         transport=httpx.MockTransport(_redirects), follow_redirects=True

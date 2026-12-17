@@ -261,11 +261,6 @@ def _fetch_under_ascii_locale(
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="drives the POSIX C locale")
-@pytest.mark.xfail(
-    strict=True,
-    reason="fetch.py writes .dataresource.json with Path.write_text() and no encoding, so "
-    "under a non-UTF-8 locale a non-ASCII title raises UnicodeEncodeError after the download",
-)
 def test_fetch_sidecar_is_utf8_whatever_the_locale(tmp_path: Path) -> None:
     # control: the child really runs with an ASCII locale encoding ...
     probe = subprocess.run(  # noqa: S603 - fixed argv

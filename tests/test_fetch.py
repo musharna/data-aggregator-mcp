@@ -366,35 +366,82 @@ async def test_fetch_four_files_all_land_stable_order(tmp_path: Path) -> None:
     assert out.paths == sorted(out.paths)  # stable regardless of completion order
 
 
+class _RendezvousStream(httpx.AsyncByteStream):
+    """Streams ``content``, but before its first chunk waits at ``barrier`` until every
+    download is mid-stream at once: only downloads that overlap can all pass it. A
+    download that waits ``stall_s`` without the others arriving is recorded in
+    ``stalled`` and breaks the barrier, so a serial fetch ends in a failed assertion
+    instead of a hang. ``live`` counts the streams in flight and keeps its peak."""
+
+    def __init__(
+        self,
+        content: bytes,
+        *,
+        barrier: asyncio.Barrier,
+        live: dict[str, int],
+        stalled: list[int],
+        stall_s: float,
+    ) -> None:
+        self._content = content
+        self._barrier = barrier
+        self._live = live
+        self._stalled = stalled
+        self._stall_s = stall_s
+
+    async def __aiter__(self):
+        self._live["now"] += 1
+        self._live["peak"] = max(self._live["peak"], self._live["now"])
+        try:
+            try:
+                await asyncio.wait_for(self._barrier.wait(), self._stall_s)
+            except TimeoutError:
+                self._stalled.append(self._live["now"])
+                await self._barrier.abort()
+            except asyncio.BrokenBarrierError:
+                self._stalled.append(self._live["now"])
+            for i in range(0, len(self._content), 8):
+                yield self._content[i : i + 8]
+        finally:
+            self._live["now"] -= 1
+
+    async def aclose(self) -> None:  # noqa: D401
+        return None
+
+
 async def test_fetch_parallel_overlaps_in_time(tmp_path: Path) -> None:
-    """REAL-EXECUTION concurrency proof: 4 files, each served as several chunks
-    with a per-chunk sleep. Bounded-concurrency gather (4 workers) must run them
-    overlapping, so wall-time is well under the serial sum. Generous bound to
-    avoid flakiness on a loaded CI host."""
-    n_files = 4
-    chunks_per = 4
-    delay = 0.02
-    serial = n_files * chunks_per * delay  # ~0.32s if fully sequential
-    bodies = {f"https://x/f{i}.bin": (b"z" * 8 * chunks_per) for i in range(n_files)}
+    """REAL-EXECUTION concurrency proof: as many files as the fetch runs at once
+    (_MAX_CONCURRENCY, 4), each holding its download open at a barrier until all of
+    them are mid-stream together. Bounded-concurrency gather must run them overlapping
+    to get past it; a serial fetch leaves the first download alone at the barrier.
+    Proved by ordering, not timing: the stall guard only ends a deadlock, so a slow
+    host cannot fail it and a fast serial run cannot pass it."""
+    n_files = fetch_mod._MAX_CONCURRENCY
+    assert n_files == 4
+    barrier = asyncio.Barrier(n_files)
+    live = {"now": 0, "peak": 0}
+    stalled: list[int] = []
+    bodies = {f"https://x/f{i}.bin": (b"z" * 32) for i in range(n_files)}
     files = [
         FileEntry(name=f"f{i}.bin", size=len(b), url=u, checksum=None)
         for i, (u, b) in enumerate(bodies.items())
     ]
 
     def _handler(request: httpx.Request) -> httpx.Response:
-        body = bodies[str(request.url)]
-        return httpx.Response(200, stream=_SlowStream(body, chunk=8, delay=delay))
-
-    import time
+        stream = _RendezvousStream(
+            bodies[str(request.url)], barrier=barrier, live=live, stalled=stalled, stall_s=30.0
+        )
+        return httpx.Response(200, stream=stream)
 
     async with httpx.AsyncClient(transport=httpx.MockTransport(_handler)) as client:
-        t0 = time.monotonic()
         out = await fetch_mod.fetch_files(client, _multi_resource(files), dest=str(tmp_path))
-        elapsed = time.monotonic() - t0
 
+    # Positive control: every file still lands whole.
     assert len(out.paths) == n_files
-    # 4 workers ⇒ all 4 files overlap; expected wall ≈ one file's time (~0.08s).
-    assert elapsed < 0.6 * serial, f"no overlap: {elapsed:.3f}s vs serial {serial:.3f}s"
+    for i in range(n_files):
+        assert (tmp_path / "zenodo" / "1" / f"f{i}.bin").read_bytes() == b"z" * 32
+    # The overlap itself: no download was left waiting, all four were in flight at once.
+    assert stalled == [], f"no overlap: downloads gave up waiting with {stalled} in flight"
+    assert live["peak"] == n_files
 
 
 async def test_fetch_parallel_one_404_raises_and_cleans_partial(tmp_path: Path) -> None:

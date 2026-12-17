@@ -6,6 +6,7 @@ import asyncio
 import contextlib
 import gc
 import inspect
+import json
 import re
 import threading
 
@@ -198,6 +199,232 @@ async def test_head_projects_the_named_columns_in_order() -> None:
     }
 
 
+async def test_a_repeated_column_name_keeps_every_value() -> None:
+    """A row is a dict, one value per key, so the second ``x`` of ``SELECT 1 AS x, 2 AS
+    x`` overwrote the first, and a self-join answered four columns with rows of two keys,
+    the left table's values gone. A repeated name now takes the first ``_n`` suffix no
+    column already holds (DuckDB's own convention), in ``columns`` and in every row; a
+    name met once keeps it, ``X`` beside ``x`` included."""
+    out = await duckquery.run_sql(
+        PARQUET_URL, "sample.parquet", "SELECT 1 AS x, 2 AS x, 3 AS x_1, 4 AS X, 5 AS x"
+    )
+    assert out == {
+        "columns": [
+            {"name": "x", "type": "INTEGER"},
+            {"name": "x_2", "type": "INTEGER"},
+            {"name": "x_1", "type": "INTEGER"},
+            {"name": "X", "type": "INTEGER"},
+            {"name": "x_3", "type": "INTEGER"},
+        ],
+        "rows": [{"x": 1, "x_2": 2, "x_1": 3, "X": 4, "x_3": 5}],
+        "truncated": False,
+    }
+    joined = await duckquery.run_sql(
+        PARQUET_URL,
+        "sample.parquet",
+        "SELECT * FROM data a JOIN data b ON a.id = b.id + 1 ORDER BY a.id",
+    )
+    assert [c["name"] for c in joined["columns"]] == [
+        "id",
+        "name",
+        "temp",
+        "id_1",
+        "name_1",
+        "temp_1",
+    ]
+    assert joined["rows"] == [
+        {"id": 2, "name": "b", "temp": 31.0, "id_1": 1, "name_1": "a", "temp_1": 29.5},
+        {"id": 3, "name": "c", "temp": 33.2, "id_1": 2, "name_1": "b", "temp_1": 31.0},
+    ]
+    head = await duckquery.run_head(PARQUET_URL, "sample.parquet", n=1, columns=["id", "id"])
+    assert head["rows"] == [{"id": 1, "id_1": 1}]
+    # Positive control: a result whose names are all distinct is answered as named.
+    out = await duckquery.run_sql(PARQUET_URL, "sample.parquet", "SELECT * FROM data", row_cap=3)
+    assert out == {"columns": _SAMPLE_COLUMNS, "rows": _SAMPLE_ROWS, "truncated": False}
+
+
+_WIRE_SQL = """
+SELECT DATE '2024-01-02' AS d, 1.50::DECIMAL(5,2) AS dec, 'x'::BLOB AS b,
+       '5b8f2d0e-1c3a-4b6f-9d2e-7a1b3c4d5e6f'::UUID AS u, INTERVAL 1 DAY AS i,
+       TIME '01:02:03' AS t, TIMESTAMP '2024-01-02 03:04:05' AS ts,
+       TIMESTAMPTZ '2024-01-02 03:04:05+00' AS tz, [DATE '2024-01-02', NULL] AS ld,
+       {'d': DATE '2024-01-02', 'n': 1} AS s, MAP {DATE '2024-01-02': 1.5::DECIMAL(2,1)} AS m,
+       NULL::DATE AS nd, 7 AS n, 2.5::DOUBLE AS f, 'é' AS v, [1, 2] AS l, {'k': 'v'} AS o, true AS ok
+"""
+
+
+async def test_every_value_reaches_the_caller_as_json() -> None:
+    """DuckDB hands Python a date, a Decimal, bytes, a UUID, a timedelta and a tz-aware
+    datetime, which ``json.dumps`` refuses, and the tz-aware one only through ``pytz``,
+    which is not a dependency: ``operate`` failed with "Object of type date is not JSON
+    serializable" on any source with such a column. Each such value now reaches the
+    caller as JSON, inside lists, structs and maps too; ``columns`` keeps the DuckDB type.
+    A value the tool layer has a wire form for takes that form (ISO 8601, a Decimal's
+    digits, base64 bytes), not DuckDB's text of it; an interval and a tz-aware timestamp
+    are DuckDB's text. Positive control: an int, a double, text, a bool, a list and a
+    struct of them come back as the JSON values they were."""
+    from datetime import UTC, datetime
+
+    out = await duckquery.run_sql(PARQUET_URL, "sample.parquet", _WIRE_SQL)
+    [row] = out["rows"]
+    tz = row.pop("tz")
+    assert datetime.fromisoformat(tz) == datetime(2024, 1, 2, 3, 4, 5, tzinfo=UTC)
+    assert row == {
+        "d": "2024-01-02",
+        "dec": "1.50",
+        "b": "eA==",
+        "u": "5b8f2d0e-1c3a-4b6f-9d2e-7a1b3c4d5e6f",
+        "i": "1 day",
+        "t": "01:02:03",
+        "ts": "2024-01-02T03:04:05",
+        "ld": ["2024-01-02", None],
+        "s": {"d": "2024-01-02", "n": 1},
+        "m": {"2024-01-02": "1.5"},
+        "nd": None,
+        "n": 7,
+        "f": 2.5,
+        "v": "é",
+        "l": [1, 2],
+        "o": {"k": "v"},
+        "ok": True,
+    }
+    assert [c["type"] for c in out["columns"]][:4] == ["DATE", "DECIMAL(5,2)", "BLOB", "UUID"]
+    json.loads(json.dumps(out, allow_nan=False))
+
+
+# A struct whose two member names differ only in case: ``a`` holds the JSON value ``v`` as
+# type ``a``, ``A`` holds 1 as type ``A``. DuckDB's own struct syntax refuses such names
+# (and refuses them in a UNION outright); json_transform builds them.
+_CASE_TWINS = 'json_transform(\'{{"a": {v}, "A": 1}}\', \'{{"a": "{a}", "A": "{A}"}}\')'
+
+
+@pytest.mark.parametrize(
+    ("expr", "wire"),
+    [
+        ("1", "INTEGER"),
+        ("'0101'::BIT", "BIT"),
+        ("'a'::ENUM('a', 'b')", "ENUM('a', 'b')"),
+        # Values the tool layer gives one wire form (operate._json_safe) reach Python
+        # whole and are not cast to DuckDB's text, a second form of them.
+        ("DATE '2024-01-02'", "DATE"),
+        ("1.5::DECIMAL(2,1)", "DECIMAL(2,1)"),
+        ("TIMESTAMP '2024-01-02 03:04:05'", "TIMESTAMP"),
+        ("'x'::BLOB", "BLOB"),
+        ("[DATE '2024-01-02']", "DATE[]"),
+        # Values Python cannot hold whole are DuckDB's exact text.
+        ("INTERVAL 1 DAY", "VARCHAR"),
+        ("TIMESTAMPTZ '2024-01-02 03:04:05+00'", "VARCHAR"),
+        ("'2024-01-02 03:04:05.123456789'::TIMESTAMP_NS", "VARCHAR"),
+        ("[1, 2]", "INTEGER[]"),
+        ("[INTERVAL 1 DAY]", "VARCHAR[]"),
+        ("[1]::INTEGER[1]", "INTEGER[1]"),
+        ("[INTERVAL 1 DAY]::INTERVAL[1]", "VARCHAR[1]"),
+        ("MAP {INTERVAL 1 DAY: [1]}", "MAP(VARCHAR, INTEGER[])"),
+        ("MAP {1: INTERVAL 1 DAY}", "MAP(INTEGER, VARCHAR)"),
+        ("{'a': INTERVAL 1 DAY, 'b c': 1}", 'STRUCT(a VARCHAR, "b c" INTEGER)'),
+        ("1::UNION(i INTEGER, d INTERVAL)", "UNION(i INTEGER, d VARCHAR)"),
+        ("(1, 2)", "STRUCT(INTEGER, INTEGER)"),
+        ("(1, DATE '2024-01-02')", "STRUCT(INTEGER, DATE)"),
+        # An unnamed struct has no names to rebuild it with: the whole value is text.
+        ("(1, INTERVAL 1 DAY)", "VARCHAR"),
+        # A struct whose names differ only in case is one name twice to DuckDB's binder,
+        # which casts it to no type at all: None, written by to_json, and so is anything
+        # holding one. Left as it is when nothing in it needs a cast.
+        (_CASE_TWINS.format(v='"1 day"', a="INTERVAL", A="INTEGER"), None),
+        ("[" + _CASE_TWINS.format(v='"1 day"', a="INTERVAL", A="INTEGER") + "]", None),
+        (
+            _CASE_TWINS.format(v='"2024-01-02"', a="DATE", A="INTEGER"),
+            "STRUCT(a DATE, A INTEGER)",
+        ),
+        (_CASE_TWINS.format(v="2", a="INTEGER", A="INTEGER"), "STRUCT(a INTEGER, A INTEGER)"),
+    ],
+)
+def test_wire_type_casts_each_leaf_json_cannot_hold_and_keeps_the_shape(expr, wire) -> None:
+    [t] = duckdb.sql(f"SELECT {expr}").types
+    w = duckquery._wire_type(t)
+    assert (None if w is None else str(w)) == wire
+    assert (w == t) is (str(t) == wire)
+
+
+async def test_a_struct_whose_member_names_differ_only_in_case_is_answered() -> None:
+    """The rebuilt type of a struct with members ``a`` and ``A`` was refused by DuckDB's
+    binder ("Duplicate STRUCT type argument name"), which compares names without case,
+    so one such column failed the whole call (review of #433); a cast to VARCHAR is
+    refused too. Such a struct, and a list of them, is now written as DuckDB's JSON text
+    for it; one that needs no cast, and one whose names are distinct, keep their shape."""
+    spanned = _CASE_TWINS.format(v='"1 day"', a="INTERVAL", A="INTEGER")
+    dated = _CASE_TWINS.format(v='"2024-01-02"', a="DATE", A="INTEGER")
+    plain = _CASE_TWINS.format(v="2", a="INTEGER", A="INTEGER")
+    query = (
+        f"SELECT {spanned} AS spanned, [{spanned}] AS listed, {plain} AS plain, "
+        f"{dated} AS dated, {{'a': INTERVAL 1 DAY, 'b': 1}} AS distinct_names"
+    )
+    out = await duckquery.run_sql(PARQUET_URL, "sample.parquet", query)
+    assert out["rows"] == [
+        {
+            "spanned": '{"a":"1 day","A":1}',
+            "listed": '[{"a":"1 day","A":1}]',
+            "plain": {"a": 2, "A": 1},
+            "dated": {"a": "2024-01-02", "A": 1},
+            "distinct_names": {"a": "1 day", "b": 1},
+        }
+    ]
+    json.loads(json.dumps(out, allow_nan=False))
+
+
+async def test_a_union_an_array_and_an_unnamed_struct_reach_the_caller_as_json() -> None:
+    out = await duckquery.run_sql(
+        PARQUET_URL,
+        "sample.parquet",
+        "SELECT 1::UNION(i INT, d INTERVAL) AS u1, "
+        "INTERVAL 1 DAY::UNION(i INT, d INTERVAL) AS u2, [INTERVAL 1 DAY]::INTERVAL[1] AS a, "
+        "(1, INTERVAL 1 DAY) AS r, (1, 2) AS p, (1, DATE '2024-01-02') AS q",
+    )
+    expected = {
+        "u1": 1,
+        "u2": "1 day",
+        "a": ["1 day"],
+        "r": "(1, 1 day)",
+        "p": [1, 2],
+        "q": [1, "2024-01-02"],
+    }
+    assert out["rows"] == [expected]
+    assert json.loads(json.dumps(out["rows"])) == [expected]
+
+
+async def test_a_dated_csv_crosses_the_wire(tmp_path, monkeypatch) -> None:
+    """End to end through the server's tool call: DuckDB reads an ISO date column of a
+    CSV as DATE, and the head of such a file was an error result, not rows."""
+    from mcp import types
+
+    from data_aggregator_mcp import server
+
+    p = tmp_path / "dated.csv"
+    p.write_text("id,day,amount\n1,2024-01-02,1.50\n2,2024-03-04,2.25\n")
+
+    async def dispatch(name, args, ctx=None):
+        return await duckquery.run_head(p.as_uri(), "dated.csv", n=args["n"], columns=None)
+
+    monkeypatch.setattr(server, "_dispatch", dispatch)
+    params = {"id": "zenodo:1", "op": "head", "n": 5}
+    out = await server._call_tool(
+        None, types.CallToolRequestParams(name="operate", arguments=params)
+    )  # type: ignore[arg-type]
+    assert out.is_error is False, out.content[0].text
+    assert json.loads(out.content[0].text) == {
+        "columns": [
+            {"name": "id", "type": "BIGINT"},
+            {"name": "day", "type": "DATE"},
+            {"name": "amount", "type": "DOUBLE"},
+        ],
+        "rows": [
+            {"id": 1, "day": "2024-01-02", "amount": 1.5},
+            {"id": 2, "day": "2024-03-04", "amount": 2.25},
+        ],
+        "truncated": False,
+    }
+
+
 async def test_head_quotes_a_column_name_that_holds_a_double_quote(tmp_path) -> None:
     """A real column named ``we"ird`` is read through its doubled quote; the same quoting
     keeps a crafted name one (missing) identifier instead of new SQL."""
@@ -285,6 +512,61 @@ async def test_a_local_source_path_with_a_quote_stays_inside_the_sql_string(tmp_
         out = await duckquery.run_sql(str(p), "q.csv", "SELECT * FROM data")
         rows[name] = out["rows"]
     assert rows == {"o'brien": [{"id": 1, "dir": 7}], "it''s": [{"id": 1, "dir": 5}]}
+
+
+async def test_peek_scopes_an_out_of_range_statistic_to_its_column(tmp_path) -> None:
+    """DuckDB's SUMMARIZE fails as a whole when one column's standard deviation is out
+    of range, as it is for any column holding an infinity (``log(0)``, a CSV ``inf``) or
+    values whose squares overflow a DOUBLE: one such column failed the peek of every
+    column. That column now carries the error in place of its statistics, and every
+    other column is profiled as before; a column named with a quote is summarized too."""
+    import pyarrow as pa
+    import pyarrow.parquet as pq
+
+    p = tmp_path / "t.parquet"
+    columns = {
+        "id": pa.array([1, 2, 3], type=pa.int64()),
+        "inf": pa.array([float("inf"), 1.0, None], type=pa.float64()),
+        'we"ird': pa.array([0.0, 1.9e154, 0.0], type=pa.float64()),
+        "ok": pa.array([1.0, 2.0, 3.0], type=pa.float64()),
+    }
+    pq.write_table(pa.table(columns), p)
+    out = await duckquery.run_peek(p.as_uri(), "t.parquet")
+    assert out["row_count"] == 3
+    by_name = {c["column_name"]: c for c in out["columns"]}
+    assert list(by_name) == ["id", "inf", 'we"ird', "ok"]
+    stats = ("null_percentage", "approx_unique", "min", "max", "avg", "std", "q25", "q50", "q75")
+    for name in ("inf", 'we"ird'):
+        assert by_name[name] == {
+            "column_name": name,
+            "column_type": "DOUBLE",
+            **dict.fromkeys(stats),
+            "error": "Out of Range Error: STDDEV_SAMP is out of range!",
+        }
+    assert by_name["id"] == {
+        "column_name": "id",
+        "column_type": "BIGINT",
+        "null_percentage": 0.0,
+        "approx_unique": 3,
+        "min": "1",
+        "max": "3",
+        "avg": "2.0",
+        "std": "1.0",
+        "q25": "1",
+        "q50": "2",
+        "q75": "3",
+    }
+    assert by_name["ok"]["std"] == "1.0"
+    assert "error" not in by_name["ok"]
+    # Positive control: the same file with every value in range is profiled whole, by
+    # the one SUMMARIZE, with no column in error.
+    columns["inf"] = pa.array([4.0, 1.0, None], type=pa.float64())
+    columns['we"ird'] = pa.array([0.0, 1.5, 0.0], type=pa.float64())
+    pq.write_table(pa.table(columns), p)
+    out = await duckquery.run_peek(p.as_uri(), "t.parquet")
+    assert [c["column_name"] for c in out["columns"]] == ["id", "inf", 'we"ird', "ok"]
+    assert all("error" not in c for c in out["columns"])
+    assert [c["max"] for c in out["columns"]] == ["3", "4.0", "1.5", "3.0"]
 
 
 async def test_peek_profile_is_mapped_field_by_field() -> None:
@@ -450,6 +732,32 @@ _LONG = (
     "SELECT count(*) FROM range(700) a, range(700) b, range(700) c"
     " WHERE a.range + b.range + c.range = -1"
 )
+
+
+async def test_an_abandoned_outcome_is_taken_unless_the_task_was_cancelled() -> None:
+    """A task cancelled by a loop shutting down has no exception to take: asking for one
+    raises ``CancelledError``. A finished one's error is taken, so asyncio does not
+    report it as never retrieved when the task is collected."""
+    loop = asyncio.get_running_loop()
+    unreported: list[dict] = []
+    loop.set_exception_handler(lambda _loop, ctx: unreported.append(ctx))
+    try:
+        cancelled = loop.create_future()
+        cancelled.cancel()
+        duckquery._discard_outcome(cancelled)
+        failed = loop.create_future()
+        failed.set_exception(duckdb.InterruptException("INTERRUPT Error: Interrupted!"))
+        duckquery._discard_outcome(failed)
+        del cancelled, failed
+        gc.collect()
+        # The control: an error nobody took is reported, so the check above can fail.
+        ignored = loop.create_future()
+        ignored.set_exception(duckdb.InterruptException("INTERRUPT Error: Interrupted!"))
+        del ignored
+        gc.collect()
+        assert [type(c.get("exception")) for c in unreported] == [duckdb.InterruptException]
+    finally:
+        loop.set_exception_handler(None)
 
 
 def test_an_interrupt_skips_a_connection_already_closed() -> None:

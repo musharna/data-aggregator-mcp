@@ -1,10 +1,11 @@
 from __future__ import annotations
 
+import json
 from unittest.mock import AsyncMock
 
 import httpx
 
-from data_aggregator_mcp import llm, query_understanding
+from data_aggregator_mcp import llm, query_understanding, router
 
 
 def _enable(monkeypatch) -> None:
@@ -206,3 +207,129 @@ async def test_rewrite_never_raises_on_non_finite_numbers(monkeypatch) -> None:
     assert query_understanding._clean_int(float("-inf")) is None
     assert query_understanding._clean_float(0.5) == 0.5
     assert query_understanding._clean_float("inf") is None
+
+
+def _answering(body: str) -> httpx.AsyncClient:
+    """A client whose transport plays an LLM endpoint answering ``body`` verbatim as the
+    message content, so the answer goes through the real ``llm.complete_json`` parse."""
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json={"choices": [{"message": {"content": body}}]})
+
+    return httpx.AsyncClient(transport=httpx.MockTransport(handler))
+
+
+async def test_rewrite_never_raises_on_a_confidence_too_large_for_a_float(monkeypatch) -> None:
+    """json.loads reads a long integer literal as an exact int, and float() of an int past
+    ~1.8e308 raises OverflowError, which escaped ``rewrite`` (NEVER raises) and failed the
+    whole search. A finite number past either end clamps like any other. Positive control:
+    an in-range confidence is kept, and the rest of each answer lands."""
+    _enable(monkeypatch)
+    huge = "9" * 400
+    for literal, want in ((huge, 1.0), ("-" + huge, 0.0), ("0.25", 0.25), ("1", 1.0)):
+        body = '{"keyword_core": "rna", "year_min": 2015, "confidence": ' + literal + "}"
+        async with _answering(body) as client:
+            ru, why = await query_understanding.rewrite(client, "rna since 2015")
+        assert ru is not None and why is None, literal[:5]
+        assert (ru.keyword_core, ru.year_min, ru.confidence) == ("rna", 2015, want), literal[:5]
+
+
+async def test_a_keyword_core_with_no_letter_or_digit_does_not_replace_the_query(
+    monkeypatch,
+) -> None:
+    """A ``keyword_core`` of only punctuation, symbols or invisible characters is no
+    keyword search: the router put it in place of the user's query, and a lone quote was
+    then dropped as unbalanced, so every source was searched for the empty string. It is
+    dropped, as a missing ``keyword_core`` is, and the user's own query is searched.
+    Positive control: a short core with a letter or digit is kept, whatever its script."""
+    _enable(monkeypatch)
+    for core in ('"', "*", "()", "-", "?!", "​", " 　", "🧬"):
+        body = json.dumps({"keyword_core": core, "organism": "Homo sapiens"})
+        async with _answering(body) as client:
+            ru, why = await query_understanding.rewrite(client, "human liver")
+        assert ru is not None and why is None, repr(core)
+        assert (ru.keyword_core, ru.organism) == (None, "Homo sapiens"), repr(core)
+    for core in ("RNA-seq", "α-synuclein", "肝臓", "p53", "X", "7"):
+        async with _answering(json.dumps({"keyword_core": f" {core} "})) as client:
+            ru, why = await query_understanding.rewrite(client, "q")
+        assert ru is not None and why is None and ru.keyword_core == core, core
+    # Nothing else usable in the answer: a no-op rewrite, as for a missing core.
+    async with _answering(json.dumps({"keyword_core": "*"})) as client:
+        assert await query_understanding.rewrite(client, "q") == (
+            None,
+            "the rewrite held nothing usable",
+        )
+
+
+async def test_a_wordless_keyword_core_leaves_the_users_query_searched(monkeypatch) -> None:
+    """End to end through the router: the source receives the user's query, not the empty
+    string a lone-quote core balanced down to. Positive control: a real core replaces it."""
+    _enable(monkeypatch)
+    sent: list[str] = []
+
+    async def fake_zenodo_search(client, query, *, size=10, offset=0):
+        sent.append(query)
+        return 0, []
+
+    monkeypatch.setattr("data_aggregator_mcp.zenodo.search", fake_zenodo_search)
+    for core, want in (('"', "human liver rna-seq"), ("liver RNA-seq", "(liver RNA-seq)")):
+        sent.clear()
+        async with _answering(json.dumps({"keyword_core": core, "tissue": "liver"})) as client:
+            result = await router.search_page(
+                client, query="human liver rna-seq", sources=["zenodo"], understand=True
+            )
+        # Zenodo's tiered passes wrap the query; each pass searches it, never "".
+        assert sent and all(want in q for q in sent), (core, sent)
+        assert "unbalanced" not in result.errors, core
+        assert result.query_understanding is not None
+        assert result.query_understanding.extracted["tissue"] == "liver"
+
+
+async def test_expand_drops_variants_with_no_letter_or_digit(monkeypatch) -> None:
+    """A variant is a search fanned out to every source: one of only symbols ("*", a
+    wildcard on several upstreams) searches for nothing the user asked. Positive control:
+    the worded variants are kept, in order, stripped."""
+    _enable(monkeypatch)
+    answer = {"variants": ["*", " maize drought ", "()", "​", "Zea mays water stress"]}
+    async with _answering(json.dumps(answer)) as client:
+        out = await query_understanding.expand(client, "maize drought RNA-seq", n=4)
+    assert out == (["maize drought", "Zea mays water stress"], None)
+    async with _answering(json.dumps({"variants": ["*", '"']})) as client:
+        assert await query_understanding.expand(client, "q", n=4) == (
+            None,
+            "the expansion held no usable variant: ['*', '\"']",
+        )
+
+
+async def test_expand_none_when_unconfigured_or_the_endpoint_fails(monkeypatch) -> None:
+    """Fail-soft like ``rewrite``: no endpoint makes no call, and an endpoint that fails
+    or answers no ``variants`` list gives None and why, never an error. Positive control:
+    the same endpoint answering a list gives its variants."""
+    monkeypatch.delenv("LLM_API_BASE", raising=False)
+    called = AsyncMock()
+    monkeypatch.setattr(llm, "complete_json", called)
+    async with httpx.AsyncClient() as client:
+        assert await query_understanding.expand(client, "q", n=4) == (None, llm.UNCONFIGURED)
+    called.assert_not_awaited()
+    monkeypatch.undo()
+
+    _enable(monkeypatch)
+
+    def failing(req: httpx.Request) -> httpx.Response:
+        return httpx.Response(400, json={"error": "bad request"})
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(failing)) as client:
+        out, why = await query_understanding.expand(client, "q", n=4)
+    assert out is None and why and "400" in why, why
+    for answer, raw in (
+        ({"variants": "maize"}, "'maize'"),
+        ({"variants": None}, "None"),
+        ({"other": ["maize"]}, "None"),
+    ):
+        async with _answering(json.dumps(answer)) as client:
+            assert await query_understanding.expand(client, "q", n=4) == (
+                None,
+                f"the expansion held no variants list: {raw}",
+            ), answer
+    async with _answering(json.dumps({"variants": ["maize"]})) as client:
+        assert await query_understanding.expand(client, "q", n=4) == (["maize"], None)
