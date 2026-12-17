@@ -97,12 +97,6 @@ async def test_search_page_refuses_a_size_below_one_before_any_adapter_runs(
     assert calls == []
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="the search CLI passes --size 0 to every adapter; zenodo.search divides by it "
-    "and the CLI reports 'every source failed' (ZeroDivisionError) as an outage",
-)
 def test_search_cli_refuses_size_zero_as_a_caller_error(monkeypatch, capsys, httpx_mock) -> None:
     """``httpx_mock`` refuses any request, so the real adapter cannot reach Zenodo."""
     real_search = router.zenodo.search
@@ -433,12 +427,6 @@ async def test_a_record_with_no_files_fails_loud(tmp_path) -> None:
     assert str(exc.value).startswith("[NotFoundError] zenodo:1 lists no downloadable files")
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=OSError,
-    reason="fetch writes an uploader-named file under its own name: a name over 255 bytes "
-    "(86 CJK characters) raises a raw 'File name too long' and aborts every sibling file",
-)
 async def test_a_file_name_longer_than_the_filesystem_allows_does_not_abort_the_fetch(
     tmp_path,
 ) -> None:
@@ -550,12 +538,6 @@ def test_year_from_reads_the_first_leading_four_digit_year(vals, year) -> None:
     assert models.year_from(*vals) == year
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=ValueError,
-    reason="models.year_from tests str.isdigit() then calls int(): superscript digits "
-    "('²020') pass the first and fail the second, so one upstream date crashes the adapter",
-)
 def test_year_from_skips_digits_int_cannot_read() -> None:
     assert models.year_from("2019-05-01") == 2019  # positive control
     assert models.year_from("²020-05-01", "2019-05-01") == 2019
@@ -658,12 +640,6 @@ def test_cosine_rank_edges_of_an_ordinary_vector() -> None:
     assert embeddings.cosine_rank([1.0, 0.0], [[-1.0, 0.0], [0.0, 0.0], [1.0, 0.0]]) == [2, 0, 1]
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="embeddings.cosine_rank squares components: finite vectors _is_vector accepts "
-    "(1e155, 1e-170) overflow to inf or underflow to 0 and the best match ranks last",
-)
 @pytest.mark.parametrize("scale", [1e155, 1e200, 1e-170])
 def test_cosine_rank_is_the_same_at_any_scale_a_vector_can_take(scale) -> None:
     candidates = [[0.0, 1.0], [1.0, 0.0]]
