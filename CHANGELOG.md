@@ -51,6 +51,17 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **`search(understand=true)` no longer fails on an out-of-range confidence.** A
+  model answering `confidence` as an integer too long for a float (past about
+  1.8e308) raised `OverflowError` out of the rewrite and failed the whole search.
+  It is now clamped to 1 (or 0 when negative) like any other number outside [0, 1].
+- **`search(understand=true)` keeps your query when the model's rewrite has no
+  words in it.** A `keyword_core` of only punctuation, symbols or invisible
+  characters (a lone `"`, `*`, a zero-width space) replaced the query, and a lone
+  quote was then dropped as unbalanced, so every source was searched for the
+  empty string. Such a core is now ignored, as a missing one is, and your query is
+  searched; the rest of the rewrite still applies. `multi_query=true` likewise
+  drops a variant with no letter or digit instead of searching it.
 - **`scripts/eval_multi_query.py` no longer reports a lift it did not measure.** When
   the LLM expansion failed, search fell back to the single query and said so in
   `errors['multi_query']`; the harness ignored it and counted the row as a measured
@@ -579,6 +590,16 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `UpstreamUnavailableError` naming the BioStudies call. Items of a list that are not
   objects are still skipped, as before. A hit or study with no accession, which was
   read as the record `biostudies:` (it neither resolves nor cites), is an outage too.
+- **A BioStudies date with no ASCII year no longer fails the page.** A hit or study
+  whose release date began with superscript digits (`²⁰²⁰`) raised `ValueError`,
+  which failed the whole BioStudies search page or the `resolve`; one in another
+  script's digits (`١٢٣٤`) or shorter than four digits (`12`) was read as a year.
+  Each now reads with no year, and the rest of the page as before. A Publication's
+  `accno` in such digits is no longer taken as its PMID.
+- **A BioStudies `true` or negative count is no count.** A file size, a hit's view
+  count or a search's `totalHits` given as JSON `true` was read as 1 (`false` as 0),
+  and a negative one was passed through. Each now reads as absent: no size, no view
+  count, and the page's own length as the total, as a string total already did.
 - **A malformed CELLxGENE collection is an outage, not a bare Python error.** A
   collection whose description, DOI or label was a number, whose consortia, datasets
   or links held `null`, or whose publisher metadata or asset URL was not of the type
@@ -844,6 +865,14 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   waited for again, in sleeps shorter than the wall clock can show. Requests that met
   an unlockable state directory at once each logged the warning and each went
   unpaced; they now share one schedule and one warning.
+- **A `cite` style with a control character is refused at once, not reported as a
+  doi.org outage.** `resolve(cite=...)` puts a style name into the `Accept` header as
+  typed. One holding a line break or NUL was refused by the HTTP client, tried three
+  times with 3 s of backoff and logged as "DOI content negotiation unreachable"; one
+  holding DEL was sent. A non-ASCII style failed while the request was built. Each is
+  now refused before any request; the citation stays null, as it did, and
+  `errors.citation` names the malformed format. Styles with parameters
+  (`apa; locale=fr-FR`) are sent as before.
 
 ### Security
 

@@ -580,22 +580,25 @@ def _llm_answers(monkeypatch, content: str) -> None:
     monkeypatch.setattr(llm, "complete_json", complete_json)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=OverflowError,
-    reason="query_understanding._clean_float calls float() on an int JSON parsed "
-    "unbounded: confidence=10**400 raises OverflowError out of rewrite into search",
-)
 async def test_rewrite_survives_a_confidence_too_large_for_a_float(monkeypatch) -> None:
-    _llm_answers(monkeypatch, '{"keyword_core": "x", "confidence": 1' + "0" * 300 + "}")
-    ok, why = await query_understanding.rewrite(None, "q")  # positive control: 10**300 fits
+    """``_clean_float`` called float() on an int JSON parsed unbounded, so confidence=10**400
+    raised OverflowError out of rewrite into search; #459 clamps the int first.
+
+    Two answers, one each side of float's range: 10**300 converts (the positive control,
+    which the old code also clamped to 1.0) and 10**400 does not (the bug). Each literal
+    is checked against float's range here, so the test cannot drift onto the wrong side."""
+    fits, too_big = 10**300, 10**400
+    assert float(fits) == 1e300  # in range: float() of it succeeds
+    with pytest.raises(OverflowError, match="int too large to convert to float"):
+        float(too_big)  # out of range: what the old _clean_float did with it
+
+    _llm_answers(monkeypatch, f'{{"keyword_core": "x", "confidence": {fits}}}')
+    ok, why = await query_understanding.rewrite(None, "q")
     assert (ok.keyword_core, ok.confidence, why) == ("x", 1.0, None)
 
-    _llm_answers(monkeypatch, '{"keyword_core": "x", "confidence": 1' + "0" * 400 + "}")
+    _llm_answers(monkeypatch, f'{{"keyword_core": "x", "confidence": {too_big}}}')
     out, why = await query_understanding.rewrite(None, "q")
-    assert out is not None, why
-    assert out.keyword_core == "x"
-    assert out.confidence in (None, 1.0)
+    assert (out.keyword_core, out.confidence, why) == ("x", 1.0, None)
 
 
 async def test_rewrite_orders_reversed_years_and_reads_a_nan_confidence_as_none(
