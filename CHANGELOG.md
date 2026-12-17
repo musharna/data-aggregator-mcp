@@ -484,6 +484,23 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `literature` search reported `literature/openaire` as failed and every
   `openaire:` id failed to resolve. The adapter now calls v2, which serves the
   same records, paging limits and errors.
+- **An OpenAIRE abstract keeps the text beside a `<` or `>`.** Markup was
+  stripped as anything from a `<` to the next `>`, so "p < 0.05 when dose > 2"
+  read as "p 2". Only a real tag (`<` then a letter, `!` or `?`) is stripped
+  now. An abstract of markup alone is no description (was `""`), and an empty
+  first description no longer hides the one written after it.
+- **One OpenAIRE hit with an odd date no longer fails the whole search page.**
+  A `publicationDate` in superscript digits ("²⁰¹²") raised a bare
+  `ValueError` that sank every hit on the page; that hit now has no year.
+- **`openaire:.` and `openaire:..` are unroutable ids, not an OpenAIRE outage.**
+  The id was sent as a path segment the URL drops, so the request reached
+  another endpoint, failed three times and reported OpenAIRE as unreachable.
+  Nothing is sent now and `resolve` says the id is unroutable.
+- **An OpenAIRE search with a page size below 1 or a negative offset is
+  refused.** Size 0 raised a bare `ZeroDivisionError`; a negative size or
+  offset was sent upstream as `pageSize=-1` or `page=0`. Each is now a
+  `ValidationError` and nothing is sent. A negative hit count in an answer is
+  read as a malformed answer, not passed on as the total.
 - **`literature.search` and `literature.search_subsource` refuse bad input with
   `ValidationError`.** Called directly (the MCP `search` tool never sends these), a
   negative `size` or `offset` went to PubMed and OpenAIRE as `retmax=-1`,
