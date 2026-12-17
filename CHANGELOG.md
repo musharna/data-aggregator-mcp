@@ -558,6 +558,19 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `ValidationError`. Each is now retried, then reported as `UpstreamUnavailableError`
   naming the CELLxGENE call. Search still drops a row that is not an object or names
   no collection.
+- **A Dryad file list counts each file once.** The check that a file list is complete
+  compared the number of entries read with Dryad's file count, so a page served
+  twice under two links stood in for a page never read, and the record listed one
+  file twice and another not at all. A file listed again is now listed once, and a
+  list that then falls short of Dryad's count is reported as incomplete.
+- **A Dryad error answer is no longer read as "no files".** Any Dryad answer with a
+  `message` and no links was taken for Dryad's answer for a dataset it will not show,
+  so an error such as `{"message": "Internal Server Error"}` resolved with an empty
+  file list. That answer also names the dataset; one that does not is now retried,
+  then reported as a malformed answer.
+- **A Dryad file is named only by an ASCII file number.** A file link of
+  `/api/v2/files/٣٥` (any Unicode digit) was accepted and listed with the download
+  URL `…/file_stream/٣٥`; it is now refused as a malformed answer.
 - **One odd Hugging Face record no longer breaks the search page or the resolve.** A
   file name holding a lone surrogate (JSON `"\ud800"`), which no URL can carry, and a
   `createdAt` starting with non-ASCII digits (`²⁰²²`) each escaped as a bare

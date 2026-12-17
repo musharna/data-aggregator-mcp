@@ -296,6 +296,74 @@ def test_no_wrong_typed_file_field_escapes_or_is_read_as_something_else():
     assert wrong == []
 
 
+# --- found by the 2026-12-15 review -----------------------------------------------------
+
+
+async def test_a_bare_message_is_an_outage_not_a_dataset_dryad_will_not_show():
+    """Any 200 with a string ``message`` and no links was read as Dryad's answer for a
+    dataset it will not show, so an error envelope such as ``{"message": "Internal
+    Server Error"}`` became an empty manifest. That answer is the dataset's
+    ``identifier`` and ``id`` beside the message. Positive control: the real answer
+    still means no files, and asks for none."""
+    no_id = {k: v for k, v in _NOT_SHOWN.items() if k != "id"}
+    no_message = {k: v for k, v in _NOT_SHOWN.items() if k != "message"}
+    for body in (
+        {"message": "Internal Server Error"},
+        {"id": 1, "message": "x"},
+        no_id,
+        no_message,
+    ):
+        with pytest.raises(UpstreamUnavailableError, match=r"no Dryad dataset in \{'"):
+            await _files({_PKG_URL: body})
+    seen: list[httpx.Request] = []
+    async with _dryad({_PKG_URL: _NOT_SHOWN}, seen) as client:
+        assert await dryad.files(client, _PKG_DOI) == []
+    assert [str(r.url) for r in seen] == [_PKG_URL]
+
+
+@pytest.mark.parametrize("digits", ["٣٥", "１", "1١", "\U0001d7ce"])
+async def test_a_file_id_is_ascii_digits_only(digits):
+    """``\\d`` matches every Unicode decimal digit, so a self link of
+    ``/api/v2/files/٣٥`` passed as naming a file and became the download URL
+    ``https://datadryad.org/downloads/file_stream/٣٥``, an id Dryad never issues.
+    Positive control: an ASCII id, every digit, is read whole."""
+    bad = _with(("_links", "self", "href"), f"/api/v2/files/{digits}")
+    with pytest.raises(UpstreamUnavailableError, match=r"no Dryad file list in \{"):
+        await _files({_PKG_URL: _PKG, _FILES_URL: _page(bad)})
+    ok = _with(("_links", "self", "href"), "/api/v2/files/0123456789")
+    [entry] = await _files({_PKG_URL: _PKG, _FILES_URL: _page(ok)})
+    assert entry.url == "https://datadryad.org/downloads/file_stream/0123456789"
+
+
+_P2 = "/api/v2/versions/19295/files?page=2&per_page=100"
+_P2_AGAIN = "/api/v2/versions/19295/files?per_page=100&page=2"
+_THIRD = {**_SHA_FILE, "path": "third.csv", "_links": {"self": {"href": "/api/v2/files/7"}}}
+
+
+async def test_a_file_listed_twice_is_one_file_of_the_total():
+    """The walk's completeness check counted entries, not files, so page 2 served again
+    under a reordered query stood in for a page never read: three entries for a total
+    of three, one file twice and ``third.csv`` never listed, returned as the whole
+    manifest. Positive control: a walk that does reach every file lists a file Dryad
+    repeats once, rather than failing as "4 of 3"."""
+    short = {
+        _PKG_URL: _PKG,
+        _FILES_URL: _page(_NYMPHS, total=3, nxt=_P2),
+        f"https://datadryad.org{_P2}": _page(_SHA_FILE, total=3, nxt=_P2_AGAIN),
+        f"https://datadryad.org{_P2_AGAIN}": _page(_SHA_FILE, total=3),
+    }
+    with pytest.raises(UpstreamUnavailableError, match=r"dryad\.50kt0.* 2 of 3 files"):
+        await _files(short)
+    whole = {
+        _PKG_URL: _PKG,
+        _FILES_URL: _page(_NYMPHS, _SHA_FILE, total=3, nxt=_P2),
+        f"https://datadryad.org{_P2}": _page(_SHA_FILE, _THIRD, total=3),
+    }
+    out = await _files(whole)
+    assert [f.name for f in out] == [_NYMPHS["path"], _SHA_FILE["path"], "third.csv"]
+    assert out[0] == _NYMPHS_ENTRY
+
+
 # --- live -----------------------------------------------------------------------------
 
 
