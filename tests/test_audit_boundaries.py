@@ -586,13 +586,9 @@ def _llm_answers(monkeypatch, content: str) -> None:
     monkeypatch.setattr(llm, "complete_json", complete_json)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=OverflowError,
-    reason="query_understanding._clean_float calls float() on an int JSON parsed "
-    "unbounded: confidence=10**400 raises OverflowError out of rewrite into search",
-)
 async def test_rewrite_survives_a_confidence_too_large_for_a_float(monkeypatch) -> None:
+    """``_clean_float`` called float() on an int JSON parsed unbounded, so confidence=10**400
+    raised OverflowError out of rewrite into search; #459 clamps the int first."""
     _llm_answers(monkeypatch, '{"keyword_core": "x", "confidence": 1' + "0" * 300 + "}")
     ok, why = await query_understanding.rewrite(None, "q")  # positive control: 10**300 fits
     assert (ok.keyword_core, ok.confidence, why) == ("x", 1.0, None)
