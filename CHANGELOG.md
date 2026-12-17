@@ -51,6 +51,22 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **A DOI with a `.` or `..` segment is asked for as written.** The DOI is
+  percent-encoded into the request path, but `.` is left as it is, and httpx removes
+  dot segments before sending: `10.1234/../../admin` asked DataCite, Crossref,
+  doi.org or Unpaywall for `/admin`, not for the DOI. Those segments are now sent as
+  `%2E` and `%2E%2E`.
+- **A JSON answer nested too deeply to parse is reported as that source's error.**
+  Nesting deeper than Python's JSON parser reads (a fixed depth up to Python 3.13,
+  the C stack from 3.14) raised `RecursionError` out of the HTTP layer, which no source's error handling caught; it is now retried, then reported
+  as `UpstreamUnavailableError`, like any other unparseable answer.
+- **A corrupt compressed answer or a redirect loop is reported as that source's
+  error.** httpx raises `DecodingError` for a body its `Content-Encoding` cannot
+  decode and `TooManyRedirects` for a redirect loop; neither is a network error, so
+  both left the HTTP layer as raw httpx exceptions that no source's error handling
+  caught (an enrichment such as Unpaywall's sank the resolve it only adds to). The
+  first is now retried like any unparseable body and the second raised at once, both
+  as `UpstreamUnavailableError` naming the source.
 - **`search(understand=true)` no longer fails on an out-of-range confidence.** A
   model answering `confidence` as an integer too long for a float (past about
   1.8e308) raised `OverflowError` out of the rewrite and failed the whole search.
@@ -861,6 +877,12 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Security
 
+- **An LLM or embedding answer in no declared charset is no longer quoted whole.**
+  A 200 answer that was not UTF-8 and named no charset was reported with the
+  decoder's own error, which carries every byte of the answer: the warning logged
+  for it held an echoed `LLM_API_KEY` or `EMBEDDING_API_KEY` unredacted, beside the
+  rest of an answer of any length. The error now names the byte and its position
+  only.
 - **A licence URL on another host no longer passes as a Creative Commons, Open Data
   Commons or Open Government licence.** The host check passed when the steward's
   domain appeared anywhere in the licence text, and the licence was then read from the
