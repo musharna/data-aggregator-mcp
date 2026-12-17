@@ -56,12 +56,6 @@ def _assert_not_quoted(secret: str, text: str) -> None:
 # --- secrets in error messages and logs ----------------------------------------------
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=SecretQuoted,
-    reason="_http._retrying quotes repr() of a UnicodeDecodeError, which carries the "
-    "whole raw body, so a non-UTF-8 answer echoing the key bypasses redact and the cut",
-)
 async def test_a_non_utf8_answer_never_quotes_the_redacted_key() -> None:
     utf8_error = json.dumps({"error": f"invalid key {KEY}"}).encode()
     not_utf8 = b'{"echo": "\xff ' + KEY.encode() + b'"}'

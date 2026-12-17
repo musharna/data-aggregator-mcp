@@ -11,8 +11,6 @@ from __future__ import annotations
 import asyncio
 import gzip
 import json
-import threading
-from collections.abc import Callable
 from http.server import BaseHTTPRequestHandler
 from typing import Any
 
@@ -22,6 +20,7 @@ import pytest
 from data_aggregator_mcp import _http
 from data_aggregator_mcp.errors import DataAggregatorError, UpstreamUnavailableError
 from tests._listeners import listener
+from tests._stack import PARSER_STACK, PAST_THE_PARSER, on_a_thread_with_stack
 
 _URL = "https://x.test/r"
 _KEY = "sk-live-0123456789abcdef"
@@ -176,36 +175,9 @@ async def test_a_body_that_is_not_utf8_is_quoted_by_position_not_whole(
     assert got["echo"] == f"é {_KEY}"
 
 
-def _on_a_thread_with_stack(stack_bytes: int, fn: Callable[[], Any]) -> Any:
-    """``fn()`` run on a new thread whose C stack is exactly ``stack_bytes``; its value,
-    or the exception it raised, re-raised here."""
-    box: dict[str, Any] = {}
-
-    def run() -> None:
-        try:
-            box["value"] = fn()
-        except BaseException as exc:  # handed back to the test thread as it was
-            box["error"] = exc
-
-    previous = threading.stack_size(stack_bytes)
-    try:
-        thread = threading.Thread(target=run)
-        thread.start()
-        thread.join()
-    finally:
-        threading.stack_size(previous)
-    if "error" in box:
-        raise box["error"]
-    return box["value"]
-
-
 def _nested(opener: str, depth: int) -> bytes:
     closer = "]" if opener == "[" else "}"
     return (opener * depth + "1" + closer * depth).encode()
-
-
-_PARSER_STACK = 8 * 1024 * 1024
-_PAST_THE_PARSER = 1_000_000
 
 
 @pytest.mark.parametrize("opener", ["[", '{"a":'])
@@ -218,7 +190,7 @@ def test_json_nested_past_the_parser_is_a_malformed_body(waits: list[float], ope
     from 3.14, which read 100,000 levels on a CI runner with no stack limit and not on
     an 8 MB one. So the parse runs on a thread whose stack is 8 MB, and a million levels
     are past the parser on every supported Python."""
-    deep = _nested(opener, _PAST_THE_PARSER)
+    deep = _nested(opener, PAST_THE_PARSER)
 
     async def go() -> tuple[Any, list[httpx.Request]]:
         c, seen = _answering(httpx.Response(200, content=deep))
@@ -227,7 +199,7 @@ def test_json_nested_past_the_parser_is_a_malformed_body(waits: list[float], ope
                 await _http.request_json(c, "GET", _URL, service="t", expect=object)
         return err.value, seen
 
-    error, seen = _on_a_thread_with_stack(_PARSER_STACK, lambda: asyncio.run(go()))
+    error, seen = on_a_thread_with_stack(PARSER_STACK, lambda: asyncio.run(go()))
     assert "t returned an unparseable 200 body after 3 tries: UnexpectedShapeError(" in str(error)
     assert "nested deeper than the JSON parser reads" in str(error)
     assert len(str(error)) < 400
@@ -241,7 +213,7 @@ def test_json_nested_past_the_parser_is_a_malformed_body(waits: list[float], ope
         async with c:
             return await _http.request_json(c, "GET", _URL, service="t", expect=object)
 
-    got = _on_a_thread_with_stack(_PARSER_STACK, lambda: asyncio.run(read()))
+    got = on_a_thread_with_stack(PARSER_STACK, lambda: asyncio.run(read()))
     assert json.dumps(got, separators=(",", ":")) == ok.decode()
 
 

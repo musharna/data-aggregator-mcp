@@ -217,13 +217,6 @@ async def test_retry_after_is_capped_and_the_backoff_keeps_doubling_beneath_it(
     assert exc.value.down is True
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=httpx.DecodingError,
-    reason="_http._retrying catches only TimeoutException/TransportError: a 2xx body that "
-    "fails Content-Encoding decoding escapes as raw httpx.DecodingError, never retried "
-    "and not a DataAggregatorError",
-)
 async def test_a_body_that_cannot_be_decoded_is_retried_then_raised_typed(
     waits: list[float], real: _Real
 ) -> None:
@@ -246,12 +239,6 @@ async def test_a_body_that_cannot_be_decoded_is_retried_then_raised_typed(
     assert waits == [1.0]
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=httpx.TooManyRedirects,
-    reason="_http._retrying does not classify httpx.TooManyRedirects: a redirect loop "
-    "escapes as a raw httpx error instead of UpstreamUnavailableError",
-)
 async def test_a_redirect_loop_ends_in_a_typed_error(waits: list[float]) -> None:
     """A redirect loop is the upstream's fault and ends the call like any other
     unusable answer: as a ``DataAggregatorError`` naming the service, which every
@@ -272,13 +259,6 @@ async def test_a_redirect_loop_ends_in_a_typed_error(waits: list[float]) -> None
             await _http.request_json(c, "GET", "https://x.test/loop", service="svc", expect=dict)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=httpx.DecodingError,
-    reason="scholix.links_for degrades only on DataAggregatorError, and _http lets "
-    "httpx.DecodingError through, so a garbled ScholeXplorer answer sinks the resolve "
-    "the links only enrich",
-)
 async def test_scholix_links_degrade_on_a_garbled_answer_as_on_an_outage(
     waits: list[float],
 ) -> None:
