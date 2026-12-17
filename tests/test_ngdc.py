@@ -159,6 +159,24 @@ async def test_resolve_names_itself_when_ngdc_answers_the_error_envelope():
             await ngdc.resolve(c, "ngdc:PRJCA022406")
 
 
+@pytest.mark.asyncio
+async def test_resolve_passes_over_another_project_on_the_page():
+    """The accession clause is NGDC's to match: a page that also holds another project is
+    read for the one asked for, and a page of only others is no such project."""
+    wanted = copy.deepcopy(_RESOLVE["result"]["data"]["data"][0])
+    other = _row(id="PRJCA0224060")  # the asked accession is its prefix
+    sent: list[httpx.Request] = []
+    async with _client(sent, _page(other, wanted)) as c:
+        r = await ngdc.resolve(c, "ngdc:PRJCA022406")
+    assert (r.id, r.title) == ("ngdc:PRJCA022406", "Conservation genomics of global snow leopards")
+    async with _client(sent, _page(other)) as c:
+        with pytest.raises(
+            NotFoundError, match=r"^\[NotFoundError\] NGDC has no BioProject PRJCA022406$"
+        ):
+            await ngdc.resolve(c, "ngdc:PRJCA022406")
+    assert [r.url.params["q"] for r in sent] == ['attrs.Accession:"PRJCA022406"'] * 2
+
+
 def _row(**change) -> dict:
     """The first verbatim search row with ``change`` applied (a value of ``...`` deletes
     the key)."""

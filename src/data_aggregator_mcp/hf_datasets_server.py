@@ -38,8 +38,14 @@ def _branch_path(url: str) -> str:
     the URL is not on it. The directory is not always ``split``: HF puts a split it
     converted only in part (its first 5 GB) under ``partial-<split>`` and a split of
     over 10,000 files under ``<split>-part<n>``, so a name built from ``split`` passed a
-    partial file for the whole split and gave the parts' files one name each."""
-    return url.partition(_ON_BRANCH)[2]
+    partial file for the whole split and gave the parts' files one name each.
+
+    Read from the URL's path, which ends at its first ``?`` or ``#`` (RFC 3986 allows
+    neither in an authority or a path): read from the whole URL, a query or fragment
+    stayed in the name (``0000.parquet?download=true`` was no longer a Parquet file to
+    operate) and a URL with the branch only in its query passed for one on the branch."""
+    path = url.partition("#")[0].partition("?")[0]
+    return path.partition(_ON_BRANCH)[2]
 
 
 def _is_file(p: object) -> bool:

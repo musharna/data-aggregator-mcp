@@ -9,6 +9,7 @@ the router, and the page says what was searched.
 
 from __future__ import annotations
 
+import time
 import types
 
 import httpx
@@ -31,6 +32,10 @@ from data_aggregator_mcp.models import DataResource
         ('a ")" (b', 'a ")" b', ["("]),  # a parenthesis inside quotes is text, not syntax
         # The quote opening a query has nothing before it: the backslash ending it is not.
         ('"snow leopard\\', "snow leopard\\", ['"']),
+        # An escaped backslash escapes nothing after it: this quote is syntax, and unmatched.
+        ('a \\\\" b', "a \\\\ b", ['"']),
+        # An escaped parenthesis is text, so the unmatched one beside it is the one dropped.
+        ("(a \\( b", "a \\( b", ["("]),
     ],
 )
 def test_an_unmatched_mark_is_dropped_and_named(query, repaired, dropped) -> None:
@@ -43,6 +48,12 @@ def test_an_unmatched_mark_is_dropped_and_named(query, repaired, dropped) -> Non
         '"snow leopard"',
         "(tendon OR ligament) human",
         'a \\" b',
+        # A parenthesis after a backslash is text, as a quote is: dropping it left the
+        # backslash to escape the next character, or to end the query, which Lucene
+        # cannot parse ("foo \" from "foo \)").
+        "foo \\)",
+        "IL\\(6 a \\(b\\)",
+        '\\)""',  # was \"" once its parenthesis went: an escaped, unmatched quote
         'title "(1) a review"',  # a parenthesis inside quotes is text
         "it's",
         "plain words",
@@ -51,6 +62,20 @@ def test_an_unmatched_mark_is_dropped_and_named(query, repaired, dropped) -> Non
 )
 def test_a_balanced_query_is_sent_as_written(query) -> None:
     assert balance_query(query) == (query, [])
+
+
+def test_a_long_query_of_quotes_is_balanced_in_linear_time() -> None:
+    """Each character was looked up in a list of every quote, so the cost grew with the
+    query's length times its quotes: 40,000 quotes took ~4 s, a stall of the whole server,
+    since the router calls this on its event loop. The bound is ~50x the post-fix cost,
+    loose enough to fail only on a quadratic regression, not a slow runner."""
+    query = 'a"' * 40_001
+    start = time.perf_counter()
+    repaired, dropped = balance_query(query)
+    elapsed = time.perf_counter() - start
+    assert dropped == ['"']
+    assert repaired == query[:-1]
+    assert elapsed < 1.0, f"balance_query took {elapsed:.2f}s on 80 KB: quadratic regression?"
 
 
 def _rec(i: int) -> DataResource:
@@ -90,7 +115,7 @@ async def test_a_multi_query_variant_is_repaired_too(monkeypatch) -> None:
 
     monkeypatch.delenv("EMBEDDING_API_BASE", raising=False)
     monkeypatch.setattr(
-        router.query_understanding_mod, "expand", AsyncMock(return_value=['alt "query'])
+        router.query_understanding_mod, "expand", AsyncMock(return_value=(['alt "query'], None))
     )
     seen: list[str] = []
 

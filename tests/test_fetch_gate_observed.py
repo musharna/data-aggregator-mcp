@@ -50,6 +50,37 @@ def test_every_wired_prefix_has_a_backend_and_nothing_else_does() -> None:
         assert not fetch_gate.id_has_backend(fid), fid
 
 
+@pytest.mark.parametrize("fid", ["²", "１２３", "①", "٣", "12³", "٣٤"])
+async def test_a_non_ascii_digit_id_is_refused_at_the_gate_not_sent_to_zenodo(
+    fid, monkeypatch, tmp_path
+) -> None:
+    """``str.isdigit`` is true for superscripts, circled and full-width digits and
+    other scripts' digits; none is a Zenodo record id (``zenodo._RECORD_ID_RE`` is
+    ``[0-9]+``). The gate admitted them as "bare Zenodo ids", so fetch reached Zenodo's
+    resolve and failed as ``NotFoundError: malformed Zenodo id`` instead of refusing
+    with the list of ids that do have a backend."""
+    resolved: list[str] = []
+
+    class _PastTheGate(Exception):
+        pass
+
+    async def fake_resolve(client, rid):
+        resolved.append(rid)
+        raise _PastTheGate(rid)
+
+    monkeypatch.setattr("data_aggregator_mcp.router.resolve", fake_resolve)
+    assert not fetch_gate.id_has_backend(fid)
+    with pytest.raises(FetchNotSupportedError) as exc:
+        await server._dispatch("fetch", {"id": fid, "dest": str(tmp_path)})
+    assert exc.value.args[0] == fetch_gate.no_backend_message(fid)
+    assert resolved == []
+    # Positive control: an ASCII-digit id is a bare Zenodo id and goes on to resolve.
+    assert fetch_gate.id_has_backend("123")
+    with pytest.raises(_PastTheGate):
+        await server._dispatch("fetch", {"id": "123", "dest": str(tmp_path)})
+    assert resolved == ["123"]
+
+
 def test_the_no_backend_message_lists_every_fetchable_prefix() -> None:
     msg = fetch_gate.no_backend_message("gwas:GCST000028")
     head = "'gwas:GCST000028' has no wired fetch backend. Fetchable id prefixes: "

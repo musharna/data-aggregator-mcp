@@ -34,8 +34,10 @@ _LANDING = "https://www.ebi.ac.uk/gwas/studies/{acc}"
 _GET = "GET"
 _ACCEPT_JSON = {"Accept": "application/json"}
 PREFIXES = {"gwas"}
-# A study accession is GCST + digits; it goes into the URL path.
-_ACC_RE = re.compile(r"GCST[0-9]+", re.IGNORECASE)
+# A study accession is GCST + digits; it goes into the URL path. The Catalog's have 6
+# (GCST000028) or 8 (GCST90480249); the bound leaves room to grow and keeps an id no
+# study can have from becoming a URL httpx refuses to build (InvalidURL past 65,536).
+_ACC_RE = re.compile(r"GCST[0-9]{1,12}", re.IGNORECASE)
 DEFAULT_SIZE = 10
 MAX_SIZE = 50
 # v2 is slow on every endpoint: 21-33 s per request, successful replies as late as

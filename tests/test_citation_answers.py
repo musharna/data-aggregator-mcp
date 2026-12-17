@@ -31,6 +31,8 @@ def _rec(doi: str = "10.1038/x") -> DataResource:
 
 
 async def _render(content_type: str | None, body: str, fmt: str) -> str | None:
+    """The citation alone; the reason beside a None is compared in
+    ``test_citation_observed.py`` and in the wrong-format test here."""
     """Answer 200 ``body`` as ``content_type``; ``None`` sends no Content-Type header."""
     headers = {} if content_type is None else {"content-type": content_type}
 
@@ -38,7 +40,8 @@ async def _render(content_type: str | None, body: str, fmt: str) -> str | None:
         return httpx.Response(200, headers=headers, content=body.encode())
 
     async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
-        return await citation.render(client, _rec(), fmt)
+        text, _ = await citation.render(client, _rec(), fmt)
+        return text
 
 
 _AIRITI = "application/vnd.citationstyles.csl+json;charset=UTF-8"
@@ -68,11 +71,18 @@ async def test_an_answer_in_another_format_is_not_a_citation(
     caplog.set_level(logging.WARNING, logger="data_aggregator_mcp.citation")
     assert await _render(content_type, body, fmt) is None
     media = (content_type or "").partition(";")[0]
-    [msg] = [r.getMessage() for r in caplog.records]
-    assert msg == (
-        f"citation: doi.org has no {fmt!r} citation of 10.1038/x (literature:10.1038/x); "
+    why = (
+        f"doi.org has no {fmt!r} citation of 10.1038/x (literature:10.1038/x); "
         f"it answered {media!r}"
     )
+    [msg] = [r.getMessage() for r in caplog.records]
+    assert msg == f"citation: {why}"
+    headers = {} if content_type is None else {"content-type": content_type}
+    answer = httpx.MockTransport(
+        lambda req: httpx.Response(200, headers=headers, content=body.encode())
+    )
+    async with httpx.AsyncClient(transport=answer) as client:
+        assert await citation.render(client, _rec(), fmt) == (None, why)
     # Positive control: the same body in the type that was asked for is the citation.
     assert await _render(right, body, fmt) == body
 
@@ -106,13 +116,13 @@ async def test_live_an_agency_without_the_format_gives_no_citation() -> None:
     istic = "10.3969/j.issn.1671-7104.230180"  # PubMed 38384230's DOI
     airiti = "10.6220/joq.2015.22(5).06"
     async with httpx.AsyncClient(timeout=30) as client:
-        assert await citation.render(client, _rec(istic), "bibtex") is None
-        assert await citation.render(client, _rec(airiti), "bibtex") is None
+        assert (await citation.render(client, _rec(istic), "bibtex"))[0] is None
+        assert (await citation.render(client, _rec(airiti), "bibtex"))[0] is None
         # Positive controls: Airiti's CSL-JSON is still its csl-json citation, a
         # Crossref DOI still has BibTeX, and KISTI's mixed-case RIS type is read.
-        csl = await citation.render(client, _rec(airiti), "csl-json")
-        bib = await citation.render(client, _rec("10.1038/171737a0"), "bibtex")
-        ris = await citation.render(client, _rec("10.5352/jls.2008.18.8.1123"), "ris")
+        csl, _ = await citation.render(client, _rec(airiti), "csl-json")
+        bib, _ = await citation.render(client, _rec("10.1038/171737a0"), "bibtex")
+        ris, _ = await citation.render(client, _rec("10.5352/jls.2008.18.8.1123"), "ris")
     assert json.loads(csl)["page-first"] == "461"
     assert bib and bib.startswith("@article{")
     assert ris and ris.startswith("TY  - JOUR")

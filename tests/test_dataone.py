@@ -598,13 +598,14 @@ def test_an_origin_of_blank_names_falls_back_to_the_author():
 
 
 def test_a_blank_first_locator_url_does_not_hide_the_next_replica():
-    """An ObjectLocationList lists one ``<url>`` per replica. A blank first one returned
-    ``""``, not the documented None, and the next replica's url was never read, so the
-    file was dropped from the manifest."""
+    """An ObjectLocationList lists one ``<url>`` per replica. A blank first one was
+    returned as the url and the next replica's was never read; a list with only blank
+    urls is upstream trouble naming the object, not a file to drop."""
     two = "<l><objectLocation><url> </url></objectLocation><objectLocation><url> https://mn2/o </url></objectLocation></l>"
-    assert dataone._first_url(two) == "https://mn2/o"
-    assert dataone._first_url("<l><url>  </url></l>") is None
+    assert dataone._first_url(two, "p") == "https://mn2/o"
+    with pytest.raises(UpstreamUnavailableError, match="for 'p' with no <url>"):
+        dataone._first_url("<l><url>  </url></l>", "p")
     # Positive control: the first non-blank url is the one read.
-    assert dataone._first_url("<l><url>https://mn1/o</url><url>https://mn2/o</url></l>") == (
+    assert dataone._first_url("<l><url>https://mn1/o</url><url>https://mn2/o</url></l>", "p") == (
         "https://mn1/o"
     )

@@ -18,6 +18,7 @@ from hypothesis import HealthCheck, example, given, settings
 from hypothesis import strategies as st
 
 from data_aggregator_mcp import dataone
+from data_aggregator_mcp.errors import UpstreamUnavailableError
 
 _FAST = settings(
     max_examples=300,
@@ -168,7 +169,8 @@ def test_a_doc_the_check_accepts_always_reads_whole(doc):
 @example(available=dataone.MAX_SIZE + 1, short=[])
 def test_a_package_reads_each_object_once_in_order_up_to_the_cap(available, short):
     """Whatever page lengths Solr answers with (it may answer short), the objects come
-    back in index order, each once, all of them up to ``MANIFEST_CAP``."""
+    back in index order, each once, all of them up to ``MANIFEST_CAP``, with a note
+    exactly when the cap cut the package."""
     objects = [{"identifier": f"o{i}"} for i in range(available)]
     asked: list[tuple[int, int]] = []
     lengths = iter(short)
@@ -180,8 +182,12 @@ def test_a_package_reads_each_object_once_in_order_up_to_the_cap(available, shor
 
     with pytest.MonkeyPatch.context() as mp:
         mp.setattr(dataone, "_solr", fake_solr)
-        got = asyncio.run(dataone._package_data_docs(None, "q"))  # type: ignore[arg-type]
+        got, cut = asyncio.run(dataone._package_data_docs(None, "q"))  # type: ignore[arg-type]
     assert got == objects[: dataone.MANIFEST_CAP]
+    if available > dataone.MANIFEST_CAP:
+        assert cut == f"first {dataone.MANIFEST_CAP} of {available} data objects in the package"
+    else:
+        assert cut is None
     assert all(rows == dataone.MAX_SIZE for _start, rows in asked)
     starts = [s for s, _rows in asked]
     assert starts == sorted(set(starts)) and starts[0] == 0
@@ -203,9 +209,15 @@ def test_a_package_reads_each_object_once_in_order_up_to_the_cap(available, shor
     )
 )
 @example("<l><url> </url><url>https://mn/o</url></l>")
-def test_the_locator_reader_answers_a_url_or_none_for_any_body(body):
-    url = dataone._first_url(body)
-    assert url is None or (url and url == url.strip())
+def test_the_locator_reader_answers_a_url_or_names_the_object_for_any_body(body):
+    """Any body reads as a non-blank url or as upstream trouble naming the object,
+    never a bare parser error and never a blank url."""
+    try:
+        url = dataone._first_url(body, "urn:p")
+    except UpstreamUnavailableError as exc:
+        assert "'urn:p'" in str(exc)
+        return
+    assert url and url == url.strip()
 
 
 @pytest.mark.parametrize(

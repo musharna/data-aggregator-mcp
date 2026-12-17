@@ -13,7 +13,7 @@ import httpx
 
 from data_aggregator_mcp import openaire, pubmed
 from data_aggregator_mcp._merge import fan_in, interleave
-from data_aggregator_mcp.errors import NotFoundError
+from data_aggregator_mcp.errors import NotFoundError, ValidationError
 from data_aggregator_mcp.models import DataResource, compact
 
 logger = logging.getLogger(__name__)
@@ -36,6 +36,17 @@ OPERATOR_LIMITS: dict[str, int] = {
 }
 
 
+def _page_size(size: int, offset: int) -> int:
+    """``size`` capped at ``MAX_SIZE``; a negative size or offset is refused here, before
+    a backend sends it upstream (``retmax=-1``, ``pageSize=-1``, ``retstart=-1``) and
+    before ``fan_in`` could report the backends' refusals as an outage."""
+    if size < 0:
+        raise ValidationError(f"literature: size must not be negative, got {size}")
+    if offset < 0:
+        raise ValidationError(f"literature: offset must not be negative, got {offset}")
+    return min(size, MAX_SIZE)
+
+
 async def search_subsource(
     client: httpx.AsyncClient,
     subsource: str,
@@ -44,10 +55,15 @@ async def search_subsource(
     size: int = DEFAULT_SIZE,
     offset: int = 0,
 ) -> tuple[int, list[DataResource]]:
-    """One backend at its own offset. Raises on failure."""
-    total, recs = await _BACKENDS[subsource].search(
-        client, query, size=min(size, MAX_SIZE), offset=offset
-    )
+    """One backend at its own offset. Raises on failure, and ``ValidationError`` for a
+    sub-source not in ``SUBSOURCES`` or a negative size or offset."""
+    backend = _BACKENDS.get(subsource)
+    if backend is None:
+        raise ValidationError(
+            f"literature has no sub-source {subsource!r}; it pages "
+            + " and ".join(repr(s) for s in SUBSOURCES)
+        )
+    total, recs = await backend.search(client, query, size=_page_size(size, offset), offset=offset)
     return total, [compact(r) for r in recs]
 
 
@@ -61,8 +77,9 @@ async def search(
     """Discover across PubMed + OpenAIRE. Returns (summed_total, COMPACT).
 
     One page only (``offset`` applies to both backends); the router pages
-    ``search_subsource`` per backend. Raises when every backend fails."""
-    capped = min(size, MAX_SIZE)
+    ``search_subsource`` per backend. Raises when every backend fails, and
+    ``ValidationError`` for a negative size or offset."""
+    capped = _page_size(size, offset)
     total, per_backend = await fan_in(
         {n: search_subsource(client, n, query, size=capped, offset=offset) for n in _BACKENDS},
         what="literature search",

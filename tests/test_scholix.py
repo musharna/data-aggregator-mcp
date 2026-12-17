@@ -1,6 +1,9 @@
 from __future__ import annotations
 
+import json
 import os
+import re
+from urllib.parse import unquote
 
 import httpx
 import pytest
@@ -231,3 +234,82 @@ async def test_live_citation_only_paper_yields_no_data_links() -> None:
         assert await scholix.links_for(client, "10.3390/plants13060869") == ([], None)
         pangaea, _ = await scholix.links_for(client, "10.1594/PANGAEA.745671")  # control
     assert pangaea and all(lnk.target_id.startswith("datacite:") for lnk in pangaea)
+
+
+@pytest.mark.parametrize("bad_id", [123, 1.5, True, ["10.5/x"], {"doi": "10.5/x"}])
+async def test_a_target_doi_that_is_not_a_string_skips_that_link_only(
+    httpx_mock: HTTPXMock, bad_id: object
+) -> None:
+    """A data target whose DOI identifier's ``ID`` was not a string reached the agency
+    batch (``"," in``, ``",".join``) and ``Link`` as it came: ``links_for`` raised
+    ``TypeError`` out of ``openaire.resolve``, the outage it promises to degrade. Now that
+    one link is skipped and named in the reason; the page's other links still come back."""
+    bad = _rec("dataset", "10.5/placeholder")
+    bad["target"]["Identifier"][0]["ID"] = bad_id
+    httpx_mock.add_response(
+        url=_URL,
+        json={"result": [_rec("dataset", "10.5/good"), bad, _rec("software", "10.5/sw")]},
+    )
+    _ra_datacite(httpx_mock, "10.5/good", "10.5/sw")
+    async with httpx.AsyncClient() as client:
+        links, error = await scholix.links_for(client, "10.5061/dryad.x")
+    # Positive control: the well-formed links on the same page survive, labelled.
+    assert [lnk.target_id for lnk in links] == ["datacite:10.5/good", "datacite:10.5/sw"]
+    # ...and the skipped one is reported, so the record is not cached as complete.
+    assert error == (
+        "ScholeXplorer sent 1 data link(s) whose target DOI is not a UTF-8 string; skipped"
+    )
+
+
+async def test_a_target_doi_utf8_cannot_carry_skips_that_link_only(httpx_mock: HTTPXMock) -> None:
+    """JSON's ``\\ud800`` escape decodes to a lone surrogate, a ``str`` UTF-8 cannot
+    encode, so it passed the string check and raised ``UnicodeEncodeError`` out of
+    ``links_for`` when the agency batch was quoted into the URL (and would have failed
+    the record's JSON output after that). That one link is skipped and named."""
+    page = {"result": [_rec("dataset", "10.5/\ud800x"), _rec("dataset", "10.5/café")]}
+    # As the wire carries it: json.dumps escapes the surrogate to the ASCII ``\ud800``.
+    httpx_mock.add_response(url=_URL, content=json.dumps(page).encode("ascii"))
+    # Positive control: a DOI with a real non-ASCII character is batched and labelled.
+    httpx_mock.add_response(
+        url="https://doi.org/ra/10.5/caf%C3%A9", json=[{"DOI": "10.5/café", "RA": "DataCite"}]
+    )
+    async with httpx.AsyncClient() as client:
+        links, error = await scholix.links_for(client, "10.5061/dryad.x")
+    assert [lnk.target_id for lnk in links] == ["datacite:10.5/café"]
+    assert error == (
+        "ScholeXplorer sent 1 data link(s) whose target DOI is not a UTF-8 string; skipped"
+    )
+
+
+def _ra_datacite_for_whatever_is_asked(httpx_mock: HTTPXMock) -> list[str]:
+    """doi.org answering DataCite for every DOI the request's path names, as it reads
+    the path; returns the batches it was asked for."""
+    asked: list[str] = []
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        batch = unquote(request.url.raw_path.decode("ascii").removeprefix("/ra/"))
+        asked.append(batch)
+        return httpx.Response(200, json=[{"DOI": d, "RA": "DataCite"} for d in batch.split(",")])
+
+    httpx_mock.add_callback(answer, url=re.compile(r"https://doi\.org/ra/.*"))
+    return asked
+
+
+@pytest.mark.parametrize("dotted", ["10.5/../b", "10.5/./b", "10.5/b/..", "10.5/b/."])
+async def test_a_doi_with_a_dot_segment_stays_out_of_the_agency_batch(
+    httpx_mock: HTTPXMock, dotted: str
+) -> None:
+    """The batch is a URL path, and httpx removes its ``.`` and ``..`` segments: with
+    ``10.5/a,10.5/../b`` doi.org was asked for ``10.5/b`` alone, so the DataCite
+    dataset ``10.5/a`` lost its ``datacite:`` label with no reason given. A DOI with a
+    dot segment cannot be batched, like one with a comma: it stays a bare DOI."""
+    httpx_mock.add_response(
+        url=_URL, json={"result": [_rec("dataset", "10.5/a"), _rec("dataset", dotted)]}
+    )
+    asked = _ra_datacite_for_whatever_is_asked(httpx_mock)
+    async with httpx.AsyncClient() as client:
+        links, error = await scholix.links_for(client, "10.5061/dryad.x")
+    # Positive control: the neighbour is asked for, and labelled, as it is.
+    assert [lnk.target_id for lnk in links] == ["datacite:10.5/a", dotted]
+    assert asked == ["10.5/a"]
+    assert error is None

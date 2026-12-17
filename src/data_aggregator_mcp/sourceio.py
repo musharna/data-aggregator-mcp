@@ -17,8 +17,10 @@ checks every hop, and the parsers downstream get a file object or a local path:
 - ``size``: the size the server declares, for operate's ceiling.
 
 ``file://`` URLs (operate allows them only behind ``DATA_AGGREGATOR_MCP_ALLOW_FILE_URLS``)
-and bare paths are read locally. Every other scheme is refused, so no remote filesystem
-fsspec or DuckDB knows (``s3://``, ``hf://``, ...) is reachable from here either.
+and bare paths are read locally, as the one path they name: a file URL's path is
+percent-decoded (RFC 8089), and no reader re-parses it as a URL, so a ``*`` is not a glob
+and a ``::`` is not a chain of filesystems. Every other scheme is refused, so no remote
+filesystem fsspec or DuckDB knows (``s3://``, ``hf://``, ...) is reachable from here either.
 
 Synchronous: the callers already run in ``asyncio.to_thread``. The limit in ``egress``
 applies unchanged: the name is resolved for the check and again for the connection, so
@@ -34,6 +36,7 @@ import tempfile
 from collections.abc import Iterator
 from pathlib import Path
 from typing import IO
+from urllib.request import url2pathname
 
 import httpx
 
@@ -61,11 +64,16 @@ _CONTENT_LENGTH = "Content-Length"
 # A text file's encoding, by its byte-order mark. UTF-16 files (Excel's "Unicode Text"
 # export) start with one; read as UTF-8, every character was U+FFFD in schema and
 # preview, and DuckDB refuses them ("not utf-8 encoded"). A UTF-8 mark is dropped, as
-# DuckDB drops it, so a first column's name is the same in every reader.
+# DuckDB drops it, so a first column's name is the same in every reader. The UTF-32
+# marks are tested first: the little-endian one starts with the UTF-16 one (FF FE 00 00).
+_UTF32 = "utf-32"
 _UTF16 = "utf-16"
 _UTF8 = "utf-8-sig"
+_UTF32_MARKS = (codecs.BOM_UTF32_LE, codecs.BOM_UTF32_BE)
 _UTF16_MARKS = (codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)
 _TRANSCODE_CHARS = 1 << 20
+# Hosts a file URL may name and still be this machine (RFC 8089 §2).
+_LOCAL_HOSTS = ("", "localhost")
 
 
 def _is_remote(url: str) -> bool:
@@ -77,6 +85,23 @@ def _is_remote(url: str) -> bool:
     raise ValidationError(
         f"operate source: scheme {scheme!r} cannot be read (only http/https or a local file): {url}"
     )
+
+
+def _local_path(url: str) -> str:
+    """The filesystem path a local source names: a bare path as given, a ``file://``
+    URL's path percent-decoded. Read with the OS's own calls, never handed back to a URL
+    parser: fsspec's kept ``%20``, globbed ``*`` and split ``::``, and DuckDB's finds no
+    file at an escaped path.
+
+    Any other host is kept as the first segment of a path relative to the working
+    directory (``file://data/x.csv`` is ``data/x.csv``), which is how fsspec and DuckDB
+    both read it before; RFC 8089 would call it another machine."""
+    parts = egress.split_url(url, what="operate source")
+    if parts.scheme != "file":
+        return url
+    if (parts.hostname or "") in _LOCAL_HOSTS:
+        return url2pathname(parts.path)
+    return url2pathname(parts.netloc + parts.path)
 
 
 def _client() -> httpx.Client:
@@ -94,16 +119,24 @@ def _transport_errors(url: str) -> Iterator[None]:
     try:
         yield
     except httpx.RequestError as exc:  # transport failures, timeouts, redirect loops
+        # ``down`` as fetch sets it: no connection or no answer in time is an outage; a
+        # redirect loop or an undecodable body is an answer, and a wrong one.
         raise UpstreamUnavailableError(
-            f"operate source transport failure: {exc!r} ({url})"
+            f"operate source transport failure: {exc!r} ({url})",
+            down=isinstance(exc, httpx.TransportError),
         ) from exc
 
 
 def _raise_for_status(resp: httpx.Response, url: str) -> None:
-    if resp.status_code == 404:
+    """Refuse every answer that is not the file: an error, and also a 1xx or a 3xx the
+    client could not follow (a 300 with no ``Location``), whose body is not the file."""
+    code = resp.status_code
+    if code == 404:
         raise NotFoundError(f"operate source → HTTP 404 ({url})")
-    if resp.is_error:
-        raise UpstreamUnavailableError(f"operate source → HTTP {resp.status_code} ({url})")
+    if not resp.is_success:
+        raise UpstreamUnavailableError(
+            f"operate source → HTTP {code} ({url})", down=code == 429 or code >= 500
+        )
 
 
 def _declared_length(resp: httpx.Response) -> int | None:
@@ -126,11 +159,7 @@ def _remote_size(client: httpx.Client, url: str) -> int | None:
 def size(url: str) -> int | None:
     """The source's byte size, or None when the server declares none."""
     if not _is_remote(url):
-        import fsspec
-
-        fs, _, paths = fsspec.core.get_fs_token_paths(url)
-        local = fs.info(paths[0]).get("size")
-        return int(local) if local is not None else None
+        return Path(_local_path(url)).stat().st_size
     with _client() as client:
         return _remote_size(client, url)
 
@@ -213,9 +242,7 @@ class _RangeFile(io.RawIOBase):
 def open_source(url: str) -> Iterator[IO[bytes]]:
     """The source as a seekable binary file (local, or remote through the guard)."""
     if not _is_remote(url):
-        import fsspec
-
-        with fsspec.open(url) as local:
+        with Path(_local_path(url)).open("rb") as local:
             yield local
         return
     with _client() as client, _RangeFile(client, url) as remote:
@@ -223,45 +250,58 @@ def open_source(url: str) -> Iterator[IO[bytes]]:
 
 
 def text_encoding(head: bytes) -> str:
-    """The encoding a text file's first bytes name: UTF-16 (either byte order) by its
-    mark, else UTF-8."""
+    """The encoding a text file's first bytes name: UTF-32 or UTF-16 (either byte order)
+    by its mark, else UTF-8."""
+    if head.startswith(_UTF32_MARKS):
+        return _UTF32
     return _UTF16 if head.startswith(_UTF16_MARKS) else _UTF8
 
 
 @contextlib.contextmanager
 def utf8_copy(path: str) -> Iterator[str]:
-    """``path``, or for a UTF-16 text file a UTF-8 copy of it in a temporary directory
-    removed on exit. DuckDB reads UTF-8 only: its own ``encoding='utf-16'`` reads a
-    big-endian file as one garbled column."""
+    """``path``, or for a UTF-16 or UTF-32 text file a UTF-8 copy of it in a temporary
+    directory removed on exit. DuckDB reads UTF-8 only: its own ``encoding='utf-16'``
+    reads a big-endian file as one garbled column.
+
+    A file whose mark promises UTF-16 or UTF-32 and whose bytes are not (a lone
+    surrogate, a cut last character) is refused by name, as DuckDB refuses a file that
+    is not UTF-8, rather than raising the codec's ``UnicodeDecodeError``."""
     with open_source(path) as f:
-        encoding = text_encoding(f.read(len(codecs.BOM_UTF16_LE)))
-    if encoding != _UTF16:
+        encoding = text_encoding(f.read(len(codecs.BOM_UTF32_LE)))
+    if encoding == _UTF8:
         yield path
         return
     with tempfile.TemporaryDirectory(prefix="dam-operate-", ignore_cleanup_errors=True) as tmp:
         dest = Path(tmp) / "source"
-        with (
-            open_source(path) as raw,
-            io.TextIOWrapper(raw, encoding=_UTF16, newline="") as text,
-            dest.open("w", encoding="utf-8", newline="") as out,
-        ):
-            while chunk := text.read(_TRANSCODE_CHARS):
-                out.write(chunk)
+        try:
+            with (
+                open_source(path) as raw,
+                io.TextIOWrapper(raw, encoding=encoding, newline="") as text,
+                dest.open("w", encoding="utf-8", newline="") as out,
+            ):
+                while chunk := text.read(_TRANSCODE_CHARS):
+                    out.write(chunk)
+        except UnicodeDecodeError as exc:
+            name = encoding.upper()
+            raise OperateNotSupportedError(
+                f"operate source: the file starts with a {name} byte-order mark but is not "
+                f"valid {name} ({exc.reason}); use fetch instead"
+            ) from exc
         yield str(dest)
 
 
 @contextlib.contextmanager
 def local_copy(url: str, *, max_bytes: int) -> Iterator[str]:
     """A local path holding the source, for a reader that must not see the URL. A local
-    source is yielded as given; a remote one is downloaded through the guard into a
-    temporary directory removed on exit.
+    source is yielded as the path it names (``_local_path``); a remote one is downloaded
+    through the guard into a temporary directory removed on exit.
 
     A remote download past ``max_bytes`` is refused as it streams. operate checks the
     size the server declares before it gets here, but a server may declare none, or
     answer HEAD with a size its GET does not keep to; unbounded, either one wrote the
     whole body to disk and DuckDB then loaded it into memory."""
     if not _is_remote(url):
-        yield url
+        yield _local_path(url)
         return
     with tempfile.TemporaryDirectory(prefix="dam-operate-", ignore_cleanup_errors=True) as tmp:
         dest = Path(tmp) / "source"

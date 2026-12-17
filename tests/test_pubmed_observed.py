@@ -76,3 +76,29 @@ async def test_an_abstract_that_is_not_xml_is_named_as_a_parse_failure(monkeypat
         None,
         "NCBI efetch (abstract) failed: ParseError: syntax error: line 1, column 0",
     )
+
+
+async def test_an_empty_efetch_answer_is_named_not_read_as_no_abstract(monkeypatch) -> None:
+    from data_aggregator_mcp import _http
+
+    async def _no_sleep(*_a, **_k) -> None:
+        return None
+
+    monkeypatch.setattr(_http.asyncio, "sleep", _no_sleep)
+    sent: list[httpx.Request] = []
+    async with httpx.AsyncClient(transport=_efetch_answering("", sent)) as client:
+        abstract, error = await pubmed._abstract_for(client, "42")
+    assert abstract is None
+    assert error is not None and error.startswith(
+        "NCBI efetch (abstract) failed: UpstreamUnavailableError: "
+    )
+    assert len(sent) > 1  # retried as a malformed body, not taken as an answer
+
+    # Positive control: efetch handing back nothing at all (its answer for no ids) is
+    # "no abstract", with no error.
+    async def empty_efetch(*_a, **_k) -> str:
+        return ""
+
+    monkeypatch.setattr(pubmed._eutils, "efetch", empty_efetch)
+    async with httpx.AsyncClient() as client:
+        assert await pubmed._abstract_for(client, "42") == (None, None)

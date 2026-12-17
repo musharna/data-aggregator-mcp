@@ -4,8 +4,9 @@ Search/resolve over the DANDI REST API; resolve attaches the published-version
 metadata (DOI is minted on PUBLISHED versions only — a draft's doi is null) plus
 a file manifest of the first ASSET_PAGE assets, each a download URL that
 302-redirects to S3 (the generic fetch engine follows redirects). A dandiset can
-be many GB / thousands of assets, so the manifest is capped and the cap is
-documented — this is a manifest, not a guarantee of a bulk pull. kind="dataset".
+be many GB / thousands of assets, so the manifest is capped, and a capped one says
+so in the record's ``truncated["files"]`` — this is a manifest, not a guarantee of a
+bulk pull. kind="dataset".
 """
 
 from __future__ import annotations
@@ -35,7 +36,7 @@ PREFIXES = {"dandi"}
 _IDENT_RE = re.compile(r"[0-9]+")
 DEFAULT_SIZE = 10
 MAX_SIZE = 50
-ASSET_PAGE = 100  # manifest cap; large dandisets are truncated (documented)
+ASSET_PAGE = 100  # manifest cap; a larger dandiset's cut is named in truncated["files"]
 MAX_RETRIES = 2
 _ACCEPT_JSON = {"Accept": "application/json"}
 
@@ -198,18 +199,27 @@ def _creators(contributors: list[dict]) -> list[Creator]:
     for c in contributors:
         roles = c.get("roleName") or []
         name = c.get("name")
-        if name and any(r in _AUTHOR_ROLES for r in roles):
+        # A role that is not text names no authorship; testing it with `in` a set would
+        # raise on an object or a list and lose the whole record for one contributor.
+        if name and any(isinstance(r, str) and r in _AUTHOR_ROLES for r in roles):
             out.append(Creator(name=name))
     return out
 
 
-def _license(raw: list | str | None) -> str | None:
-    if isinstance(raw, list) and raw:
-        return str(raw[0])
-    return raw if isinstance(raw, str) else None
+def _license(raw: object) -> str | None:
+    """The first non-blank text licence of a list, or a bare one. Anything else names no
+    licence: ``str()`` of it would invent one (a null entry read as the licence "None")."""
+    for v in raw if isinstance(raw, list) else [raw]:
+        if isinstance(v, str) and v:
+            return v
+    return None
 
 
-async def _asset_manifest(client: httpx.AsyncClient, ident: str, version: str) -> list[FileEntry]:
+async def _asset_manifest(
+    client: httpx.AsyncClient, ident: str, version: str
+) -> tuple[list[FileEntry], str | None]:
+    """The first ASSET_PAGE assets as file entries, and the note for
+    ``truncated["files"]`` when the listing's count says there are more (else None)."""
     body = await _get_json(
         client,
         f"{API}/dandisets/{ident}/versions/{version}/assets/",
@@ -238,7 +248,11 @@ async def _asset_manifest(client: httpx.AsyncClient, ident: str, version: str) -
                 source="dandi",
             )
         )
-    return out
+    listed, count = len(body["results"]), body.get("count")
+    # type() rather than isinstance(): bool is an int subclass, and `true` is no count.
+    if type(count) is int and count > listed:
+        return out, f"first {listed} of {count} assets; the manifest is capped at {ASSET_PAGE}"
+    return out, None
 
 
 async def resolve(client: httpx.AsyncClient, resource_id: str) -> DataResource:
@@ -270,6 +284,7 @@ async def resolve(client: httpx.AsyncClient, resource_id: str) -> DataResource:
         check=_check_info,
     )
     meta = info.get("metadata") or {}
+    files, cut = await _asset_manifest(client, ident, version)
     return DataResource(
         id=f"dandi:{ident}",
         source="dandi",
@@ -281,6 +296,7 @@ async def resolve(client: httpx.AsyncClient, resource_id: str) -> DataResource:
         license=_license(meta.get("license")),
         access="open",
         last_updated=detail.get("modified") or None,
-        files=await _asset_manifest(client, ident, version),
+        files=files,
         links=[Link(rel="landing_page", target_id=meta.get("url") or _LANDING.format(id=ident))],
+        truncated={"files": cut} if cut else {},
     )
