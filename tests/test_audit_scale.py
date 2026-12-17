@@ -12,6 +12,7 @@ that fails. No test touches the network.
 
 from __future__ import annotations
 
+import asyncio
 import builtins
 import itertools
 import json
@@ -43,6 +44,7 @@ from data_aggregator_mcp.errors import (
 )
 from data_aggregator_mcp.models import Creator, DataResource, FileEntry
 from data_aggregator_mcp.tool_specs import SEARCH_MAX_SIZE
+from tests._stack import PARSER_STACK, PAST_THE_PARSER, on_a_thread_with_stack
 
 
 async def _no_pacing(service: str, url: str) -> None:
@@ -372,13 +374,9 @@ def _json_client(body: str) -> httpx.AsyncClient:
     return httpx.AsyncClient(transport=httpx.MockTransport(handler))
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="_http._PARSE_ERRORS holds ValueError and ParseError only, so json's "
-    "RecursionError on a body nested 200,000 deep escapes request_json bare, unretried "
-    "and without the service's name",
-)
-async def test_request_json_deeply_nested_body_is_an_upstream_failure(monkeypatch) -> None:
+def test_request_json_deeply_nested_body_is_an_upstream_failure(monkeypatch) -> None:
+    """The parse runs on an 8 MB stack (``tests._stack``): from Python 3.14 the JSON
+    parser's depth is the C stack's, and CI's unlimited stack reads 200,000 levels."""
     monkeypatch.setattr(_ratelimit, "acquire", _no_pacing)
 
     async def get(body: str):
@@ -392,15 +390,18 @@ async def test_request_json_deeply_nested_body_is_an_upstream_failure(monkeypatc
                 max_retries=1,
             )
 
+    def run(body: str):
+        return on_a_thread_with_stack(PARSER_STACK, lambda: asyncio.run(get(body)))
+
     # Positive controls: 500 levels parse to their exact value, and a body that is not
     # JSON at all is the service's unparseable 200.
-    assert await get("[" * 500 + "]" * 500) == json.loads("[" * 500 + "]" * 500)
+    assert run("[" * 500 + "]" * 500) == json.loads("[" * 500 + "]" * 500)
     with pytest.raises(UpstreamUnavailableError, match="Probe returned an unparseable 200"):
-        await get("[")
+        run("[")
 
-    deep = "[" * 200_000 + "]" * 200_000
+    deep = "[" * PAST_THE_PARSER + "]" * PAST_THE_PARSER
     with pytest.raises(UpstreamUnavailableError, match="Probe returned an unparseable 200"):
-        await get(deep)
+        run(deep)
 
 
 # --- biostudies: subsections nested past the interpreter's recursion limit ----------

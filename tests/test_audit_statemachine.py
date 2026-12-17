@@ -390,13 +390,6 @@ def _gzipped(request: httpx.Request) -> httpx.Response:
     return httpx.Response(200, headers={"Content-Encoding": "gzip"}, content=body)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "_http._retrying catches only TimeoutException/TransportError: httpx.TooManyRedirects "
-        "and httpx.DecodingError (RequestError siblings) escape untyped, not UpstreamUnavailableError"
-    ),
-)
 @pytest.mark.parametrize(
     ("handler", "good", "bad"),
     [(_redirects, "/once", "/loop"), (_gzipped, "/good", "/bad")],
@@ -418,13 +411,6 @@ async def test_every_request_failure_ends_as_a_typed_error(backoff, handler, goo
     assert isinstance(raised.value, UpstreamUnavailableError)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "semantic re-rank is fail-soft only for DataAggregatorError: an embedding endpoint "
-        "that redirect-loops raises httpx.TooManyRedirects through rerank and the search"
-    ),
-)
 async def test_a_redirect_looping_embedding_endpoint_degrades_the_rerank(backoff, monkeypatch):
     from data_aggregator_mcp import embeddings
 
@@ -443,7 +429,8 @@ async def test_a_redirect_looping_embedding_endpoint_degrades_the_rerank(backoff
         out, reason = await embeddings.rerank(client, "q", records)
         assert out == records
         assert reason == (
-            "semantic re-rank unavailable (no embedding endpoint configured or embed failed)"
+            "semantic re-rank unavailable: [UpstreamUnavailableError] embeddings exhausted"
+            " 3 retries (last HTTP 503)"
         )
         # The same degradation for an endpoint that redirects to itself.
         monkeypatch.setenv("EMBEDDING_API_BASE", "https://loop.test/v1")
