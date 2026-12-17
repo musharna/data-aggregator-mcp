@@ -638,12 +638,6 @@ async def test_model_endpoint_defaults_slashes_and_optional_key(monkeypatch) -> 
     ]
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="llm._config: LLM_MODEL set but empty sends model '' instead of the "
-    "gpt-4o-mini default (an empty LLM_API_BASE is treated as unset)",
-)
 async def test_an_empty_llm_model_falls_back_to_the_default(monkeypatch) -> None:
     seen, handler = _model_server()
     monkeypatch.setenv("LLM_API_BASE", "http://models.example/v1")
@@ -759,12 +753,6 @@ def _run_cli(*argv: str) -> subprocess.CompletedProcess[str]:
     )
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="server._run_serve_cli takes --port as any int: an out-of-range port dies in "
-    "uvicorn's bind with an OverflowError traceback and exit 1, not a usage error",
-)
 def test_an_out_of_range_port_is_a_usage_error_not_a_traceback() -> None:
     # Positive control: the CLI's own configuration error is one line, exit 2.
     refused = _run_cli("--transport", "http", "--host", "0.0.0.0", "--port", "8000")
@@ -839,13 +827,6 @@ def _initialize_status(host: str, port: int) -> tuple[int, str]:
     return resp.status_code, resp.text[:80]
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="http_transport.build_security_settings: a loopback bind other than "
-    "127.0.0.1/localhost/::1 (e.g. 127.0.0.2) derives a Host allowlist without the bound "
-    "address, so every request to the server is refused 421",
-)
 def test_a_server_bound_to_another_loopback_address_answers_requests_to_it() -> None:
     assert http_transport._is_loopback("127.0.0.2") is True  # accepted without --allow-host
     with _serving("127.0.0.1") as port:  # positive control: the default bind answers
@@ -867,13 +848,6 @@ async def _initialize_in_process(settings, host_header: str) -> int:
     return resp.status_code
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="http_transport.build_security_settings: --port 0 (bind any free port) derives "
-    "the allowlist 127.0.0.1:0, which no request's Host header can match, so every "
-    "request is refused 421",
-)
 async def test_port_0_derives_an_allowlist_that_admits_the_port_actually_bound() -> None:
     # Positive control: a fixed port admits its own Host header.
     fixed = http_transport.build_security_settings("127.0.0.1", 8123)
