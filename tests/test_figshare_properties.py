@@ -38,8 +38,8 @@ _FAST = settings(
     deadline=None,
     suppress_health_check=[HealthCheck.function_scoped_fixture, HealthCheck.too_slow],
 )
-_ARTICLE_URL = re.compile(r"^https://api\.figshare\.com/v2/articles/[0-9]+(?:/versions/[0-9]+)?$")
-_ASCII_DIGITS = re.compile(r"^[0-9]+$")
+_ARTICLE_URL = re.compile(r"^https://api\.figshare\.com/v2/articles/[0-9]+(?:/versions/[0-9]+)?\Z")
+_ASCII_DIGITS = re.compile(r"^[0-9]+\Z")
 
 _ids = st.integers(min_value=0, max_value=10**12).map(str)
 _versions = st.none() | st.integers(min_value=1, max_value=999).map(str)

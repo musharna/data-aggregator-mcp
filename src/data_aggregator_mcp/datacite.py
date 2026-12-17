@@ -119,7 +119,7 @@ def _source_for_client(client_id: str) -> str:
 # others never did (2026-10-17). figshare.files checks the article's DOI before it lists
 # any file, so a page of this shape that Figshare does not hold lists none.
 _FIGSHARE_PAGE = re.compile(
-    r"^https?://[^/\s]+/(?:articles/[^/\s]+/[^/\s]+/\d+|collections/[^/\s]+/\d+)(?:/\d+)?/?$"
+    r"^https?://[^/\s]+/(?:articles/[^/\s]+/[^/\s]+/\d+|collections/[^/\s]+/\d+)(?:/\d+)?/?\Z"
 )
 
 

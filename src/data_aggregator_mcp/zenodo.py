@@ -38,7 +38,7 @@ logger = logging.getLogger(__name__)
 
 BASE_URL = "https://zenodo.org"
 # Location of the /versions/latest redirect: the latest record's API url.
-_RECORD_URL_RE = re.compile(r"^https://zenodo\.org/api/records/(\d+)$")
+_RECORD_URL_RE = re.compile(r"^https://zenodo\.org/api/records/(\d+)\Z")
 _RECORD_ID_RE = re.compile(r"[0-9]+")
 PREFIXES = frozenset({"zenodo"})  # bare-numeric ids also route here (see router.resolve)
 DEFAULT_SIZE = 10
