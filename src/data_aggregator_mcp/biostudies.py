@@ -51,7 +51,7 @@ _LANDING = "https://www.ebi.ac.uk/biostudies/studies/{acc}"
 PREFIXES = {"biostudies"}
 # BioStudies accessions: E-MTAB-12595, E-GEOD-30436, S-EPMC9542112, S-BSST123.
 # Also guards resolve's user-supplied id from path traversal before it hits a URL.
-_ACC_RE = re.compile(r"^[A-Za-z0-9-]{1,40}$")
+_ACC_RE = re.compile(r"^[A-Za-z0-9-]{1,40}\Z")
 DEFAULT_SIZE = 10
 MAX_SIZE = 100
 # Matches words exactly, so search sends each word with its plural (``plurals``): "snow leopard"

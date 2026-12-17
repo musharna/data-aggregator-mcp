@@ -179,6 +179,66 @@ async def test_a_described_in_paper_is_checked_in_every_doi_form(target):
     assert _dois(seen) == ["10.1234/own", "10.1234/Paper"]
 
 
+_RETRACTED_PAPER = {
+    "message": {"DOI": "10.1234/paper", "updated-by": [{"type": "retraction", "DOI": "10.1/n"}]}
+}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "target",
+    [
+        "http://dx.doi.org/10.1234/paper",
+        "HTTP://DX.DOI.ORG/10.1234/paper",
+        "doi.org/10.1234/paper",
+        "dx.doi.org/10.1234/paper",
+        "https://www.doi.org/10.1234/paper",
+        "info:doi/10.1234/paper",
+        "doi: 10.1234/paper",
+    ],
+)
+async def test_a_retracted_paper_in_any_resolver_spelling_is_retracted(target):
+    """A described_in paper written ``http://dx.doi.org/…`` (or without a scheme, or as
+    ``info:doi/``, or ``doi: `` with a space, as free-text BioStudies and NeuroVault
+    fields carry it) was not read as a DOI, so it was never asked about: a record built
+    on a retracted paper was reported ``retracted=False``, a false clean."""
+
+    def answer(doi):
+        return (200, _RETRACTED_PAPER) if doi == "10.1234/paper" else (200, _CLEAN)
+
+    out, seen = await _annotate(_resource("10.1234/own", links=[_paper(target)]), answer)
+    assert _dois(seen) == ["10.1234/own", "10.1234/paper"]
+    assert (out.retracted, out.retraction_doi) == (True, "10.1/n")
+    # positive control: the bare spelling of the same paper is read the same way
+    out, seen = await _annotate(_resource("10.1234/own", links=[_paper("10.1234/paper")]), answer)
+    assert (_dois(seen), out.retracted) == (["10.1234/own", "10.1234/paper"], True)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "own",
+    [
+        "https://doi.org/10.1234/Own",
+        "http://dx.doi.org/10.1234/Own",
+        "doi:10.1234/Own",
+        "  10.1234/Own\n",
+    ],
+)
+async def test_the_record_doi_is_asked_about_as_a_bare_doi(own):
+    """The record's own DOI went to Crossref verbatim, so a source that spells it as a
+    resolver URL, ``doi:`` or with whitespace asked Crossref about a string that is not
+    the DOI, and the same paper linked bare was asked about a second time."""
+    out, seen = await _annotate(_resource(own, links=[_paper("10.1234/own")]))
+    assert _dois(seen) == ["10.1234/Own"]
+    assert out.retracted is False
+    # positive control: the bare DOI is asked about as it is
+    _, seen = await _annotate(_resource("10.1234/Own"))
+    assert _dois(seen) == ["10.1234/Own"]
+    # a record DOI that is only a prefix or whitespace names no DOI: nothing is asked
+    out, seen = await _annotate(_resource("https://doi.org/ "))
+    assert (out.retracted, seen) == (None, [])
+
+
 @pytest.mark.asyncio
 async def test_only_a_described_in_doi_is_checked():
     links = [

@@ -220,3 +220,83 @@ def test_a_theme_given_as_a_skos_concept_is_read_by_its_label():
         "theme": ["Environment", {"prefLabel": "water"}, {"@type": "Concept"}, ""],
     }
     assert datagov._subjects(mixed) == ["water", "Environment"]
+
+
+def _hit(slug: str, **dcat) -> dict:
+    rec = copy.deepcopy(_FULL)
+    rec["slug"] = slug
+    rec["dcat"].update(dcat)
+    return rec
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("licence", "spdx"),
+    [
+        ("http://[opendefinition.org/licenses/odc-by", "ODC-By-1.0"),  # "Invalid IPv6 URL"
+        ("http://[x]/opendefinition.org/licenses/no-such", None),  # "'x' does not appear..."
+    ],
+)
+async def test_an_unparseable_licence_url_spares_the_page(licence, spdx):
+    """``_license`` parsed an opendefinition.org URL with ``urlsplit``, which raises
+    ValueError on a bracketed host it cannot read. The check passes any string, so one
+    such hit escaped search as a bare ValueError and no hit of the page was returned.
+    The id is the text after the marker, read as it is for a well-formed URL."""
+    good = _hit("good", license="http://www.opendefinition.org/licenses/odc-by")
+    page = {"results": [good, _hit("odd", license=licence), _hit("next")]}
+    async with _client(httpx.Response(200, json=page)) as c:
+        total, recs = await datagov.search(c, "water")
+    assert total == 3 and [r.id for r in recs] == ["datagov:good", "datagov:odd", "datagov:next"]
+    # Positive control: the well-formed opendefinition and CC URLs name their licence.
+    assert [r.license for r in recs] == ["ODC-By-1.0", spdx, "CC-BY-4.0"]
+
+
+def _cycling_upstream(after_first: list[str | None], seen: list[httpx.Request]):
+    """An upstream whose cursors are given: the first page answers ``after_first[0]``, the
+    page after cursor ``c`` answers the cursor listed after ``c``'s first appearance. Every
+    page holds one new record, so only the cursor can end the walk. Past 20 requests it
+    stops sending a cursor, so a walk that never ends on its own fails, not hangs."""
+
+    def handler(request):
+        seen.append(request)
+        after = request.url.params.get("after")
+        nxt = after_first[0] if after is None else after_first[after_first.index(after) + 1]
+        body: dict = {"results": [_hit(f"ds-{len(seen)}")]}
+        if nxt is not None and len(seen) <= 20:
+            body["after"] = nxt
+        return httpx.Response(200, json=body)
+
+    return handler
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("cursors", "sent"),
+    [
+        (["c1", "c1"], [None, "c1"]),  # the cursor sent comes back
+        (["c1", "c2", "c1"], [None, "c1", "c2"]),  # a cycle of two
+    ],
+)
+async def test_a_cursor_already_sent_ends_the_walk(caplog, cursors, sent):
+    """A cursor the walk already sent can only return a page it already read: the walk
+    sent it again forever (bounded only by the router's 20 s stream deadline, which then
+    reported the source down)."""
+    seen: list[httpx.Request] = []
+    async with httpx.AsyncClient(
+        transport=httpx.MockTransport(_cycling_upstream(cursors, seen))
+    ) as c:
+        with caplog.at_level("WARNING", logger="data_aggregator_mcp.datagov"):
+            total, recs = await datagov.search(c, "water", size=10)
+    assert [r.url.params.get("after") for r in seen] == sent
+    # What was read is kept, and no further page is promised: none is reachable.
+    assert [r.id for r in recs] == [f"datagov:ds-{i}" for i in range(1, len(sent) + 1)]
+    assert total == len(sent)
+    assert "data.gov search cursor" in caplog.text and "already sent" in caplog.text
+
+    # Positive control: cursors that advance are each sent once, to the last page.
+    seen.clear()
+    handler = _cycling_upstream(["c1", "c2", None], seen)
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as c:
+        total, recs = await datagov.search(c, "water", size=10)
+    assert [r.url.params.get("after") for r in seen] == [None, "c1", "c2"]
+    assert total == len(recs) == 3

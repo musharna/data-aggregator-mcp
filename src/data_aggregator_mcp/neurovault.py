@@ -58,14 +58,17 @@ _SCAN = 1000
 # multi-word search empties it.
 REQUIRES_EVERY_WORD = True
 # A collection id is digits; a private collection's key is 8 capital letters (UPUDTUZJ).
-_KEY = re.compile(r"\d+|[A-Z]{8}")
+# The id is a database integer: past 20 digits (int64 is 19) it names no collection, and
+# one long enough no longer fits in a URL (httpx refuses it as InvalidURL).
+_KEY = re.compile(r"\d{1,20}|[A-Z]{8}")
 _ROW_LINK = re.compile(r'<a href="/collections/(\d+)/">(.*)</a>', re.DOTALL)
 # Every image listing page, and every file, is on NeuroVault (the API writes http://).
 _ON_HOST = re.compile(r"https?://neurovault\.org/")
 _MAX_IMAGE_PAGES = 200  # runaway guard: 20,000 images at 100 a page
 _IMAGE_PAGE = 100
-# "A, B, C and D": the author list NeuroVault copies from the paper's metadata.
-_AUTHOR_SPLIT = re.compile(r",\s*|\s+and\s+")
+# "A, B, C and D": the author list NeuroVault copies from the paper's metadata; also
+# "A, B, and D" (a serial comma), whose "and" is a separator, not part of D's name.
+_AUTHOR_SPLIT = re.compile(r",\s*(?:and\s+)?|\s+and\s+")
 
 
 def _dig(value: object, *keys: str) -> object:
@@ -244,7 +247,8 @@ async def _images(client: httpx.AsyncClient, key: str) -> list[FileEntry]:
 
 
 def _creators(authors: str | None) -> list[Creator]:
-    return [Creator(name=a) for a in _AUTHOR_SPLIT.split(authors or "") if a.strip()]
+    names = (a.strip() for a in _AUTHOR_SPLIT.split(authors or ""))
+    return [Creator(name=a) for a in names if a]
 
 
 # NeuroVault's answer to a private collection asked for by its number (live 2026-12-10).

@@ -146,6 +146,48 @@ async def test_a_doc_missing_an_optional_field_is_read(body, synonyms):
     assert len(sent) == 1
 
 
+# ``is_obsolete`` is requested in ``_ols._QUERY``'s fieldList and read by every OLS lookup.
+# ``_ols._is_doc`` did not check its type, so a non-boolean one was read for its
+# truthiness: ``"false"`` or ``1`` made the doc obsolete and the lookup "no match",
+# cached for an hour, against the CHANGELOG ("a wrong-typed field is ... no longer
+# remembered as 'no match' for an hour").
+_OBSOLETE = {
+    "string false": "false",
+    "string x": "x",
+    "number one": 1,
+    "list": [False],
+    "object": {"x": 1},
+}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("value", _OBSOLETE.values(), ids=_OBSOLETE.keys())
+async def test_a_wrong_typed_is_obsolete_is_an_outage_and_is_not_cached(value):
+    sent: list[httpx.Request] = []
+    body = _with_doc(is_obsolete=value)
+    async with _serving(sent, body, body, CHIPSEQ) as c:
+        with pytest.raises(UpstreamUnavailableError):
+            await assay.resolve_edam(c, "ChIP-seq")
+        info = await assay.resolve_edam(c, "ChIP-seq")
+    assert info is not None and info.edam_id == "EDAM:topic_3169"
+    assert len(sent) == 3
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("value", "found"), [(False, True), (None, True), (True, False)])
+async def test_a_boolean_or_null_is_obsolete_is_read(value, found):
+    # Positive control for the test above: the types OLS really sends are read, and an
+    # obsolete term is a cached no-match (one request for two lookups).
+    sent: list[httpx.Request] = []
+    async with _serving(sent, _with_doc(is_obsolete=value)) as c:
+        first = await assay.resolve_edam(c, "ChIP-seq")
+        second = await assay.resolve_edam(c, "chip-seq")
+    assert first == second
+    assert (first is not None) is found
+    assert first is None or first.edam_id == "EDAM:topic_3169"
+    assert len(sent) == 1
+
+
 _JSON_VALUES = [None, True, 0, 1.5, "", "x", [], ["x"], [1], {}, {"x": 1}]
 
 

@@ -6,7 +6,8 @@ the same host serves over HTTPS, so we rewrite the scheme for httpx streaming.
 
 The files listing is paged (0-indexed ``page``, ``pageSize`` capped at 100 upstream);
 ``/files/count`` gives the total, and every page up to it is read. One unpaged
-request once listed 100 of PXD002179's 306 files.
+request once listed 100 of PXD002179's 306 files. A walk that serves a row twice is
+refused too: it reaches the count with another file never served.
 """
 
 from __future__ import annotations
@@ -56,6 +57,13 @@ def _check_rows(body: list) -> None:
 def _check_count(body: int) -> None:
     if type(body) is not int or body < 0:  # a JSON true is an int to isinstance
         raise _http.UpstreamEnvelopeError(f"no PRIDE file count in {body!r:.200}")
+
+
+def _row_key(row: dict) -> tuple:
+    """What one file is listed as, without PRIDE's moving counters (``totalDownloads``):
+    the same file served on two pages has the same key."""
+    locations = row.get("publicFileLocations") or []
+    return row["fileName"], row.get("fileSizeBytes"), tuple(loc.get("value") for loc in locations)
 
 
 def _https_url(locations: list[dict] | None) -> str | None:
@@ -108,6 +116,17 @@ async def files(client: httpx.AsyncClient, accession: str) -> list[FileEntry]:
         raise UpstreamUnavailableError(
             f"PRIDE files for {accession}: paging returned {len(entries)} of {total} files"
         )
+    seen: set[tuple] = set()
+    for row in entries:
+        key = _row_key(row)
+        if key in seen:
+            # A page ignored or a listing that shifted mid-walk: the count is met with a
+            # repeat in place of a file that was never served.
+            raise UpstreamUnavailableError(
+                f"PRIDE files for {accession}: paging served {row['fileName']!r} twice, "
+                f"so another of the {total} files was never listed"
+            )
+        seen.add(key)
     return [f for f in map(_entry, entries) if f is not None]
 
 

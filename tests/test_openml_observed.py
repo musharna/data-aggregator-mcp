@@ -188,3 +188,43 @@ async def test_an_outage_names_the_service_and_its_two_tries(call, service):
         f"[UpstreamUnavailableError] {service} exhausted 2 retries (last HTTP 503)"
     )
     assert len(seen) == 2
+
+
+@pytest.mark.parametrize(
+    ("query", "segment"),
+    [
+        (".", b"%2E"),
+        ("..", b"%2E%2E"),
+        ("...", b"..."),  # not a dot segment: sent as typed
+        ("a.b", b"a.b"),
+        ("iris", b"iris"),  # positive control
+    ],
+)
+@pytest.mark.asyncio
+async def test_search_keeps_a_dot_only_query_in_its_name_segment(query, segment):
+    """A query of ``.`` or ``..`` went out as a dot segment, which httpx removes
+    (RFC 3986 §5.2.4): ``..`` requested ``/data/list/limit/10``, the UNFILTERED list,
+    and its first datasets came back as name matches for ``..``; ``.`` requested
+    ``/data/list/data_name/limit/10``, a name filter of ``limit``."""
+    seen: list[httpx.Request] = []
+    async with _recording(httpx.Response(200, json={"data": {"dataset": []}}), seen) as c:
+        await openml.search(c, query, size=10)
+    [req] = seen
+    assert req.url.raw_path == b"/api/v1/json/data/list/data_name/" + segment + b"/limit/10"
+
+
+@pytest.mark.asyncio
+async def test_resolve_a_very_long_id_is_requested_not_a_bare_value_error():
+    """``str(int(did))`` raised ``ValueError: Exceeds the limit (4300 digits) for integer
+    string conversion`` on a well-formed id over 4300 digits, so ``resolve`` escaped with
+    a bare ``ValueError`` (and ``relate`` reported it as one) instead of asking OpenML,
+    whose answer to an id it has no dataset for is ``412`` code ``111``."""
+    long_id = "1" * 5000
+    seen: list[httpx.Request] = []
+    unknown = httpx.Response(412, json={"error": {"code": "111", "message": "Unknown dataset"}})
+    async with _recording(unknown, seen) as c:
+        with pytest.raises(NotFoundError, match=f"OpenML has no dataset {long_id}$"):
+            await openml.resolve(c, f"openml:000{long_id}")
+    assert [r.url.path for r in seen] == [f"/api/v1/json/data/{long_id}"]
+    padded = await _resolve(_IRIS, "openml:0061")  # positive control: padding still drops
+    assert padded.id == "openml:61"

@@ -15,6 +15,7 @@ no data links.
 from __future__ import annotations
 
 import os
+import sys
 from typing import Any
 
 import httpx
@@ -278,3 +279,110 @@ async def test_no_wrong_typed_field_escapes_as_a_bare_error(read, full: dict) ->
             except Exception as exc:  # noqa: BLE001 - every escape is collected and reported
                 escapes.append((path, value, repr(exc)))
     assert escapes == []
+
+
+# --- review 2026-12-15: what a check passes, the reader must be able to read ---
+
+
+async def test_esearch_a_count_too_long_for_int_is_an_error_not_a_crash() -> None:
+    """``str.isdecimal`` passed a count of any length, then ``int()`` refused one past
+    Python's digit limit (4300 by default) with a bare ``ValueError`` from the reader."""
+    limit = sys.get_int_max_str_digits()
+    if not limit:  # pragma: no cover - the interpreter was run with the limit off
+        pytest.skip("no int digit limit in this interpreter")
+    at_limit = "9" * limit  # positive control: the longest count int() reads
+    assert await _esearch({"esearchresult": {"count": at_limit, "idlist": []}}) == (
+        int(at_limit),
+        [],
+    )
+    sent: list[httpx.Request] = []
+    body = {"esearchresult": {"count": "9" * (limit + 1), "idlist": []}}
+    async with _client(body, sent) as client:
+        with pytest.raises(
+            UpstreamUnavailableError,
+            match=r"^\[UpstreamUnavailableError\] NCBI esearch \(pubmed\) returned an unparseable 200 body after 3 tries: "
+            r"UpstreamEnvelopeError\(\"no NCBI esearch result in ",
+        ):
+            await _eutils.esearch(client, "pubmed", "cancer", retmax=2)
+    assert len(sent) == 3
+
+
+# --- review 2026-12-15: NCBI echoes the API key it was sent into its refusal ---
+
+# NCBI keys are 36 hex characters. NCBI's refusal of a bad key names it back
+# (``{"error": "API key invalid", "api-key": "<the key>", ...}``, HTTP 400), as does its
+# rate-limit envelope (``"api-key"``: the key, or the caller's IP without one).
+_KEY = "c0ffee0123456789abcdef0123456789abcd"
+_PAD = "x" * 170  # puts the key across the 200-character cut of an excerpt
+
+_KEYED_CALLS = [
+    pytest.param(lambda c: _eutils.esearch(c, "pubmed", "cancer", retmax=2), id="esearch"),
+    pytest.param(lambda c: _eutils.esummary(c, "pubmed", ["1"]), id="esummary"),
+    pytest.param(
+        lambda c: _eutils.elink(c, dbfrom="pubmed", db="gds", ids=["42162664"]), id="elink"
+    ),
+]
+_VALID = {"esearch": ESEARCH_OK, "esummary": ESUMMARY_OK, "elink": ELINK_OK}
+
+
+def _answering(status: int, body: object, sent: list[httpx.Request]) -> httpx.AsyncClient:
+    def handler(request: httpx.Request) -> httpx.Response:
+        sent.append(request)
+        return httpx.Response(status, json=body)
+
+    return httpx.AsyncClient(transport=httpx.MockTransport(handler))
+
+
+@pytest.mark.parametrize(
+    ("status", "body"),
+    [
+        pytest.param(
+            400,
+            {"error": "API key invalid", "api-key": _KEY, "type": "invalid", "status": "unknown"},
+            id="400-key-invalid",
+        ),
+        pytest.param(400, {"pad": _PAD, "api-key": _KEY}, id="400-key-across-the-cut"),
+        pytest.param(
+            200,
+            {"api-key": _KEY, "linksets": None, "count": "11", "limit": "10"},
+            id="200-malformed-quoting-the-key",
+        ),
+        pytest.param(200, {"pad": _PAD, "api-key": _KEY}, id="200-key-across-the-cut"),
+        pytest.param(200, {"error": f"API key invalid: {_KEY}"}, id="200-error-naming-the-key"),
+        pytest.param(
+            200,
+            {"esearchresult": {"ERROR": f"bad key {_KEY}"}, "ERROR": f"bad key {_KEY}"},
+            id="200-ERROR-naming-the-key",
+        ),
+    ],
+)
+@pytest.mark.parametrize("call", _KEYED_CALLS)
+async def test_an_error_answer_echoing_the_api_key_is_quoted_without_it(
+    monkeypatch, request, call, status: int, body: object
+) -> None:
+    monkeypatch.setenv("NCBI_API_KEY", _KEY)
+    name = request.node.callspec.id.split("-")[0]
+    sent: list[httpx.Request] = []
+    async with _answering(200, _VALID[name], sent) as client:  # positive control
+        assert await call(client)
+    assert sent[0].url.params["api_key"] == _KEY  # the key is sent; only its echo is cut
+    async with _answering(status, body, []) as client:
+        with pytest.raises(UpstreamUnavailableError) as err:
+            await call(client)
+    message = str(err.value)
+    assert _KEY not in message
+    assert _KEY[:4] not in message  # no prefix left by a cut through the key
+    assert "<NCBI_" in message  # the label stands where the key was (cut with it, at the edge)
+
+
+@live_only
+async def test_live_a_refused_api_key_is_not_quoted_in_the_error(monkeypatch) -> None:
+    """NCBI's own refusal of a key it does not know. Not run here (no route to NCBI);
+    the nightly live job runs it."""
+    async with httpx.AsyncClient() as client:
+        count, _ids = await _eutils.esearch(client, "pubmed", "cancer", retmax=0)
+        assert count > 1_000_000  # positive control: the same call without a key
+        monkeypatch.setenv("NCBI_API_KEY", _KEY)
+        with pytest.raises(UpstreamUnavailableError) as err:
+            await _eutils.esearch(client, "pubmed", "cancer", retmax=0)
+    assert _KEY[:4] not in str(err.value)

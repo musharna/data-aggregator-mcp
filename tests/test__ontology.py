@@ -9,7 +9,12 @@ from __future__ import annotations
 import ast
 from pathlib import Path
 
-from data_aggregator_mcp import _ontology, router, tool_specs
+import httpx
+import pytest
+
+from data_aggregator_mcp import _ontology, assay, router, tool_specs
+from data_aggregator_mcp._ontology import FacetGroup, count_operators, within_operator_limit
+from tests.test__ols_answers import _answer, _serving
 
 
 def test_router_reexports_are_the_extracted_objects():
@@ -55,3 +60,54 @@ def test_ontology_does_not_import_the_router():
         elif isinstance(node, ast.ImportFrom):
             imported.add(node.module or "")
     assert not {m for m in imported if m.endswith("router")}, sorted(imported)
+
+
+@pytest.fixture
+def _no_assay_cache():
+    assay._CACHE.clear()
+    yield
+    assay._CACHE.clear()
+
+
+async def test_a_shortened_expansion_spends_no_slot_on_a_case_variant_of_a_kept_name(
+    _no_assay_cache,
+) -> None:
+    """EDAM lists ChIP-seq's synonyms as both ``ChIP-sequencing`` and ``Chip-sequencing``
+    (captured OLS answer). Typed as ``chip-sequencing`` under OpenAIRE's limit of 4, both
+    case variants of the typed name were moved to the front and the facet's one spare
+    slot went to the second, so the canonical ``ChIP-seq`` was left out for a name the
+    search already held."""
+    sent: list[httpx.Request] = []
+    async with _serving(sent, _answer("edam_chipseq")) as client:
+        errors: dict[str, str] = {}
+        groups: list[FacetGroup] = [FacetGroup(input="maize", terms=("Zea mays", "maize"))]
+        expanded, echo = await _ontology.expand_assay(
+            client, "rna", "chip-sequencing", errors, groups
+        )
+    assert echo is not None and errors == {} and len(sent) == 1
+    assert '"Chip-sequencing"' in expanded and '"ChIP-sequencing"' in expanded
+
+    fitted = within_operator_limit("rna", groups, 4)
+    assert fitted is not None
+    query, left_out = fitted
+    assert query == ('((rna) AND ("maize" OR "Zea mays")) AND ("ChIP-sequencing" OR "ChIP-seq")')
+    assert count_operators(query) == 4
+    # The variant is reported left out (it is not in the query), after the distinct names.
+    assert left_out == ["ChIP-exo", "Chip Seq", "Chip sequencing", "Chip-sequencing"]
+    # Positive control: with room for every distinct name, only the variant is left out.
+    roomy = within_operator_limit("rna", groups, 7)
+    assert roomy is not None and roomy[1] == ["Chip-sequencing"]
+    assert count_operators(roomy[0]) == 7
+
+
+def test_a_term_that_renders_empty_takes_no_slot() -> None:
+    """``or_group`` drops a term that is only quotes and spaces, so a spare slot given to
+    one bought nothing while a real name was left out."""
+    group = FacetGroup(input="liver", terms=("liver", '"', "hepar", "jecur"))
+    assert within_operator_limit("q", [group], 2) == (
+        '(q) AND ("liver" OR "hepar")',
+        ["jecur", '"'],
+    )
+    # Positive control: a facet with no such term is shortened in its own order.
+    plain = FacetGroup(input="liver", terms=("liver", "hepar", "jecur"))
+    assert within_operator_limit("q", [plain], 2) == ('(q) AND ("liver" OR "hepar")', ["jecur"])

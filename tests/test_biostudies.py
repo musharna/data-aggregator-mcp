@@ -115,6 +115,24 @@ async def test_search_rejects_injected_collection_and_falls_back() -> None:
 
 
 @pytest.mark.asyncio
+async def test_search_treats_a_collection_with_a_trailing_newline_as_malformed() -> None:
+    """``$`` let "ArrayExpress\\n" through the accession gate into the URL path, where
+    httpx refused the newline (InvalidURL) and the search failed."""
+    urls: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        urls.append(str(request.url))
+        return httpx.Response(200, json={"hits": [], "totalHits": 0})
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as c:
+        await biostudies.search(c, "x", collection="ArrayExpress")
+        await biostudies.search(c, "x", collection="ArrayExpress\n")
+    # Positive control: the clean name narrows; the newline one falls back.
+    assert "/ArrayExpress/search" in urls[0]
+    assert urls[1].startswith(biostudies.SEARCH)
+
+
+@pytest.mark.asyncio
 async def test_search_caps_page_size() -> None:
     seen: dict[str, str] = {}
 

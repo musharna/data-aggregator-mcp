@@ -19,8 +19,12 @@ FETCHABLE_PREFIXES = sources.FETCHABLE_PREFIXES
 
 
 def id_has_backend(fid: str) -> bool:
-    """True if ``fid`` has a wired fetch backend (allowlisted prefix or bare Zenodo id)."""
-    return fid.startswith(FETCHABLE_PREFIXES) or fid.isdigit()
+    """True if ``fid`` has a wired fetch backend (allowlisted prefix or bare Zenodo id).
+
+    A bare Zenodo id is ASCII digits (``zenodo._RECORD_ID_RE``). ``str.isdigit`` alone
+    also accepts ``²``, ``①``, ``１２３`` and other scripts' digits, which Zenodo's
+    resolve rejects as malformed."""
+    return fid.startswith(FETCHABLE_PREFIXES) or (fid.isascii() and fid.isdigit())
 
 
 def no_backend_message(fid: str) -> str:

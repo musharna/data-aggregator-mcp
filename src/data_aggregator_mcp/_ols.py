@@ -61,7 +61,9 @@ def choose(matches: list[tuple[bool, bool]]) -> int:
 
 def _is_doc(doc: Any) -> bool:
     """A search doc carries a string ``obo_id`` and ``label``; ``synonym`` (a list of
-    strings, or one string) and ``is_defining_ontology`` (a bool) may be absent."""
+    strings, or one string), ``is_defining_ontology`` and ``is_obsolete`` (bools) may be
+    absent. The lookups skip a doc whose ``is_obsolete`` is truthy, so a non-bool there
+    (``"false"``, ``[false]``) would drop the term and cache "no match"."""
     if not isinstance(doc, dict):
         return False
     synonym = doc.get("synonym")
@@ -73,6 +75,7 @@ def _is_doc(doc: Any) -> bool:
             or (isinstance(synonym, list) and all(isinstance(s, str) for s in synonym))
         )
         and isinstance(doc.get("is_defining_ontology"), bool | None)
+        and isinstance(doc.get("is_obsolete"), bool | None)
     )
 
 
