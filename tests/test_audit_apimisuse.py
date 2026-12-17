@@ -433,13 +433,6 @@ async def test_operate_head_columns_given_as_a_string_is_refused(
 
 
 @needs_operate
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="duckquery._run maps each row with dict(zip(names, row)), so a query whose "
-    "result names a column twice (SELECT a.id, b.id ... or name AS id) keeps one value "
-    "per name: 'columns' lists two columns while every row silently holds one",
-)
 async def test_sql_result_with_a_repeated_column_name_keeps_every_value(csv_file, offline_duckdb):
     ok = await duckquery.run_sql(csv_file.as_uri(), "t.csv", "SELECT id, name FROM data")
     assert ok["rows"] == [{"id": 1, "name": "a"}, {"id": 2, "name": "b"}]
