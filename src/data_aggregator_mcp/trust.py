@@ -17,9 +17,10 @@ built on a retracted paper is flagged even when its own data DOI is clean. The
 verdicts combine as: any retraction → retracted; else any failed lookup → unknown
 (never a false "clean"); else any found work → False; else unknown. This is
 enrichment: any failure (Crossref outage, timeout, parse error) logs a warning and
-returns all-None (= unknown — the honest state when we couldn't check) — it never
-raises into an otherwise-valid resolve (spec §8). So resolve(trust=True) is never
-less reliable than resolve without it.
+leaves the verdict unknown — it never raises into an otherwise-valid resolve (spec §8),
+so resolve(trust=True) is never less reliable than resolve without it. The failure is
+returned beside the signals, naming each DOI it failed on: an unknown alone reads the
+same as "Crossref registers none of these DOIs", and the caller would not look again.
 """
 
 from __future__ import annotations
@@ -27,7 +28,6 @@ from __future__ import annotations
 import asyncio
 import logging
 import re
-from typing import Literal
 
 import httpx
 
@@ -54,26 +54,32 @@ _GET = "GET"
 
 
 _DESCRIBED_IN = "described_in"
-_DOI_RESOLVER_PREFIXES = ("https://doi.org/", "http://doi.org/", "https://dx.doi.org/", "doi:")
-_DOI_RE = re.compile(r"^10\.\d{4,9}/\S+$")
+# The spellings a DOI is written in besides bare: ``doi:`` (free text adds a space),
+# ``info:doi/``, and a resolver URL with or without its scheme, on doi.org, dx.doi.org
+# or www.doi.org. Free-text paper fields (BioStudies, NeuroVault) carry any of them.
+_DOI_SCHEME_RE = re.compile(r"^(?:doi:\s*|info:doi/|(?:https?://)?(?:www\.|dx\.)?doi\.org/)", re.I)
+_DOI_RE = re.compile(r"^10\.\d{4,9}/\S+\Z")
+
+
+def _bare_doi(value: str) -> str:
+    """``value`` without surrounding whitespace or the DOI scheme / resolver it is
+    written with; anything else is returned as it is."""
+    return _DOI_SCHEME_RE.sub("", value.strip(), count=1)
 
 
 def _as_doi(value: str) -> str | None:
     """A bare DOI from a link target (bare / ``doi:`` / resolver-URL form), or None for a
     non-DOI target such as ``plant-genomics:taxid:4081``."""
-    v = value.strip()
-    for prefix in _DOI_RESOLVER_PREFIXES:
-        if v.lower().startswith(prefix):
-            v = v[len(prefix) :]
-            break
+    v = _bare_doi(value)
     return v if _DOI_RE.match(v) else None
 
 
 def _dois_of(resource: DataResource) -> list[str]:
-    """The record's own DOI, then each described_in paper DOI; case-insensitively unique."""
+    """The record's own DOI, then each described_in paper DOI; bare, case-insensitively
+    unique. The own DOI is not shape-checked: whatever the source calls its DOI is asked."""
     out: list[str] = []
     own = resource.doi or resource.identifiers.get("doi")
-    candidates = [own] + [
+    candidates = [_bare_doi(own) if own else None] + [
         _as_doi(lnk.target_id) for lnk in resource.links if lnk.rel == _DESCRIBED_IN
     ]
     for d in candidates:
@@ -106,31 +112,39 @@ def _check_work(body: dict) -> None:
 
 
 # Outcome of one Crossref lookup: a found work's signals, None (not a Crossref work), or
-# "failed" (outage / unparseable) — kept apart so a failure never reads as clean.
-_Lookup = TrustSignals | Literal["failed"] | None
+# a str saying why it failed (outage / unparseable) — kept apart so a failure never
+# reads as clean.
+_Lookup = TrustSignals | str | None
 
 
-async def annotate(client: httpx.AsyncClient, resource: DataResource) -> TrustSignals:
+async def annotate(
+    client: httpx.AsyncClient, resource: DataResource
+) -> tuple[TrustSignals, str | None]:
+    """The record's trust signals, and why they are less than they could be: each
+    failed lookup's DOI and error, joined, or None when every lookup answered."""
     dois = _dois_of(resource)
     if not dois:
-        return TrustSignals()  # nothing to check → unknown
+        return TrustSignals(), None  # nothing to check → unknown
     results: list[_Lookup] = list(await asyncio.gather(*(_check(client, d) for d in dois)))
     found = [r for r in results if isinstance(r, TrustSignals)]
-    failed = "failed" in results
+    failures = [r for r in results if isinstance(r, str)]
+    why = "; ".join(failures) or None
     retracted = next((r for r in found if r.retracted), None)
     if retracted is not None:
-        return TrustSignals(
+        signals = TrustSignals(
             retracted=True,
             retraction_doi=retracted.retraction_doi,
-            concern=True if any(r.concern for r in found) else (None if failed else False),
+            concern=True if any(r.concern for r in found) else (None if failures else False),
         )
-    if failed or not found:
-        return TrustSignals()  # a lookup failed, or no DOI is a Crossref work → unknown
-    return TrustSignals(retracted=False, concern=any(r.concern for r in found))
+        return signals, why
+    if failures or not found:
+        return TrustSignals(), why  # a lookup failed, or no DOI is a Crossref work → unknown
+    return TrustSignals(retracted=False, concern=any(r.concern for r in found)), None
 
 
 async def _check(client: httpx.AsyncClient, doi: str) -> _Lookup:
-    """One Crossref /works/{doi} lookup. Enrichment: never raises."""
+    """One Crossref /works/{doi} lookup. Enrichment: never raises; a failure is
+    returned as the str that says so."""
     try:
         body = await _http.request_json(
             client,
@@ -147,11 +161,14 @@ async def _check(client: httpx.AsyncClient, doi: str) -> _Lookup:
             return None  # 404: not a Crossref work
         updates = body["message"].get("updated-by", [])
         notice = next((u for u in updates if _update_type(u) in _RETRACTIONS), None)
+        # A notice's DOI is optional: one that is not a string names no notice, and the
+        # retraction stands without it (it must not fail the lookup into "unknown").
+        notice_doi = notice.get("DOI") if notice else None
         return TrustSignals(
             retracted=notice is not None,
-            retraction_doi=notice.get("DOI") if notice else None,
+            retraction_doi=notice_doi if isinstance(notice_doi, str) else None,
             concern=any(_update_type(u) == _CONCERN for u in updates),
         )
     except Exception as exc:  # noqa: BLE001 — enrichment: never raise into a valid resolve (spec §8)
         logger.warning("trust annotate failed for %s: %r", doi, exc)
-        return "failed"
+        return f"Crossref lookup of {doi} failed: {type(exc).__name__}: {exc}"

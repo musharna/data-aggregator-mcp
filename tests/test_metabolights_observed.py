@@ -106,3 +106,33 @@ async def test_a_hash_entry_that_is_not_a_digest_string_leaves_its_file_unverifi
     async with _client(sent, httpx.Response(200, text=_PAGE), httpx.Response(200, json=body)) as c:
         got = await metabolights.files(c, "MTBLS1")
     assert [f.checksum for f in got] == [f"sha256:{_SHA}", None, None, None]
+
+
+# Strings a hash slot could hold that are not the sha256 of any file: a placeholder,
+# another algorithm's digest (sha1, md5), a digest one character short or with a non-hex
+# one, blank, prefixed, with a newline, and 64 non-ASCII digits. Each was published as
+# `sha256:<it>`, a checksum no bytes can match, so fetch refused the file it named with
+# "checksum mismatch" instead of downloading it unverified.
+_NOT_A_SHA256 = [
+    "pending",
+    "da39a3ee5e6b4b0d3255bfef95601890afd80709",
+    "d41d8cd98f00b204e9800998ecf8427e",
+    _SHA[:-1],
+    _SHA[:-1] + "g",
+    " ",
+    f"sha256:{_SHA}",
+    _SHA + "\n",
+    "٠" * 64,
+]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("value", _NOT_A_SHA256)
+async def test_a_hash_entry_that_is_not_a_sha256_digest_leaves_its_file_unverified(value):
+    # Positive control in the same answer: a lower-case digest and an upper-case one
+    # (fetch compares hex case-insensitively) are both kept, as published.
+    body = {_NAMES[0]: _SHA, _NAMES[1]: value, _NAMES[2]: _SHA.upper()}
+    sent: list[httpx.Request] = []
+    async with _client(sent, httpx.Response(200, text=_PAGE), httpx.Response(200, json=body)) as c:
+        got = await metabolights.files(c, "MTBLS1")
+    assert [f.checksum for f in got] == [f"sha256:{_SHA}", None, f"sha256:{_SHA.upper()}", None]

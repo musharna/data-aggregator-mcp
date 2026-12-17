@@ -23,6 +23,7 @@ import contextlib
 import functools
 import json
 import logging
+import re
 import sys
 from collections.abc import AsyncGenerator
 from datetime import UTC, datetime
@@ -33,6 +34,7 @@ import jsonschema
 from mcp import types
 from mcp.server import Server, ServerRequestContext
 from mcp.server.stdio import stdio_server
+from pydantic_core import to_jsonable_python
 
 from data_aggregator_mcp import (
     __version__,
@@ -59,6 +61,7 @@ from data_aggregator_mcp import ro_crate as ro_crate_mod
 from data_aggregator_mcp import skills as skills_mod
 from data_aggregator_mcp import trust as trust_mod
 from data_aggregator_mcp.errors import FetchNotSupportedError, ValidationError
+from data_aggregator_mcp.models import DataResource
 
 logger = logging.getLogger(__name__)
 
@@ -207,6 +210,16 @@ async def _read_resource(
     )
 
 
+async def _with_trust(client: httpx.AsyncClient, resource: DataResource) -> DataResource:
+    """``resource`` with its trust signals, and ``errors["trust"]`` naming each Crossref
+    lookup that failed: an unknown verdict alone reads as "not a Crossref work"."""
+    signals, why = await trust_mod.annotate(client, resource)
+    if why is None:
+        return resource.model_copy(update={"trust": signals})
+    errors = {**resource.errors, "trust": why}
+    return resource.model_copy(update={"trust": signals, "errors": errors})
+
+
 async def _dispatch(
     name: str, args: dict[str, Any], ctx: ServerRequestContext | None = None
 ) -> Any:
@@ -269,8 +282,11 @@ async def _dispatch(
                 resource = await router.resolve(client, args["id"])
                 cite = args.get("cite")
                 if cite:
-                    rendered = await citation.render(client, resource, cite)
-                    resource = resource.model_copy(update={"citation": rendered})
+                    rendered, why = await citation.render(client, resource, cite)
+                    update: dict[str, Any] = {"citation": rendered}
+                    if why is not None:
+                        update["errors"] = {**resource.errors, "citation": why}
+                    resource = resource.model_copy(update=update)
                 fmt = args.get("format")
                 if fmt == "croissant":
                     resource = resource.model_copy(
@@ -281,8 +297,7 @@ async def _dispatch(
                         update={"ro_crate": ro_crate_mod.render(resource, created=_utc_now())}
                     )
                 if args.get("trust"):
-                    signals = await trust_mod.annotate(client, resource)
-                    resource = resource.model_copy(update={"trust": signals})
+                    resource = await _with_trust(client, resource)
                 if args.get("fair"):
                     resource = resource.model_copy(update={"fair": fair_mod.assess(resource)})
                 if use := args.get("use"):
@@ -301,9 +316,7 @@ async def _dispatch(
                     if resource.fair is None:
                         resource = resource.model_copy(update={"fair": fair_mod.assess(resource)})
                     if resource.trust is None:
-                        resource = resource.model_copy(
-                            update={"trust": await trust_mod.annotate(client, resource)}
-                        )
+                        resource = await _with_trust(client, resource)
                     resource = resource.model_copy(
                         update={"provenance": dossier_mod.render(resource, now=_utc_now())}
                     )
@@ -367,6 +380,20 @@ def _error_result(text: str) -> types.CallToolResult:
     return types.CallToolResult(content=[types.TextContent(text=text)], is_error=True)
 
 
+def _jsonable(result: dict[str, Any]) -> dict[str, Any]:
+    """``result`` with every value one JSON has a type for, so the text block and
+    ``structuredContent`` carry the same thing.
+
+    ``operate`` returns DuckDB's cells as Python objects (``date``, ``datetime``,
+    ``Decimal``, ``UUID``, ``bytes``), and ``json.dumps`` raised on the first, failing
+    the whole call over one cell. These are encoded as pydantic encodes them, which is
+    how the SDK puts ``structuredContent`` on the wire: ISO 8601 dates and times, a
+    ``Decimal`` as its exact digits, binary as base64. A type pydantic has no encoding
+    for becomes its ``str`` rather than failing the page. Floats pass as they are.
+    """
+    return to_jsonable_python(result, fallback=str, bytes_mode="base64")
+
+
 async def _call_tool(
     ctx: ServerRequestContext, params: types.CallToolRequestParams
 ) -> types.CallToolResult:
@@ -396,14 +423,15 @@ async def _call_tool(
         result = await _dispatch(name, arguments, ctx)
         if not isinstance(result, dict):
             return _error_result(f"Unexpected return type from tool: {type(result).__name__}")
+        payload = _jsonable(result)
         if tool.output_schema is not None:
             try:
-                jsonschema.validate(instance=result, schema=tool.output_schema)
+                jsonschema.validate(instance=payload, schema=tool.output_schema)
             except jsonschema.ValidationError as e:
                 return _error_result(f"Output validation error: {e.message}")
         return types.CallToolResult(
-            content=[types.TextContent(text=json.dumps(result, indent=2))],
-            structured_content=result,
+            content=[types.TextContent(text=json.dumps(payload, indent=2))],
+            structured_content=payload,
         )
     except Exception as exc:  # noqa: BLE001 - the wire contract: every failure reaches the model as text
         logger.warning("tool %s failed: %s: %s", name, type(exc).__name__, exc)
@@ -432,11 +460,44 @@ async def _serve() -> None:
         await server.run(read_stream, write_stream, server.create_initialization_options())
 
 
+_SOURCE_NAMES = frozenset(s["name"] for s in _SOURCES)
+
+
+def _is_source_failure(key: str) -> bool:
+    """Whether a search page's ``errors[key]`` reports a source that failed.
+
+    ``errors`` also holds notes on a search that ran (``unbalanced``, ``sources``,
+    ``total``, ``next_page``, an ontology lookup's ``taxonomy``/``mesh``, ...). A failed
+    source is keyed by its stream label: the source's name, then optionally a
+    ``/<stream>`` and a multi-query ``#v<n>``.
+    """
+    return re.split(r"[/#]", key, maxsplit=1)[0] in _SOURCE_NAMES
+
+
+_MIN_SEARCH_SIZE: int = _TOOLS_BY_NAME["search"].input_schema["properties"]["size"]["minimum"]
+
+
+def _search_size(value: str) -> int:
+    """``--size``: an int no smaller than the ``search`` tool's own minimum.
+
+    The CLI calls ``_dispatch`` directly, past the schema check ``_call_tool`` makes, and
+    the router takes the size as given: 0 searched nothing and printed ``[]`` with exit 0,
+    and a negative size was sent upstream.
+    """
+    try:
+        size = int(value)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"invalid int value: {value!r}") from None
+    if size < _MIN_SEARCH_SIZE:
+        raise argparse.ArgumentTypeError(f"must be at least {_MIN_SEARCH_SIZE}, got {size}")
+    return size
+
+
 def _run_search_cli(argv: list[str]) -> None:
     parser = argparse.ArgumentParser(prog="data-aggregator-mcp search")
     parser.add_argument("query")
     parser.add_argument("--json", action="store_true", help="emit JSON (the only format)")
-    parser.add_argument("--size", type=int, default=zenodo.DEFAULT_SIZE)
+    parser.add_argument("--size", type=_search_size, default=zenodo.DEFAULT_SIZE)
     parser.add_argument("--sources", help="comma-separated sources; default: all")
     ns = parser.parse_args(argv)
     sources = [s.strip() for s in ns.sources.split(",") if s.strip()] if ns.sources else None
@@ -455,7 +516,7 @@ def _run_search_cli(argv: list[str]) -> None:
     # hits", and a vacuous pass for anything asserting over the list.
     for name, msg in errors.items():
         print(f"data-aggregator-mcp search: {name}: {msg}", file=sys.stderr)
-    if errors and not results:
+    if any(_is_source_failure(key) for key in errors) and not results:
         print("data-aggregator-mcp search: every source failed", file=sys.stderr)
         raise SystemExit(1)
     json.dump(results, sys.stdout)

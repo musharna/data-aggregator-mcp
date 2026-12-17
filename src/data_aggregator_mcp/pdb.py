@@ -33,8 +33,9 @@ _DOWNLOAD = "https://files.rcsb.org/download/{id}.{ext}"
 _LANDING = "https://www.rcsb.org/structure/{id}"
 PREFIXES = {"pdb"}
 # PDB entry ids are 4-char alphanumeric (classic) or extended `pdb_########`; this
-# charset also guards resolve's user-supplied id from breaking the GraphQL string.
-_PDB_ID_RE = re.compile(r"^[A-Za-z0-9_]{4,12}$")
+# charset also keeps an id (resolve's, or a search hit's) from breaking the GraphQL
+# string it is pasted into. Used with fullmatch: `$` also matches before a final newline.
+_PDB_ID_RE = re.compile(r"[A-Za-z0-9_]{4,12}")
 DEFAULT_SIZE = 10
 MAX_SIZE = 50
 MAX_RETRIES = 2
@@ -130,7 +131,9 @@ def _taxa(entry: dict) -> list[Taxon]:
         for org in (pe or {}).get("rcsb_entity_source_organism") or []:
             taxid = (org or {}).get("ncbi_taxonomy_id")
             name = (org or {}).get("ncbi_scientific_name")
-            if isinstance(taxid, int) and name and taxid not in seen:
+            # type() rather than isinstance(): bool is an int subclass, and `true` is no
+            # taxid (it read as 1, NCBI's root).
+            if type(taxid) is int and name and taxid not in seen:
                 seen[taxid] = Taxon(taxid=taxid, name=name)
     return list(seen.values())
 
@@ -185,6 +188,13 @@ def _check_search(body: dict) -> None:
         )
 
 
+def _hit_id(hit: object) -> str | None:
+    """A search hit's entry id, or None when the hit names no PDB id (no
+    ``identifier``, not an object, or a value outside the id charset)."""
+    ident = hit.get("identifier") if isinstance(hit, dict) else None
+    return ident if isinstance(ident, str) and _PDB_ID_RE.fullmatch(ident) else None
+
+
 async def search(
     client: httpx.AsyncClient, query: str, *, size: int = DEFAULT_SIZE, offset: int = 0
 ) -> tuple[int, list[DataResource]]:
@@ -205,16 +215,22 @@ async def search(
         check=_check_search,
         expect=dict,
     )
-    ids = [hit["identifier"] for hit in body["result_set"]]
+    # A hit that names no PDB id costs that hit, not the page: read unchecked it raised a
+    # bare KeyError/TypeError, and pasted into the hydration query it was a GraphQL
+    # syntax error that failed every hit beside it.
+    ids = [i for hit in body["result_set"] if (i := _hit_id(hit)) is not None]
     meta = await _hydrate(client, ids)
     recs = [compact(_normalize(meta[i])) for i in ids if i in meta]
     return body["total_count"], recs
 
 
 async def resolve(client: httpx.AsyncClient, resource_id: str) -> DataResource:
-    pid = local_id(resource_id, "pdb", strip=True, upper=True)
-    if not _PDB_ID_RE.match(pid):
+    pid = local_id(resource_id, "pdb", strip=True)
+    # Checked before upper-casing: str.upper folds some non-ASCII letters into the id
+    # charset (ß -> SS, ﬀ -> FF, ı -> I), so `pdb:1ßA` resolved the different entry 1SSA.
+    if not _PDB_ID_RE.fullmatch(pid):
         raise NotFoundError(f"malformed PDB id {resource_id!r}")
+    pid = pid.upper()
     meta = await _hydrate(client, [pid])
     entry = meta.get(pid)
     if entry is None:

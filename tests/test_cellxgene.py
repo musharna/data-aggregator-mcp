@@ -358,3 +358,88 @@ async def test_resolve_200_without_a_collection_is_an_outage_not_a_missing_one(m
             await cellxgene.resolve(c, f"cellxgene:{_LUNG}")
         answer["r"] = httpx.Response(200, json=_DETAIL)  # positive control
         assert (await cellxgene.resolve(c, f"cellxgene:{_LUNG}")).id == f"cellxgene:{_LUNG}"
+
+
+async def _resolve_body(body: dict, rid: str = f"cellxgene:{_LUNG}"):
+    async with httpx.AsyncClient(
+        transport=httpx.MockTransport(lambda r: httpx.Response(200, json=body))
+    ) as c:
+        return await cellxgene.resolve(c, rid)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "rid",
+    [
+        "cellxgene:+f893e86-8e9f-41f1-a474-ef05359b1fb7",  # a sign: read as 0f893e86-…
+        "cellxgene:af893e86_8e9f41f1a474ef05359b1fb",  # an underscore: 0af893e8-…
+        "cellxgene:{ f893e868e9f41f1a474ef05359b1fb7}",  # inner space: 0f893e86-…
+        "cellxgene:" + "٠" * 32,  # Arabic-Indic zeros: the nil UUID
+    ],
+    ids=["sign", "underscore", "inner-space", "non-ascii-digits"],
+)
+async def test_resolve_rejects_an_id_whose_digits_are_not_the_uuids(rid):
+    """``uuid.UUID`` reads its 32 hex digits with ``int(..., 16)``, which also takes a
+    sign, an underscore, inner whitespace and non-ASCII digits. Each of these ids was
+    canonicalised into ANOTHER collection's UUID and that collection was fetched and
+    returned under its own id, so a typo answered with an unrelated record instead of
+    "malformed". Positive control: the forms whose digits are the UUID's still resolve,
+    each to the same request."""
+    seen: list[str] = []
+
+    def handler(request):
+        seen.append(request.url.path)
+        return httpx.Response(200, json=_DETAIL)
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as c:
+        with pytest.raises(NotFoundError, match="malformed CELLxGENE id"):
+            await cellxgene.resolve(c, rid)
+        assert seen == []
+        for ok in (
+            _LUNG,
+            _LUNG.upper(),
+            _LUNG.replace("-", ""),
+            "{" + _LUNG + "}",
+            "urn:uuid:" + _LUNG,
+        ):
+            assert (await cellxgene.resolve(c, f"cellxgene:{ok}")).id == f"cellxgene:{_LUNG}"
+    assert seen == [f"/curation/v1/collections/{_LUNG}"] * 5
+
+
+@pytest.mark.asyncio
+async def test_a_capped_manifest_is_named_in_truncated():
+    """``resolve`` attaches at most ``MANIFEST_CAP`` files and said nothing about the
+    rest: ``truncated`` stayed empty, which the model defines as "every list is
+    complete", so a 250-file atlas read as a 200-file one. Positive control: a manifest
+    at the cap is whole and names nothing; url-less assets are not counted."""
+    cap = cellxgene.MANIFEST_CAP
+
+    def body(n: int) -> dict:
+        assets = [{"filetype": "H5AD", "url": f"https://d/{i}.h5ad"} for i in range(n)]
+        assets.append({"filetype": "RDS", "url": None})  # not a file: not counted
+        return {**_DETAIL, "datasets": [{"title": "t", "assets": assets}]}
+
+    over = await _resolve_body(body(cap + 50))
+    assert len(over.files) == cap and over.files[-1].url == f"https://d/{cap - 1}.h5ad"
+    assert over.truncated == {
+        "files": f"first {cap} of {cap + 50} files; the collection's CELLxGENE page lists all"
+    }
+    at = await _resolve_body(body(cap))
+    assert len(at.files) == cap and at.truncated == {}
+
+
+@pytest.mark.asyncio
+async def test_a_cut_description_keeps_its_ellipsis_in_a_search_hit():
+    """``_truncate`` cut at 500 characters and then added "…", 501 in all; a search
+    hit's description is cut again at 500 (``models.compact``), which dropped the "…",
+    so a cut description read as whole. Positive control: a description of 500
+    characters is kept whole in both."""
+    long = {"collection_id": _LUNG, "name": "lung", "description": "c" * 600}
+    whole = {"collection_id": _LUNG, "name": "lung", "description": "w" * 500}
+    for col, expected in ((long, "c" * 499 + "…"), (whole, "w" * 500)):
+        async with httpx.AsyncClient(
+            transport=httpx.MockTransport(lambda r, col=col: httpx.Response(200, json=[col]))
+        ) as c:
+            _, (hit,) = await cellxgene.search(c, "lung")
+        assert hit.description == expected
+        assert (await _resolve_body(col)).description == expected

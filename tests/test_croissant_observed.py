@@ -11,6 +11,7 @@ from __future__ import annotations
 import asyncio
 import os
 import re
+from urllib.parse import urljoin
 
 import httpx
 import pytest
@@ -295,3 +296,119 @@ def test_derivation_target_id(target: str, at_id: str) -> None:
     r = DataResource(id="zenodo:1", source="zenodo", kind="dataset", title="T")
     r.links = [Link(rel="is_new_version_of", target_id=target)]
     assert croissant.render(r)["prov:wasDerivedFrom"] == [{"@id": at_id}]
+
+
+# --- derivation @ids and DOI URLs are IRIs ----------------------------------
+#
+# mlcroissant 1.1.1 refuses an @id holding whitespace and fails the whole manifest
+# (checked by hand on 2026-12-15 with "https://doi.org/10.1/a b"); a JSON-LD processor
+# drops the triple. SICI DOIs hold "<" and ">", which pyld writes into N-Quads as is,
+# and an RDF parser then refuses the whole document. In a doi.org URL a "#" or "?" in
+# the DOI starts a fragment or a query, so the URL names ANOTHER DOI (the reason
+# `_http.doi_path` exists for requests).
+
+
+_BASE = "https://example.org/manifest.json"
+
+
+def _offline_loader(url: str, options: dict) -> dict:
+    raise AssertionError(f"rendering a manifest to RDF fetched {url}")
+
+
+def _derived_triples(m: dict) -> list[tuple[str, str]]:
+    """(subject, object) of every prov:wasDerivedFrom triple an RDF parser reads from
+    the manifest, through pyld's N-Quads and rdflib's parser."""
+    import rdflib
+    from pyld import jsonld
+
+    nquads = jsonld.to_rdf(
+        m,
+        {
+            "format": "application/n-quads",
+            "base": _BASE,
+            "documentLoader": _offline_loader,
+        },
+    )
+    graph = rdflib.Graph()
+    graph.parse(data=nquads, format="nt")  # every triple is in the default graph
+    pred = rdflib.URIRef("http://www.w3.org/ns/prov#wasDerivedFrom")
+    return [(str(s), str(o)) for s, o in graph.subject_objects(pred)]
+
+
+@pytest.mark.parametrize(
+    ("target", "at_id"),
+    [
+        ("10.1/a b", "https://doi.org/10.1/a%20b"),
+        ("10.1/a\tb\nc", "https://doi.org/10.1/a%09b%0Ac"),
+        ("10.1/a b", "https://doi.org/10.1/a%C2%A0b"),  # no-break space
+        (
+            "10.1002/(SICI)1097-4636(199706)35:4<443::AID-JBM4>3.0.CO;2-E",
+            "https://doi.org/10.1002/(SICI)1097-4636(199706)35:4%3C443::AID-JBM4%3E3.0.CO;2-E",
+        ),
+        ("10.1/a#b", "https://doi.org/10.1/a%23b"),
+        ("10.1/a?b", "https://doi.org/10.1/a%3Fb"),
+        ('10.1/a"{|}\\^`b', "https://doi.org/10.1/a%22%7B%7C%7D%5C%5E%60b"),
+        ("GSE 12345", "GSE%2012345"),
+        ("https://example.org/a b", "https://example.org/a%20b"),
+    ],
+)
+def test_a_derivation_target_that_is_not_an_iri_is_encoded(target: str, at_id: str) -> None:
+    r = _full_resource()
+    r.links = [Link(rel="is_derived_from", target_id=target)]
+    m = croissant.render(r)
+    assert m["prov:wasDerivedFrom"] == [{"@id": at_id}]
+    # Real execution: the triple survives pyld and an RDF parser reads the manifest
+    # (a relative target resolves against the manifest's base).
+    assert [o for _, o in _derived_triples(m)] == [urljoin(_BASE, at_id)]
+
+
+@pytest.mark.parametrize(
+    "target",
+    [
+        "https://example.org/a?b=c#d",  # a URL's own query and fragment are its own
+        "https://doi.org/10.1/x",
+        "10.1016/S0140-6736(20)30183-5",  # parentheses are legal in an IRI
+        "10.1/é",  # so is a non-ASCII letter
+        "10.1/50%25",
+    ],
+)
+def test_a_derivation_target_that_is_an_iri_is_kept(target: str) -> None:
+    r = _full_resource()
+    r.links = [Link(rel="is_derived_from", target_id=target)]
+    m = croissant.render(r)
+    expected = f"https://doi.org/{target}" if target.startswith("10.") else target
+    assert m["prov:wasDerivedFrom"] == [{"@id": expected}]
+    assert [o for _, o in _derived_triples(m)] == [expected]
+
+
+def test_one_bad_derivation_target_leaves_the_others_as_they_were() -> None:
+    r = _full_resource()
+    r.links = [
+        Link(rel="is_derived_from", target_id="10.1/good"),
+        Link(rel="is_version_of", target_id="10.1/a b"),
+    ]
+    m = croissant.render(r)
+    assert m["prov:wasDerivedFrom"] == [
+        {"@id": "https://doi.org/10.1/good"},
+        {"@id": "https://doi.org/10.1/a%20b"},
+    ]
+    assert sorted(o for _, o in _derived_triples(m)) == [
+        "https://doi.org/10.1/a%20b",
+        "https://doi.org/10.1/good",
+    ]
+
+
+@pytest.mark.parametrize(
+    ("doi", "identifier"),
+    [
+        ("10.5281/zenodo.1", "https://doi.org/10.5281/zenodo.1"),
+        ("10.1016/S0140-6736(20)30183-5", "https://doi.org/10.1016/S0140-6736(20)30183-5"),
+        ("10.1/a#b", "https://doi.org/10.1/a%23b"),
+        ("10.1/a?b", "https://doi.org/10.1/a%3Fb"),
+        ("10.1/a <b>", "https://doi.org/10.1/a%20%3Cb%3E"),
+    ],
+)
+def test_the_dataset_doi_url_names_that_doi(doi: str, identifier: str) -> None:
+    r = _full_resource()
+    r.doi = doi
+    assert croissant.render(r)["identifier"] == identifier

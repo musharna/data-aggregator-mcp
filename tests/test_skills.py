@@ -360,7 +360,16 @@ def _not_simple(line: str) -> str:
             _GOOD.replace("ok-skill", "Bad_Name"),
             None,
             "",
-            "skill name 'Bad_Name' breaks the naming rule ^[a-z0-9]+(-[a-z0-9]+)*$",
+            "skill name 'Bad_Name' breaks the naming rule ^[a-z0-9]+(-[a-z0-9]+)*\\Z",
+        ),
+        # A directory name ending in a newline: "$" let it past the naming rule, and only
+        # the frontmatter-name check (a frontmatter value cannot hold one) refused it.
+        (
+            "ok-skill\n",
+            _GOOD,
+            None,
+            "",
+            "skill name 'ok-skill\\n' breaks the naming rule ^[a-z0-9]+(-[a-z0-9]+)*\\Z",
         ),
         (
             "ok-skill",
@@ -403,7 +412,7 @@ def test_a_name_of_64_characters_loads_and_one_of_65_is_refused(tmp_path):
     long_name = "a" * 65
     assert str(refused.value) == (
         f"{tmp_path / '65' / long_name}: skill name '{long_name}' breaks the naming rule "
-        "^[a-z0-9]+(-[a-z0-9]+)*$"
+        "^[a-z0-9]+(-[a-z0-9]+)*\\Z"
     )
 
 
@@ -600,7 +609,7 @@ def test_load_skills_skips_a_pycache_directory_and_a_stray_file_but_not_a_bad_sk
         skills.load_skills(tmp_path / "bad")
     assert str(refused.value) == (
         f"{tmp_path / 'bad' / 'Bad_Dir'}: skill name 'Bad_Dir' breaks the naming rule "
-        "^[a-z0-9]+(-[a-z0-9]+)*$"
+        "^[a-z0-9]+(-[a-z0-9]+)*\\Z"
     )
 
 
@@ -663,3 +672,100 @@ def test_a_skill_set_reads_a_served_file_whole_and_refuses_an_unknown_uri(tmp_pa
         INVALID_PARAMS,
         "No resource is served at 'skill://alpha-skill/missing.md'",
     )
+
+
+# The manifest's frontmatter is what a client compares with its own YAML parse of the
+# SKILL.md bytes. Each line below was accepted, and served as a frontmatter YAML reads
+# differently or not at all: a tab or a character YAML refuses passed (one that Python's
+# `str.strip()` cut from the end, too), and a YAML bool or null word as a KEY became
+# True, False or None there while the manifest said "on".
+@pytest.mark.parametrize(
+    "line",
+    [
+        "description: Does a thing.\x1c",  # Python strips it, YAML refuses it
+        "description: Does\ta thing.",  # YAML: a tab cannot start a token
+        "description: Does a thing.\t# note",  # a tab-led comment
+        "description: Use:\twhen asked.",  # ':' then a tab is a mapping indicator
+        "description: Does\x07a thing.",  # not printable: YAML's reader refuses it
+        "description: Does a\u2028thing.",  # a Unicode line break inside the value
+        "on: Does a thing.",  # YAML reads the key as True
+        "no: Does a thing.",  # ... as False
+        "null: Does a thing.",  # ... as None
+    ],
+)
+def test_frontmatter_yaml_reads_differently_is_refused_and_a_plain_one_loads(tmp_path, line):
+    def doc(extra: str) -> str:
+        return f"---\nname: ok-skill\ndescription: Does a thing.\n{extra}\n---\n# Body\n"
+
+    # Positive control: the same position holds a plain line that loads, and YAML agrees.
+    plain = doc("note: Plain — Ünïcode, 100 % and a:b")
+    _write_skill(tmp_path / "good", "ok-skill", plain)
+    (loaded,) = skills.load_skills(tmp_path / "good")
+    assert loaded.frontmatter == _frontmatter(plain)
+    assert loaded.frontmatter["note"] == "Plain — Ünïcode, 100 % and a:b"
+
+    text = doc(line).replace("description: Does a thing.\ndescription", "description")
+    _write_skill(tmp_path / "bad", "ok-skill", text)
+    with pytest.raises(skills.SkillError) as refused:
+        skills.load_skills(tmp_path / "bad")
+    assert str(refused.value) == f"{tmp_path / 'bad/ok-skill/SKILL.md'}: {_not_simple(line)}"
+
+
+@pytest.mark.parametrize("space", ["\xa0", "\u3000"])  # no-break, ideographic
+def test_a_trailing_space_python_strips_but_yaml_keeps_is_served_as_yaml_reads_it(tmp_path, space):
+    """`str.strip()` cut these from the value; YAML strips only ' ', so the manifest said
+    "Does a thing." where a client's parse said "Does a thing.\xa0"."""
+    text = f"---\nname: ok-skill\ndescription: Does a thing.{space}  \n---\n# Body\n"
+    _write_skill(tmp_path, "ok-skill", text)
+    (loaded,) = skills.load_skills(tmp_path)
+    assert loaded.frontmatter == _frontmatter(text)
+    assert loaded.frontmatter["description"] == "Does a thing." + space
+
+
+@pytest.mark.parametrize("rel", ["SKILL.md", "references/latin1.md"])
+def test_a_file_that_is_not_utf8_is_a_skill_error_naming_it(tmp_path, rel):
+    """It raised a bare UnicodeDecodeError that named no file, unlike every other refusal."""
+    _write_skill(tmp_path / "good", "ok-skill", _GOOD, {"references/utf8.md": "Ünï\n".encode()})
+    (loaded,) = skills.load_skills(tmp_path / "good")
+    assert loaded.files[1].data.decode("utf-8") == "Ünï\n"
+
+    files = {"SKILL.md": _GOOD.encode(), rel: "Caf\xe9\n".encode("latin-1")}
+    root = tmp_path / "bad"
+    _write_skill(root, "ok-skill", None, files)
+    with pytest.raises(skills.SkillError) as refused:
+        skills.load_skills(root)
+    assert str(refused.value) == (
+        f"{root / 'ok-skill' / rel}: not UTF-8 text "
+        "('utf-8' codec can't decode byte 0xe9 in position 3: invalid continuation byte)"
+    )
+
+
+def test_frontmatter_is_parsed_from_the_bytes_that_are_served(tmp_path, monkeypatch):
+    """SKILL.md was read twice: once for the frontmatter, again for the served bytes and
+    their digest. A file rewritten between the two reads gave a manifest whose
+    frontmatter disagreed with its own digest. One read now feeds both."""
+    _write_skill(tmp_path, "ok-skill", _GOOD)
+    skill_md = tmp_path / "ok-skill" / "SKILL.md"
+    later = _GOOD.replace("Does a thing.", "Does another thing.").encode()
+    real_read = Path.read_bytes
+    reads: list[Path] = []
+
+    def read_then_rewrite(self: Path) -> bytes:
+        data = real_read(self)
+        reads.append(self)
+        if self == skill_md:
+            self.write_bytes(later)  # an editor saves between the loader's reads
+        return data
+
+    monkeypatch.setattr(Path, "read_bytes", read_then_rewrite)
+    (loaded,) = skills.load_skills(tmp_path)
+    (served,) = loaded.files
+    assert loaded.frontmatter == _frontmatter(served.data.decode())
+    assert loaded.frontmatter == {"name": "ok-skill", "description": "Does a thing."}
+    assert served.data == _GOOD.encode()
+    assert reads == [skill_md]
+    # Control: the rewrite happened, and a fresh load sees the new text whole.
+    monkeypatch.undo()
+    (reloaded,) = skills.load_skills(tmp_path)
+    assert reloaded.files[0].data == later
+    assert reloaded.frontmatter["description"] == "Does another thing."

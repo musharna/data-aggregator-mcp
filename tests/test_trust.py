@@ -39,7 +39,7 @@ async def test_annotate_flags_retracted_doi():
         return httpx.Response(200, json=body)
 
     async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as c:
-        t = await trust.annotate(c, _resource(doi="10.1016/S0140-6736(97)11096-0"))
+        t, _ = await trust.annotate(c, _resource(doi="10.1016/S0140-6736(97)11096-0"))
     assert t.retracted is True and t.retraction_doi == "10.1/notice" and t.concern is False
 
 
@@ -48,7 +48,7 @@ async def test_annotate_clean_work_is_false_not_none():
     async with httpx.AsyncClient(
         transport=httpx.MockTransport(lambda r: httpx.Response(200, json=_msg([])))
     ) as c:
-        t = await trust.annotate(c, _resource(doi="10.1038/nature14539"))
+        t, _ = await trust.annotate(c, _resource(doi="10.1038/nature14539"))
     assert t.retracted is False and t.retraction_doi is None and t.concern is False
 
 
@@ -58,7 +58,7 @@ async def test_annotate_flags_expression_of_concern():
     async with httpx.AsyncClient(
         transport=httpx.MockTransport(lambda r: httpx.Response(200, json=body))
     ) as c:
-        t = await trust.annotate(c, _resource(doi="10.1/x"))
+        t, _ = await trust.annotate(c, _resource(doi="10.1/x"))
     assert t.retracted is False and t.concern is True
 
 
@@ -67,7 +67,7 @@ async def test_annotate_404_is_unknown_all_none():
     async with httpx.AsyncClient(
         transport=httpx.MockTransport(lambda r: httpx.Response(404, json={}))
     ) as c:
-        t = await trust.annotate(c, _resource(doi="10.5061/dryad.notcrossref"))
+        t, _ = await trust.annotate(c, _resource(doi="10.5061/dryad.notcrossref"))
     assert t.retracted is None and t.retraction_doi is None and t.concern is None
 
 
@@ -77,7 +77,7 @@ async def test_annotate_no_doi_makes_no_call():
         raise AssertionError("must not hit the network when the resource has no DOI")
 
     async with httpx.AsyncClient(transport=httpx.MockTransport(boom)) as c:
-        t = await trust.annotate(c, _resource(doi=None))
+        t, _ = await trust.annotate(c, _resource(doi=None))
     assert t.retracted is None
 
 
@@ -86,7 +86,7 @@ async def test_annotate_uses_identifiers_doi_fallback():
     async with httpx.AsyncClient(
         transport=httpx.MockTransport(lambda r: httpx.Response(200, json=_msg([])))
     ) as c:
-        t = await trust.annotate(c, _resource(doi=None, ident="10.1038/nature14539"))
+        t, _ = await trust.annotate(c, _resource(doi=None, ident="10.1038/nature14539"))
     assert t.retracted is False  # used identifiers["doi"]
 
 
@@ -95,8 +95,13 @@ async def test_annotate_non_dict_body_is_unknown():
     async with httpx.AsyncClient(
         transport=httpx.MockTransport(lambda r: httpx.Response(200, json=[1, 2]))
     ) as c:
-        t = await trust.annotate(c, _resource(doi="10.1/x"))
+        t, why = await trust.annotate(c, _resource(doi="10.1/x"))
     assert t.retracted is None
+    assert why == (
+        "Crossref lookup of 10.1/x failed: UpstreamUnavailableError: [UpstreamUnavailableError] "
+        "Crossref retraction returned an unparseable 200 body after 2 tries: "
+        "UnexpectedShapeError('expected dict JSON, got list: [1,2]')"
+    )
 
 
 @pytest.mark.asyncio
@@ -106,8 +111,12 @@ async def test_annotate_crossref_5xx_is_unknown_not_raised():
     async with httpx.AsyncClient(
         transport=httpx.MockTransport(lambda r: httpx.Response(503, json={}))
     ) as c:
-        t = await trust.annotate(c, _resource(doi="10.1/x"))
+        t, why = await trust.annotate(c, _resource(doi="10.1/x"))
     assert t.retracted is None and t.retraction_doi is None and t.concern is None
+    assert why == (
+        "Crossref lookup of 10.1/x failed: UpstreamUnavailableError: [UpstreamUnavailableError] "
+        "Crossref retraction exhausted 2 retries (last HTTP 503)"
+    )
 
 
 _ENTRY_DOI = "10.2210/pdb7mwh/pdb"  # live pdb:7MWH: the structure's own (clean) DOI
@@ -154,12 +163,12 @@ async def test_annotate_checks_described_in_paper_dois():
     notice = {"type": "retraction", "DOI": "10.1016/j.heliyon.2022.e09873"}
     handler = _crossref_by_doi({_ENTRY_DOI: (200, _msg([])), _PAPER_DOI: (200, _msg([notice]))})
     async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as c:
-        t = await trust.annotate(c, _structure())
+        t, _ = await trust.annotate(c, _structure())
     assert t.retracted is True and t.retraction_doi == "10.1016/j.heliyon.2022.e09873"
     # positive control: same shape, clean paper -> a definitive not-retracted
     clean = _crossref_by_doi({_ENTRY_DOI: (200, _msg([])), "10.1/clean": (200, _msg([]))})
     async with httpx.AsyncClient(transport=httpx.MockTransport(clean)) as c:
-        t = await trust.annotate(c, _structure(paper_doi="10.1/clean"))
+        t, _ = await trust.annotate(c, _structure(paper_doi="10.1/clean"))
     assert t.retracted is False and t.concern is False
 
 
@@ -168,8 +177,12 @@ async def test_annotate_paper_check_outage_is_unknown_not_clean():
     """If the paper lookup fails, a clean own-DOI must not become a false 'not retracted'."""
     handler = _crossref_by_doi({_ENTRY_DOI: (200, _msg([])), _PAPER_DOI: (503, {})})
     async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as c:
-        t = await trust.annotate(c, _structure())
+        t, why = await trust.annotate(c, _structure())
     assert t.retracted is None and t.concern is None
+    assert why == (
+        f"Crossref lookup of {_PAPER_DOI} failed: UpstreamUnavailableError: "
+        "[UpstreamUnavailableError] Crossref retraction exhausted 2 retries (last HTTP 503)"
+    )
 
 
 _LIVE = os.environ.get("DATA_AGGREGATOR_MCP_LIVE") == "1"
@@ -180,11 +193,11 @@ _live_only = pytest.mark.skipif(not _LIVE, reason="set DATA_AGGREGATOR_MCP_LIVE=
 @pytest.mark.asyncio
 async def test_live_retracted_and_clean():
     async with httpx.AsyncClient(timeout=60) as c:
-        retr = await trust.annotate(c, _resource(doi="10.1016/S0140-6736(97)11096-0"))
+        retr, _ = await trust.annotate(c, _resource(doi="10.1016/S0140-6736(97)11096-0"))
         assert retr.retracted is True and retr.retraction_doi
-        clean = await trust.annotate(c, _resource(doi="10.1038/nature14539"))
+        clean, _ = await trust.annotate(c, _resource(doi="10.1038/nature14539"))
         assert clean.retracted is False
-        unknown = await trust.annotate(c, _resource(doi="10.5061/dryad.0000000zz"))
+        unknown, _ = await trust.annotate(c, _resource(doi="10.5061/dryad.0000000zz"))
         assert unknown.retracted is None  # not a Crossref work
 
 
@@ -196,8 +209,8 @@ async def test_live_pdb_entry_with_retracted_paper():
     from data_aggregator_mcp import pdb
 
     async with httpx.AsyncClient(timeout=60) as c:
-        retr = await trust.annotate(c, await pdb.resolve(c, "pdb:7MWH"))
-        clean = await trust.annotate(c, await pdb.resolve(c, "pdb:6VXX"))
+        retr, _ = await trust.annotate(c, await pdb.resolve(c, "pdb:7MWH"))
+        clean, _ = await trust.annotate(c, await pdb.resolve(c, "pdb:6VXX"))
     assert retr.retracted is True and retr.retraction_doi
     assert clean.retracted is False
 
@@ -219,8 +232,8 @@ async def test_live_withdrawn_and_removed_papers_are_retracted(doi, update_type)
         body = await _http.request_json(  # retried like the lookup; the check runs below
             c, "GET", trust.CROSSREF.format(doi=doi), service="t", expect=dict
         )
-        out = await trust.annotate(c, _resource(doi=doi))
-        control = await trust.annotate(c, _resource(doi="10.1038/nature14539"))
+        out, _ = await trust.annotate(c, _resource(doi=doi))
+        control, _ = await trust.annotate(c, _resource(doi="10.1038/nature14539"))
     notices = [u["DOI"] for u in body["message"]["updated-by"] if u["type"] == update_type]
     assert out.retracted is True and out.retraction_doi == notices[0]
     assert control.retracted is False

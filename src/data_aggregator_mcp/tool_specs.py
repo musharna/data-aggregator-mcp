@@ -199,7 +199,8 @@ TOOLS: list[types.Tool] = [
                         "what matched). "
                         "'semantic' re-ranks the fetched page by embedding similarity to the "
                         "query (needs EMBEDDING_API_BASE; degrades to relevance order with an "
-                        "errors['semantic'] note if unconfigured). In semantic mode pagination "
+                        "errors['semantic'] note saying why if unconfigured or the endpoint "
+                        "fails). In semantic mode pagination "
                         "is window-based (each page consumes its full fetched window)."
                     ),
                 },
@@ -231,8 +232,8 @@ TOOLS: list[types.Tool] = [
                         "the same ontology resolvers (a hallucinated entity that doesn't resolve "
                         "is simply dropped), explicit params you pass always win, and the "
                         "interpretation is echoed in query_understanding. Requires an LLM endpoint "
-                        "(LLM_API_BASE); with none configured the search runs unchanged and notes "
-                        "it in errors['understand']."
+                        "(LLM_API_BASE); with none configured, or when the call fails, the search "
+                        "runs unchanged and errors['understand'] says why."
                     ),
                 },
                 "multi_query": {
@@ -244,9 +245,9 @@ TOOLS: list[types.Tool] = [
                         "across all sources, and the deduped union is re-ranked against your "
                         "original query — surfacing relevant records a single keyword query would "
                         "miss. Costs N× the upstream calls (bounded). Requires an LLM endpoint "
-                        "(LLM_API_BASE); with none configured the search runs as a normal single "
-                        "query and notes it in errors['multi_query']. The variants used are echoed "
-                        "in query_expansion. Composes with understand=. "
+                        "(LLM_API_BASE); with none configured, or when the call fails, the search "
+                        "runs as a normal single query and errors['multi_query'] says why. The "
+                        "variants used are echoed in query_expansion. Composes with understand=. "
                         "NOTE: multi_query=true ALWAYS applies semantic re-ranking of the window "
                         "internally regardless of rank=; the rank= param has no effect in this mode."
                     ),
@@ -305,7 +306,8 @@ TOOLS: list[types.Tool] = [
                     "'bibtex', 'ris', 'csl-json', or any CSL style name ('apa', 'mla', "
                     "'vancouver', ...). DOI-bearing records render via DOI content "
                     "negotiation; non-DOI records support 'csl-json' only. Omitted = no "
-                    "citation. Failures degrade quietly (citation stays null).",
+                    "citation. A citation that cannot be rendered stays null and "
+                    "errors.citation says why.",
                 },
                 "format": {
                     "type": "string",
@@ -324,7 +326,8 @@ TOOLS: list[types.Tool] = [
                     "description": "When true, attach trust signals (retraction status via "
                     "Crossref) to the result under trust{}. One extra Crossref call; only "
                     "meaningful for DOI-bearing records (a DataCite data DOI Crossref does not "
-                    "register leaves retracted=null = unknown, never a false clean claim).",
+                    "register leaves retracted=null = unknown, never a false clean claim; a "
+                    "lookup that fails leaves it null too and says why in errors.trust).",
                 },
                 "fair": {
                     "type": "boolean",
@@ -559,8 +562,9 @@ def _with_prefix_note(tool: types.Tool) -> str:
     if first is None:
         if not any(_names_another(tool, s) for s in _schema_descriptions(tool.input_schema)):
             return text
-        # Named only in a parameter: the note closes the description, read before them.
-        return text.rstrip() + " " + PREFIX_NOTE.rstrip()
+        # Named only in a parameter: the note closes the description, read before them,
+        # joined by one space to a description that has text and opening one that has none.
+        return " ".join(filter(None, [text.rstrip(), PREFIX_NOTE.rstrip()]))
     cut = text.rfind(". ", 0, first.start())
     cut = 0 if cut < 0 else cut + 2
     return text[:cut] + PREFIX_NOTE + text[cut:]
@@ -628,6 +632,9 @@ def _check_prompt_args(name: str, args: dict[str, str]) -> None:
 
 def prompt_text(name: str, args: dict[str, str]) -> str:
     _check_prompt_args(name, args)
+    # Values render trimmed, so a blank optional argument renders as absent: the reading of
+    # blank that _check_prompt_args gives a required one, applied to every argument.
+    args = {k: v.strip() for k, v in args.items()}
     if name == "find_data":
         topic = args["topic"]
         organism = args.get("organism")

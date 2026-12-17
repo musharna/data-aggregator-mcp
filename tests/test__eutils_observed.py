@@ -227,3 +227,37 @@ async def test_no_ids_sends_no_request(call) -> None:
     async with _client(sent, httpx.Response(200, json=ESUMMARY_OK)) as client:
         assert not await call(client)
     assert sent == []
+
+
+@pytest.mark.parametrize(
+    ("status", "body", "call", "message"),
+    [
+        pytest.param(
+            400,
+            {"error": "API key invalid", "api-key": "k3y", "type": "invalid", "status": "unknown"},
+            lambda c: _eutils.esearch(c, "gds", "rice", retmax=1),
+            "NCBI esearch (gds) → HTTP 400: "
+            '{"error":"API key invalid","api-key":"<NCBI_API_KEY>","type":"invalid","status":"unknown"}',
+            id="400",
+        ),
+        pytest.param(
+            200,
+            {"error": "API rate limit exceeded", "api-key": "k3y", "count": "11", "limit": "10"},
+            lambda c: _eutils.elink(c, dbfrom="pubmed", db="gds", ids=["1"]),
+            "NCBI elink (pubmed->gds) returned an unparseable 200 body after 3 tries: "
+            "UpstreamEnvelopeError(\"no NCBI elink linksets in {'error': 'API rate limit "
+            "exceeded', 'api-key': '<NCBI_API_KEY>', 'count': '11', 'limit': '10'}\")",
+            id="200-check",
+        ),
+    ],
+)
+async def test_an_echoed_key_is_quoted_as_its_label(
+    monkeypatch, status: int, body: dict, call, message: str
+) -> None:
+    monkeypatch.setenv("NCBI_API_KEY", "k3y")
+    sent: list[httpx.Request] = []
+    async with _client(sent, httpx.Response(status, json=body)) as client:
+        with pytest.raises(UpstreamUnavailableError) as err:
+            await call(client)
+    assert str(err.value) == f"[UpstreamUnavailableError] {message}"
+    assert sent[0].url.params["api_key"] == "k3y"  # sent as is; only the quote is redacted

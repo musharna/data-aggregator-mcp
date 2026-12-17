@@ -1,8 +1,8 @@
 """Property-based tests of ``citation.render`` (Hypothesis): the invariants its docstring,
 the ``resolve`` tool's ``cite`` description and the module's comments state.
 
-- It never raises, whatever the format, the DOI or doi.org's answer, and a citation it
-  returns is never blank.
+- It never raises, whatever the format, the DOI or doi.org's answer. It returns either a
+  citation, never blank, or the reason there is none, never both and never neither.
 - A record without a DOI gets CSL-JSON built from its own fields for ``csl-json`` (any
   case or padding), nothing for every other format, and doi.org is never asked.
 - A record with a well-formed DOI and a well-formed format asks doi.org exactly once:
@@ -56,7 +56,7 @@ def _run(
     resource: DataResource,
     fmt: str,
     answer: Callable[[httpx.Request], httpx.Response],
-) -> tuple[str | None, list[httpx.Request]]:
+) -> tuple[tuple[str | None, str | None], list[httpx.Request]]:
     """``render(resource, fmt)`` against ``answer``, with the requests it sent; retry
     backoff off, a fresh rate limiter per example (each example runs its own loop)."""
     sent: list[httpx.Request] = []
@@ -65,7 +65,7 @@ def _run(
         sent.append(req)
         return answer(req)
 
-    async def go() -> str | None:
+    async def go() -> tuple[str | None, str | None]:
         async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
             return await citation.render(client, resource, fmt)
 
@@ -141,8 +141,12 @@ def _media(content_type: str | None) -> str:
 def test_render_never_raises_and_never_returns_a_blank_citation(
     fmt, doi, status, content_type, body
 ) -> None:
-    out, _sent = _run(_rec(doi), fmt, _answer(status, content_type, body))
-    assert out is None or (isinstance(out, str) and out and out == out.strip())
+    (out, why), _sent = _run(_rec(doi), fmt, _answer(status, content_type, body))
+    if out is None:
+        assert isinstance(why, str) and why
+    else:
+        assert why is None
+        assert isinstance(out, str) and out and out == out.strip()
 
 
 @_SETTINGS
@@ -161,7 +165,7 @@ def test_without_a_doi_only_csl_json_is_built_and_from_the_record_alone(
     rec = _rec(
         None, id=rid, title=title, kind=kind, year=year, creators=[Creator(name=n) for n in names]
     )
-    out, sent = _run(rec, fmt, _answer(500, None, ""))
+    (out, _why), sent = _run(rec, fmt, _answer(500, None, ""))
     assert sent == []
     if fmt.strip().lower() != "csl-json":
         assert out is None
@@ -196,7 +200,7 @@ def test_without_a_doi_only_csl_json_is_built_and_from_the_record_alone(
 def test_a_doi_record_asks_doi_org_once_for_the_whole_doi_or_not_at_all(fmt, reg, suffix) -> None:
     doi = f"10.{reg}/{suffix}"
     norm = fmt.strip().lower()
-    out, sent = _run(_rec(doi), fmt, _answer(200, "text/plain", "c"))
+    (out, _why), sent = _run(_rec(doi), fmt, _answer(200, "text/plain", "c"))
     if not norm or not _SENDABLE.fullmatch(norm) or not doi.isprintable():
         assert sent == []
         assert out is None
@@ -223,7 +227,7 @@ def test_a_doi_record_asks_doi_org_once_for_the_whole_doi_or_not_at_all(fmt, reg
 def test_an_answer_is_the_citation_only_in_a_type_that_carries_the_format(
     fmt, content_type, body
 ) -> None:
-    out, sent = _run(_rec("10.1038/x"), fmt, _answer(200, content_type, body))
+    (out, _why), sent = _run(_rec("10.1038/x"), fmt, _answer(200, content_type, body))
     assert len(sent) == 1
     carries = _media(content_type) in ({_KNOWN[fmt]} if fmt in _KNOWN else set(_STYLE_TYPES))
     assert out == ((body.strip() or None) if carries else None)
