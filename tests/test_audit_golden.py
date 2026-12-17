@@ -181,7 +181,9 @@ def test_croissant_of_a_full_record_is_exact() -> None:
         ],
     )
     out = croissant.render(r)
-    assert out["@context"] is croissant._CONTEXT
+    # The vocabulary itself, as a copy the caller may extend (#470).
+    assert out["@context"] == croissant._CONTEXT
+    assert out["@context"] is not croissant._CONTEXT
     assert {k: v for k, v in out.items() if k != "@context"} == {
         "@type": "Dataset",
         "conformsTo": "http://mlcommons.org/croissant/1.1",
