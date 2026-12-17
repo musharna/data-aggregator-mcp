@@ -193,11 +193,6 @@ async def test_the_sidecar_reads_back_as_the_fetched_record_and_tracks_a_refetch
     assert reread != record  # the earlier sidecar did not survive the refetch
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="fetch writes .dataresource.json over a downloaded file of that name, so the "
-    "returned path holds the sidecar and every refetch downloads the file again",
-)
 async def test_a_record_file_named_like_the_sidecar_is_not_overwritten(tmp_path: Path) -> None:
     """A file's name is uploader-controlled, and a directory fetched with this tool and
     deposited again carries a ``.dataresource.json``. ``_plan_paths`` keeps that name, the
