@@ -95,6 +95,17 @@ _JSON_NATIVE = frozenset(
         "bignum",
     }
 )
+# The DuckDB types whose values reach Python whole, as an object the tool layer has a
+# stated wire form for (``operate._json_safe``, the same form ``server._jsonable``
+# sends): ISO 8601 dates and times, a Decimal's exact digits, binary as base64, a
+# UUID's text. These are not cast to DuckDB's text, which is a second form (a space
+# before the time, a BLOB's ``\\x00`` escapes) that emptied the tool layer's encoding;
+# ``_run`` gives them that one form instead. TIMESTAMP_NS (nanoseconds a datetime
+# drops), TIMESTAMPTZ (needs pytz) and INTERVAL (a month is no fixed timedelta) stay
+# cast, since Python cannot hold them whole.
+_TOOL_LAYER_ENCODED = frozenset(
+    {"date", "time", "timestamp", "timestamp_s", "timestamp_ms", "decimal", "blob", "uuid"}
+)
 _VARCHAR = "VARCHAR"
 # How often a timed-out query's connection is interrupted until its thread ends.
 _INTERRUPT_EVERY_S = 0.05
@@ -228,30 +239,32 @@ def _run(
         con.close()
     truncated = len(rows) > row_cap
     rows = rows[:row_cap]
+    # Imported here: operate imports this module when it first runs an op.
+    from data_aggregator_mcp.operate import _json_safe
+
     return {
         "columns": cols,
-        "rows": _records([c["name"] for c in cols], rows),
+        "rows": _json_safe(_records([c["name"] for c in cols], rows)),
         "truncated": truncated,
     }
 
 
 def _wire_type(t: Any) -> Any:
     """The type a result column is cast to before Python reads it: ``t`` itself when
-    DuckDB hands Python its values as ones ``json.dumps`` writes, else the same shape
-    with every other leaf type as VARCHAR, or ``None`` when no type can hold it (see
-    ``_case_twins``).
+    DuckDB hands Python its values as ones ``json.dumps`` writes or ones the tool layer
+    encodes (``_TOOL_LAYER_ENCODED``), else the same shape with every other leaf type as
+    VARCHAR, or ``None`` when no type can hold it (see ``_case_twins``).
 
-    A DATE, TIMESTAMP, DECIMAL, BLOB, UUID or INTERVAL reached Python as an object
-    ``json.dumps`` refuses, and a TIMESTAMPTZ failed to reach it at all without ``pytz``,
-    which is not a dependency: ``operate`` answered "Object of type date is not JSON
-    serializable" for any source with such a column. DuckDB's own text for each is exact
-    (a DECIMAL keeps its scale), as ``peek``'s statistics already are. Unknown types are
-    cast too, so a type DuckDB adds later cannot reach the wire unconverted.
+    An INTERVAL reached Python as a timedelta (a month taken as 30 days), and a
+    TIMESTAMPTZ failed to reach it at all without ``pytz``, which is not a dependency:
+    ``operate`` answered with an error for any source with such a column. DuckDB's own
+    text for each is exact. Unknown types are cast too, so a type DuckDB adds later
+    cannot reach the wire unconverted.
     """
     import duckdb
 
     kind = t.id
-    if kind in _JSON_NATIVE:
+    if kind in _JSON_NATIVE or kind in _TOOL_LAYER_ENCODED:
         return t
     if kind in ("list", "array", "map"):
         kids = [child for name, child in t.children if name != "size"]

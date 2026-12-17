@@ -94,8 +94,10 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   columns.** Any DATE, TIME, TIMESTAMP, DECIMAL, BLOB, UUID or INTERVAL value failed
   the whole call with "Object of type date is not JSON serializable" (a CSV with an
   ISO date column was enough), and a TIMESTAMPTZ failed for want of `pytz`. Each such
-  value now arrives as DuckDB's own text for it (`"2024-01-02"`, `"1.50"`), inside
-  lists, structs and maps too; `columns` still names the DuckDB type. Numbers, text,
+  value now arrives in the form the tool layer sends it (`"2024-01-02"`,
+  `"2024-01-02T03:04:05"`, `"1.50"`, binary as base64), and an INTERVAL, a TIMESTAMPTZ
+  or a nanosecond TIMESTAMP as DuckDB's exact text for it, inside lists, structs and
+  maps too; `columns` still names the DuckDB type. Numbers, text,
   booleans, lists and structs of them are unchanged.
 - **`operate` peek profiles a file with an infinity in a numeric column.** DuckDB
   fails a whole `SUMMARIZE` when one column's standard deviation is out of range,

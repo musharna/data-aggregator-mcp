@@ -257,10 +257,12 @@ async def test_every_value_reaches_the_caller_as_json() -> None:
     """DuckDB hands Python a date, a Decimal, bytes, a UUID, a timedelta and a tz-aware
     datetime, which ``json.dumps`` refuses, and the tz-aware one only through ``pytz``,
     which is not a dependency: ``operate`` failed with "Object of type date is not JSON
-    serializable" on any source with such a column. DuckDB now writes each such value as
-    its own text, inside lists, structs and maps too; ``columns`` keeps the DuckDB type.
-    Positive control: an int, a double, text, a bool, a list and a struct of them come
-    back as the JSON values they were."""
+    serializable" on any source with such a column. Each such value now reaches the
+    caller as JSON, inside lists, structs and maps too; ``columns`` keeps the DuckDB type.
+    A value the tool layer has a wire form for takes that form (ISO 8601, a Decimal's
+    digits, base64 bytes), not DuckDB's text of it; an interval and a tz-aware timestamp
+    are DuckDB's text. Positive control: an int, a double, text, a bool, a list and a
+    struct of them come back as the JSON values they were."""
     from datetime import UTC, datetime
 
     out = await duckquery.run_sql(PARQUET_URL, "sample.parquet", _WIRE_SQL)
@@ -270,11 +272,11 @@ async def test_every_value_reaches_the_caller_as_json() -> None:
     assert row == {
         "d": "2024-01-02",
         "dec": "1.50",
-        "b": "x",
+        "b": "eA==",
         "u": "5b8f2d0e-1c3a-4b6f-9d2e-7a1b3c4d5e6f",
         "i": "1 day",
         "t": "01:02:03",
-        "ts": "2024-01-02 03:04:05",
+        "ts": "2024-01-02T03:04:05",
         "ld": ["2024-01-02", None],
         "s": {"d": "2024-01-02", "n": 1},
         "m": {"2024-01-02": "1.5"},
@@ -302,24 +304,38 @@ _CASE_TWINS = 'json_transform(\'{{"a": {v}, "A": 1}}\', \'{{"a": "{a}", "A": "{A
         ("1", "INTEGER"),
         ("'0101'::BIT", "BIT"),
         ("'a'::ENUM('a', 'b')", "ENUM('a', 'b')"),
-        ("DATE '2024-01-02'", "VARCHAR"),
-        ("1.5::DECIMAL(2,1)", "VARCHAR"),
+        # Values the tool layer gives one wire form (operate._json_safe) reach Python
+        # whole and are not cast to DuckDB's text, a second form of them.
+        ("DATE '2024-01-02'", "DATE"),
+        ("1.5::DECIMAL(2,1)", "DECIMAL(2,1)"),
+        ("TIMESTAMP '2024-01-02 03:04:05'", "TIMESTAMP"),
+        ("'x'::BLOB", "BLOB"),
+        ("[DATE '2024-01-02']", "DATE[]"),
+        # Values Python cannot hold whole are DuckDB's exact text.
+        ("INTERVAL 1 DAY", "VARCHAR"),
+        ("TIMESTAMPTZ '2024-01-02 03:04:05+00'", "VARCHAR"),
+        ("'2024-01-02 03:04:05.123456789'::TIMESTAMP_NS", "VARCHAR"),
         ("[1, 2]", "INTEGER[]"),
-        ("[DATE '2024-01-02']", "VARCHAR[]"),
+        ("[INTERVAL 1 DAY]", "VARCHAR[]"),
         ("[1]::INTEGER[1]", "INTEGER[1]"),
-        ("[DATE '2024-01-02']::DATE[1]", "VARCHAR[1]"),
-        ("MAP {DATE '2024-01-02': [1]}", "MAP(VARCHAR, INTEGER[])"),
-        ("MAP {1: DATE '2024-01-02'}", "MAP(INTEGER, VARCHAR)"),
-        ("{'a': DATE '2024-01-02', 'b c': 1}", 'STRUCT(a VARCHAR, "b c" INTEGER)'),
-        ("1::UNION(i INTEGER, d DATE)", "UNION(i INTEGER, d VARCHAR)"),
+        ("[INTERVAL 1 DAY]::INTERVAL[1]", "VARCHAR[1]"),
+        ("MAP {INTERVAL 1 DAY: [1]}", "MAP(VARCHAR, INTEGER[])"),
+        ("MAP {1: INTERVAL 1 DAY}", "MAP(INTEGER, VARCHAR)"),
+        ("{'a': INTERVAL 1 DAY, 'b c': 1}", 'STRUCT(a VARCHAR, "b c" INTEGER)'),
+        ("1::UNION(i INTEGER, d INTERVAL)", "UNION(i INTEGER, d VARCHAR)"),
         ("(1, 2)", "STRUCT(INTEGER, INTEGER)"),
+        ("(1, DATE '2024-01-02')", "STRUCT(INTEGER, DATE)"),
         # An unnamed struct has no names to rebuild it with: the whole value is text.
-        ("(1, DATE '2024-01-02')", "VARCHAR"),
+        ("(1, INTERVAL 1 DAY)", "VARCHAR"),
         # A struct whose names differ only in case is one name twice to DuckDB's binder,
         # which casts it to no type at all: None, written by to_json, and so is anything
         # holding one. Left as it is when nothing in it needs a cast.
-        (_CASE_TWINS.format(v='"2024-01-02"', a="DATE", A="INTEGER"), None),
-        ("[" + _CASE_TWINS.format(v='"2024-01-02"', a="DATE", A="INTEGER") + "]", None),
+        (_CASE_TWINS.format(v='"1 day"', a="INTERVAL", A="INTEGER"), None),
+        ("[" + _CASE_TWINS.format(v='"1 day"', a="INTERVAL", A="INTEGER") + "]", None),
+        (
+            _CASE_TWINS.format(v='"2024-01-02"', a="DATE", A="INTEGER"),
+            "STRUCT(a DATE, A INTEGER)",
+        ),
         (_CASE_TWINS.format(v="2", a="INTEGER", A="INTEGER"), "STRUCT(a INTEGER, A INTEGER)"),
     ],
 )
@@ -336,19 +352,21 @@ async def test_a_struct_whose_member_names_differ_only_in_case_is_answered() -> 
     so one such column failed the whole call (review of #433); a cast to VARCHAR is
     refused too. Such a struct, and a list of them, is now written as DuckDB's JSON text
     for it; one that needs no cast, and one whose names are distinct, keep their shape."""
+    spanned = _CASE_TWINS.format(v='"1 day"', a="INTERVAL", A="INTEGER")
     dated = _CASE_TWINS.format(v='"2024-01-02"', a="DATE", A="INTEGER")
     plain = _CASE_TWINS.format(v="2", a="INTEGER", A="INTEGER")
     query = (
-        f"SELECT {dated} AS dated, [{dated}] AS listed, {plain} AS plain, "
-        "{'a': DATE '2024-01-02', 'b': 1} AS distinct_names"
+        f"SELECT {spanned} AS spanned, [{spanned}] AS listed, {plain} AS plain, "
+        f"{dated} AS dated, {{'a': INTERVAL 1 DAY, 'b': 1}} AS distinct_names"
     )
     out = await duckquery.run_sql(PARQUET_URL, "sample.parquet", query)
     assert out["rows"] == [
         {
-            "dated": '{"a":"2024-01-02","A":1}',
-            "listed": '[{"a":"2024-01-02","A":1}]',
+            "spanned": '{"a":"1 day","A":1}',
+            "listed": '[{"a":"1 day","A":1}]',
             "plain": {"a": 2, "A": 1},
-            "distinct_names": {"a": "2024-01-02", "b": 1},
+            "dated": {"a": "2024-01-02", "A": 1},
+            "distinct_names": {"a": "1 day", "b": 1},
         }
     ]
     json.loads(json.dumps(out, allow_nan=False))
@@ -358,15 +376,20 @@ async def test_a_union_an_array_and_an_unnamed_struct_reach_the_caller_as_json()
     out = await duckquery.run_sql(
         PARQUET_URL,
         "sample.parquet",
-        "SELECT 1::UNION(i INT, d DATE) AS u1, DATE '2024-01-02'::UNION(i INT, d DATE) AS u2, "
-        "[DATE '2024-01-02']::DATE[1] AS a, (1, DATE '2024-01-02') AS r, (1, 2) AS p",
+        "SELECT 1::UNION(i INT, d INTERVAL) AS u1, "
+        "INTERVAL 1 DAY::UNION(i INT, d INTERVAL) AS u2, [INTERVAL 1 DAY]::INTERVAL[1] AS a, "
+        "(1, INTERVAL 1 DAY) AS r, (1, 2) AS p, (1, DATE '2024-01-02') AS q",
     )
-    assert out["rows"] == [
-        {"u1": 1, "u2": "2024-01-02", "a": ("2024-01-02",), "r": "(1, 2024-01-02)", "p": (1, 2)}
-    ]
-    assert json.loads(json.dumps(out["rows"])) == [
-        {"u1": 1, "u2": "2024-01-02", "a": ["2024-01-02"], "r": "(1, 2024-01-02)", "p": [1, 2]}
-    ]
+    expected = {
+        "u1": 1,
+        "u2": "1 day",
+        "a": ["1 day"],
+        "r": "(1, 1 day)",
+        "p": [1, 2],
+        "q": [1, "2024-01-02"],
+    }
+    assert out["rows"] == [expected]
+    assert json.loads(json.dumps(out["rows"])) == [expected]
 
 
 async def test_a_dated_csv_crosses_the_wire(tmp_path, monkeypatch) -> None:
