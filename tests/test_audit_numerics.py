@@ -161,11 +161,6 @@ def test_omics_year_from_superscript_digits_is_none_not_a_crash():
     assert omics._year_from(_SUPERSCRIPT_YEAR) is None
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="biostudies._normalize_hit guards int() with str.isdigit, so a release_date "
-    "starting with superscript digits raises ValueError out of search",
-)
 def test_biostudies_release_date_superscript_digits_is_no_year():
     ok = biostudies._normalize_hit({"accession": "S-1", "title": "t", "release_date": "2020-01-01"})
     assert ok.year == 2020  # positive control
@@ -256,26 +251,24 @@ def _llm_transport(content: str) -> httpx.MockTransport:
     return httpx.MockTransport(handler)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="query_understanding._clean_float calls float() on an int with no overflow "
-    "guard, so an LLM answering confidence as a 400-digit integer makes rewrite raise "
-    "OverflowError into search",
-)
 async def test_rewrite_survives_an_integer_confidence_too_large_for_a_float(monkeypatch):
+    """``_clean_float`` called float() on an int with no overflow guard, so an LLM answering
+    confidence as a 400-digit integer made rewrite raise OverflowError into search; the
+    int is now clamped before it is converted (#459)."""
     monkeypatch.setenv("LLM_API_BASE", "https://llm.test/v1")
     # Positive control: an in-range integer confidence is clamped to 1.0.
     async with httpx.AsyncClient(
         transport=_llm_transport('{"keyword_core": "rna", "confidence": 5}')
     ) as c:
-        ok = await query_understanding.rewrite(c, "rna please")
-    assert ok is not None and ok.keyword_core == "rna" and ok.confidence == 1.0
+        ok, why = await query_understanding.rewrite(c, "rna please")
+    assert ok is not None and why is None
+    assert ok.keyword_core == "rna" and ok.confidence == 1.0
     # json.loads reads a long digit run as an exact int; float() of it overflows.
     huge = '{"keyword_core": "rna", "confidence": 1' + "0" * 400 + "}"
     async with httpx.AsyncClient(transport=_llm_transport(huge)) as c:
-        out = await query_understanding.rewrite(c, "rna please")
-    assert out is not None and out.keyword_core == "rna"
-    assert out.confidence in (1.0, None)
+        out, why = await query_understanding.rewrite(c, "rna please")
+    assert out is not None and why is None and out.keyword_core == "rna"
+    assert out.confidence == 1.0
 
 
 # --- _relevance.holding_words: accumulation order --------------------------------------
