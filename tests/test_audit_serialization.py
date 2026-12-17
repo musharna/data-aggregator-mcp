@@ -400,12 +400,6 @@ async def test_csv_preview_keeps_every_value_under_duplicate_header_names(operat
     assert sorted(row.values()) == ["1", "2", "3"]
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="CSV preview row wider than the header carries a None key; the text wire "
-    "emits it as a second \"null\" key that overwrites a real 'null' column, and "
-    'structured content names it "None"',
-)
 @pytest.mark.asyncio
 async def test_csv_preview_row_wider_than_header_keeps_text_and_structured_alike(operate_on):
     # Positive control: a well-formed file round-trips, and text matches structured.
@@ -518,17 +512,7 @@ _NON_JSON_SQL_VALUES = [
 @pytest.mark.parametrize(
     ("literal", "accepted"),
     [
-        pytest.param(
-            lit,
-            ok,
-            id=lit.split("'")[0].strip() or lit.split("::")[-1],
-            marks=pytest.mark.xfail(
-                strict=True,
-                reason="operate sql/head rows holding a DATE/TIMESTAMP/TIME/DECIMAL/BLOB/"
-                "UUID/INTERVAL value come back as an error: server json.dumps has no "
-                "encoder for the Python type DuckDB fetches",
-            ),
-        )
+        pytest.param(lit, ok, id=lit.split("'")[0].strip() or lit.split("::")[-1])
         for lit, ok in _NON_JSON_SQL_VALUES
     ],
 )
@@ -583,12 +567,6 @@ async def test_sql_duplicate_output_names_keep_every_value(operate_on):
     assert sorted(row.values()) == [1, 2]
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="operate head/sql on a time-zone-aware timestamp column returns an error: "
-    "DuckDB's fetch needs pytz, which no dependency or extra declares (and with pytz "
-    "present the datetime then fails server json.dumps)",
-)
 @pytest.mark.asyncio
 async def test_head_returns_a_timezone_aware_timestamp_column(operate_on):
     operate_on(
