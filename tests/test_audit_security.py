@@ -171,12 +171,6 @@ async def test_an_error_echoing_the_key_json_escaped_is_redacted() -> None:
     _assert_not_quoted(KEY.replace("/", "\\/"), str(esc.value))  # the bug: escaped key
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=SecretQuoted,
-    reason="_eutils sends NCBI_API_KEY but never passes redact, so an NCBI error answer "
-    "that echoes the key (its invalid-key 400 carries an api-key field) quotes it",
-)
 async def test_ncbi_error_answer_echoing_the_api_key_does_not_quote_it(monkeypatch) -> None:
     monkeypatch.setenv("NCBI_API_KEY", KEY)
     sent_keys: list[str | None] = []
