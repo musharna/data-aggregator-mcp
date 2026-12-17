@@ -601,6 +601,21 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   was not a JSON object or held no usable variant, and a non-http `LLM_API_BASE`
   looked the same as none set. They now name the cause and the endpoint's error, with
   the key redacted if the endpoint echoes it.
+- **A failed OSF resolve stops its other requests.** `osf:<guid>` lists a node's files
+  and its component and storage lists at once. When one failed (a 401 on the files, an
+  outage, a list OSF does not have), the error reached the caller while the others ran
+  on, and their requests and retries went on after it. They are now cancelled before the
+  error is raised.
+- **A blank OSF name is no creator, licence or subject.** An OSF search hit took an
+  empty or whitespace-only contributor name as a creator, and both search and resolve
+  took a whitespace-only licence name as the licence and a whitespace-only keyword or
+  tag as a subject. They are now left out, as an empty name on a resolved record
+  already was; a contributor whose user name is blank is named by the name given on
+  the project, as with an empty one.
+- **An OSF id holding a non-ASCII letter is malformed.** `osf:` ids and OSF DOIs were
+  lower-cased before they were checked, and Python lower-cases the Kelvin sign (U+212A)
+  to an ASCII `k`, so an id written with that sign where a `K` belongs resolved the
+  project with a `k` there. Only ASCII letters and digits now make a guid.
 - **A MetaboLights hash entry that is not a sha256 no longer fails its file's
   download.** Any non-empty string in a study's `HASHES/metadata_sha256.json` became
   the file's `sha256:` checksum: a placeholder, another algorithm's digest, a padded
