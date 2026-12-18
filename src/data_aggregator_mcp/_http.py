@@ -30,8 +30,17 @@ def doi_path(doi: str) -> str:
     DOIs may legally contain ``#``, ``?``, ``;`` and ``<>`` (SICI DOIs do). Interpolated
     raw into a URL, ``#`` ends the path as a fragment and ``?`` starts a query, so the
     upstream is asked about a DIFFERENT DOI. Every DOI-in-path request goes through here.
+
+    A segment that is exactly ``.`` or ``..`` is percent-encoded too (``%2E``): httpx
+    removes dot segments before it sends (RFC 3986 §5.2.4), so ``10.1234/../x`` sent raw
+    asks for ``x`` beside ``/dois``, not for the DOI.
     """
-    return quote(doi)  # quote() keeps "/" and nothing else reserved by default
+    # quote() keeps "/" and "." and nothing else reserved by default. A list, not a
+    # generator: a generator is a call frame of its own on every DOI-in-path request.
+    return "/".join([_DOT_SEGMENTS.get(s, s) for s in quote(doi).split("/")])
+
+
+_DOT_SEGMENTS = {".": "%2E", "..": "%2E%2E"}
 
 
 _RETRY_AFTER_CAP = 60.0
@@ -45,6 +54,9 @@ _NO_CONTENT_STATUSES = (204, 205)
 _REDIRECT_STATUSES = (301, 302, 303, 307, 308)
 # Transport-level failures (no HTTP response): connect/read/write/timeout/protocol.
 _TRANSPORT_ERRORS = (httpx.TimeoutException, httpx.TransportError)
+# httpx's other two ``RequestError``s are raised by an answer, not by its absence: a body
+# its declared Content-Encoding cannot decode (a malformed body, retried as one), and a
+# redirect chain past the client's limit (a loop: retrying walks it again, unpaced).
 # Malformed 2xx body: json.JSONDecodeError ⊂ ValueError; ET.ParseError ⊄ ValueError.
 _PARSE_ERRORS = (ValueError, ET.ParseError)
 _DELAY_SECONDS_RE = re.compile(r"[0-9]+")
@@ -155,6 +167,18 @@ async def _retrying(
                 continue
             raise UpstreamUnavailableError(
                 f"{service} unreachable after {max_retries} tries: {exc!r}", down=True
+            ) from exc
+        except httpx.DecodingError as exc:
+            if retry:
+                await asyncio.sleep(delay)
+                delay *= 2
+                continue
+            raise UpstreamUnavailableError(
+                f"{service} returned an undecodable body after {max_retries} tries: {exc!r}"
+            ) from exc
+        except httpx.TooManyRedirects as exc:
+            raise UpstreamUnavailableError(
+                f"{service} redirected more often than the client allows: {exc!r}"
             ) from exc
 
         if resp.status_code in _NO_CONTENT_STATUSES and parse is not None:
@@ -290,13 +314,23 @@ def _json_body(resp: httpx.Response) -> Any:
     response declares, and MassIVE's servlets declare and send ISO-8859-1 ("café" is the
     byte 0xE9). A body that is not UTF-8 is read in the charset it declares; UTF-8 under
     a Latin-1 label (a servlet default) is still read as UTF-8, and a body that is not
-    UTF-8 and declares nothing stays malformed."""
+    UTF-8 and declares nothing stays malformed.
+
+    Each failure is a ``ValueError`` that quotes no byte of the body: a
+    ``UnicodeDecodeError``'s ``repr`` holds the whole body, which `_retrying` quotes, so
+    an endpoint echoing an API key put it in the error unredacted; it is reported by its
+    position instead. JSON nested past what the parser reads (a fixed depth up to 3.13,
+    the thread's C stack from 3.14) raised ``RecursionError``, which no caller's
+    ``except DataAggregatorError`` catches; it is a malformed body."""
     try:
-        return resp.json()
-    except UnicodeDecodeError:
-        if resp.charset_encoding is None:
-            raise
-        return json.loads(resp.text)
+        try:
+            return resp.json()
+        except UnicodeDecodeError as exc:
+            if resp.charset_encoding is None:
+                raise ValueError(f"body is not UTF-8 and names no charset: {exc}") from None
+            return json.loads(resp.text)
+    except RecursionError:
+        raise UnexpectedShapeError("JSON nested deeper than the JSON parser reads") from None
 
 
 def _json_parser(

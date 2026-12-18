@@ -346,11 +346,6 @@ async def test_search_input_refusals_name_the_input_before_any_request(monkeypat
     assert up.calls == []
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="router.search_page accepts size<=0: size=0 reports ZeroDivisionError as each "
-    "Zenodo stream's failure, size=-3 is sent to Zenodo as size=-3; nothing names 'size'",
-)
 @pytest.mark.parametrize("size", [0, -3])
 async def test_a_non_positive_size_is_refused_naming_size_before_any_request(size) -> None:
     """The tool schema refuses size<1, but the search CLI and library callers reach
