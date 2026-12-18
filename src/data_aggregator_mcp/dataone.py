@@ -209,11 +209,10 @@ async def search(
 
 
 def _first_url(xml_text: str, pid: str) -> str:
-    """First non-blank <url> in a DataONE ObjectLocationList (namespace-agnostic). The
-    list holds one <url> per replica, so a blank one is passed over for the next. The
-    schema requires a location in every list, and a CN with none for an object answers
-    404, so a body with no URL to read is upstream trouble naming ``pid``. Read as None,
-    it was "not locatable" and the file left the manifest with nothing said."""
+    """First <url> in a DataONE ObjectLocationList (namespace-agnostic). The schema
+    requires a location in every list, and a CN with none for an object answers 404, so
+    a body with no URL to read is upstream trouble naming ``pid``. Read as None, it was
+    "not locatable" and the file left the manifest with nothing said."""
     try:
         root = ET.fromstring(xml_text)
     except (ET.ParseError, DefusedXmlException) as exc:
