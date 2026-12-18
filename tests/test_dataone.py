@@ -1,10 +1,11 @@
+import asyncio
 import os
 
 import httpx
 import pytest
 
 from data_aggregator_mcp import dataone
-from data_aggregator_mcp.errors import DataAggregatorError, NotFoundError
+from data_aggregator_mcp.errors import DataAggregatorError, NotFoundError, UpstreamUnavailableError
 from data_aggregator_mcp.models import Creator
 
 _SEARCH = {
@@ -446,3 +447,167 @@ async def test_resolve_pages_data_objects_past_50():
     assert len(r.files) == 120
     assert [f.name for f in r.files][:2] == ["f0.csv", "f1.csv"] and r.files[-1].name == "f119.csv"
     assert starts[0] == 0 and len(starts) > 1  # positive: it actually paged
+
+
+# ---------------------------------------------------------------------------
+# Review 2026-12-15 — the router's ontology expansion reached Solr escaped flat
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_the_ontology_expansion_reaches_solr_as_a_boolean_group():
+    """DataONE is a ``boolean_query`` source: the router sends it the expanded query
+    ``(q) AND ("a" OR "b")`` and lists the organism/disease/... facets for it. Escaping
+    every special character turned the group and the phrases into literal tokens, so
+    Solr read ``+soil +("Mus ...`` with the OR no longer grouped: a record naming only
+    one synonym ("mouse") did not have to match, and "Mus" alone did."""
+    from data_aggregator_mcp import _ontology, sources
+
+    assert "dataone" not in sources.KEYWORD_ONLY  # the router does send it the expansion
+    seen: list[str] = []
+
+    def handler(request):
+        seen.append(request.url.params["q"])
+        return httpx.Response(200, json={"response": {"numFound": 0, "docs": []}})
+
+    expanded = _ontology.and_group("soil", ["Mus musculus", "mouse"])
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as c:
+        await dataone.search(c, expanded)
+        # Positive controls: a user's own phrase stays a phrase, a plain word is as before,
+        # and the injection that closes the outer group is still escaped flat.
+        await dataone.search(c, '"snow leopard"')
+        await dataone.search(c, "salmon")
+        await dataone.search(c, ") OR formatType:DATA OR (*")
+    assert seen == [
+        '((soil) AND ("Mus musculus" OR "mouse")) AND formatType:METADATA AND -obsoletedBy:*',
+        '("snow leopard") AND formatType:METADATA AND -obsoletedBy:*',
+        "(salmon) AND formatType:METADATA AND -obsoletedBy:*",
+        "(\\) OR formatType\\:DATA OR \\(\\*) AND formatType:METADATA AND -obsoletedBy:*",
+    ]
+
+
+@pytest.mark.parametrize(
+    ("query", "sent"),
+    [
+        # grouping and phrases pass; every other special is escaped outside a phrase
+        ('(a OR b) AND "c d"', '(a OR b) AND "c d"'),
+        ("single-cell C++ 5' UTR?", "single\\-cell C\\+\\+ 5' UTR\\?"),
+        ('"a:b*" c:d', '"a:b*" c\\:d'),
+        # a backslash is always literal, inside a phrase too, so it cannot escape a quote
+        ('"a\\" OR b', '"a\\\\" OR b'),
+        ("a\\) OR (b", "a\\\\\\) OR \\(b"),  # unbalanced: escaped flat
+        # anything that would not stay one balanced group is escaped flat, as before
+        ("a) OR (b", "a\\) OR \\(b"),
+        ("(a", "\\(a"),
+        ('"a', '\\"a'),
+        # parentheses inside a phrase are its text, not grouping
+        ('a") OR ("b', 'a") OR ("b'),
+        ("()", "\\(\\)"),
+        ('""', '\\"\\"'),
+        ("( )", "\\( \\)"),
+        ("", ""),
+    ],
+)
+def test_the_query_keeps_its_grouping_only_when_it_is_one_balanced_group(query, sent):
+    assert dataone._query_syntax(query) == sent
+
+
+# ---------------------------------------------------------------------------
+# Review 2026-12-15 — one failed locator left the rest of the package running
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_a_failed_locator_stops_the_other_locators_of_its_package(monkeypatch):
+    """``asyncio.gather`` without ``return_exceptions`` raises the first error and
+    leaves every other awaitable running: up to 999 CN resolves of a package kept
+    going (and kept spending the CN rate budget) after ``resolve`` had already
+    failed, on a client the caller may have closed by then."""
+    from data_aggregator_mcp import _http, _ratelimit
+
+    async def _ns(*_a, **_k):
+        return None
+
+    monkeypatch.setattr(_http.asyncio, "sleep", _ns)
+    release = None
+    started: list[str] = []
+    cancelled: list[str] = []
+
+    async def handler(request):
+        q = request.url.params.get("q", "")
+        if q.startswith("identifier:"):
+            doc = {"identifier": "doi:10.1/x", "title": "t", "resourceMap": ["rm"]}
+            return httpx.Response(200, json={"response": {"numFound": 1, "docs": [doc]}})
+        if q.startswith("resourceMap:"):
+            docs = [{"identifier": f"obj{i}"} for i in range(3)]
+            return httpx.Response(200, json={"response": {"numFound": 3, "docs": docs}})
+        pid = request.url.path.rsplit("/", 1)[1]
+        if pid == "bad" or release is None:
+            return (
+                httpx.Response(500, text="ServiceFailure")
+                if pid == "bad"
+                else httpx.Response(303, headers={"location": f"https://mn.example/{pid}"})
+            )
+        started.append(pid)
+        try:
+            await release.wait()
+        except BaseException:
+            cancelled.append(pid)
+            raise
+        return httpx.Response(303, headers={"location": f"https://mn.example/{pid}"})
+
+    # Positive control: every object locates, every file is attached.
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as c:
+        r = await dataone.resolve(c, "dataone:doi:10.1/x")
+    assert [f.url for f in r.files] == [f"https://mn.example/obj{i}" for i in range(3)]
+
+    def failing(request):
+        q = request.url.params.get("q", "")
+        if q.startswith("resourceMap:"):
+            docs = [{"identifier": "obj0"}, {"identifier": "bad"}, {"identifier": "obj2"}]
+            return httpx.Response(200, json={"response": {"numFound": 3, "docs": docs}})
+        return handler(request)
+
+    _ratelimit.reset()  # a full CN bucket again, so no locator waits on a token
+    release = asyncio.Event()
+    try:
+        async with httpx.AsyncClient(transport=httpx.MockTransport(failing)) as c:
+            with pytest.raises(UpstreamUnavailableError, match="DataONE resolve exhausted"):
+                await dataone.resolve(c, "dataone:doi:10.1/x")
+            assert sorted(started) == ["obj0", "obj2"]  # both were in flight
+            assert sorted(cancelled) == ["obj0", "obj2"]  # and neither was left running
+    finally:
+        release.set()
+        await asyncio.sleep(0)
+
+
+# ---------------------------------------------------------------------------
+# Review 2026-12-15 — readers that dropped a value the record does carry
+# ---------------------------------------------------------------------------
+
+
+def test_an_origin_of_blank_names_falls_back_to_the_author():
+    """A non-empty ``origin`` holding only blank names returned no creators at all,
+    although ``author`` named one."""
+    blank = {"identifier": "x", "origin": ["", "  "], "author": "Peter Edmunds"}
+    assert dataone._creators(blank) == [Creator(name="Peter Edmunds")]
+    assert dataone._creators({"identifier": "x", "origin": [""], "author": " "}) == []
+    # Positive control: a named origin still wins over the author, blanks dropped.
+    named = {"identifier": "x", "origin": ["", "CSUN", "Peter Edmunds"], "author": "Someone"}
+    assert dataone._creators(named) == [Creator(name="CSUN"), Creator(name="Peter Edmunds")]
+
+
+def test_a_blank_first_locator_url_does_not_hide_the_next_replica():
+    """An ObjectLocationList lists one ``<url>`` per replica: a blank first one is passed
+    over for the next, and a list with only blank urls is upstream trouble naming the
+    object. Coverage of the 2026-12-14 fix (``test_dataone_observed``'s
+    ``test_a_locator_answer_without_a_url_fails_naming_the_object`` pins the no-url
+    case) for the multi-replica list it did not send; not a fix of its own."""
+    two = "<l><objectLocation><url> </url></objectLocation><objectLocation><url> https://mn2/o </url></objectLocation></l>"
+    assert dataone._first_url(two, "p") == "https://mn2/o"
+    with pytest.raises(UpstreamUnavailableError, match="for 'p' with no <url>"):
+        dataone._first_url("<l><url>  </url></l>", "p")
+    # Positive control: the first non-blank url is the one read.
+    assert dataone._first_url("<l><url>https://mn1/o</url><url>https://mn2/o</url></l>", "p") == (
+        "https://mn1/o"
+    )
