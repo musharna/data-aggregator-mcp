@@ -97,6 +97,43 @@ def _escape_lucene(value: str) -> str:
     return "".join(out)
 
 
+def _query_syntax(query: str) -> str:
+    """``query`` as the inside of the search's ``(...)`` group, keeping its parentheses
+    and double-quoted phrases when they form one balanced group, else escaped flat.
+
+    DataONE is a ``boolean_query`` source, so the router sends it the ontology expansion
+    ``(q) AND ("a" OR "b")``; escaping it flat turned the group and the phrases into
+    literal tokens. Every other Lucene special is still escaped outside a phrase, and a
+    backslash is literal inside one too, so no input can escape a quote. A query that
+    would close the outer group early, leave a phrase or group open, or hold an empty
+    one (a Solr parse error) is escaped flat, as every query was before."""
+    out: list[str] = []
+    groups: list[bool] = []  # one per open group: whether it holds anything yet
+    quoted = filled = False  # in a phrase; whether the phrase holds anything yet
+    for ch in query:
+        if ch == '"':
+            if quoted and not filled:
+                return _escape_lucene(query)  # an empty phrase
+            quoted, filled = not quoted, False
+        elif quoted:
+            filled = filled or not ch.isspace()
+            if ch == "\\":
+                out.append("\\")
+        elif ch == "(":
+            groups.append(False)
+        elif ch == ")":
+            if not groups or not groups.pop():
+                return _escape_lucene(query)  # closes the outer group, or an empty group
+        elif ch in _LUCENE_SPECIALS:
+            out.append("\\")
+        out.append(ch)
+        if groups and ch != "(" and not ch.isspace():
+            groups[-1] = True
+    if groups or quoted:
+        return _escape_lucene(query)
+    return "".join(out)
+
+
 def _is_doc(doc: object) -> bool:
     """A non-empty identifier, and every other field the readers use has the type they
     read it as (absent is fine)."""
@@ -122,11 +159,12 @@ def _check_solr(body: dict) -> None:
 
 
 def _creators(doc: dict) -> list[Creator]:
-    origin = doc.get("origin")
-    if origin:
-        return [Creator(name=o) for o in origin if o]
+    # A blank name names no one: an origin of only blank names falls back to the author.
+    named = [o for o in doc.get("origin") or [] if o.strip()]
+    if named:
+        return [Creator(name=o) for o in named]
     author = doc.get("author")
-    return [Creator(name=author)] if author else []
+    return [Creator(name=author)] if author and author.strip() else []
 
 
 def _normalize(doc: dict) -> DataResource:
@@ -165,7 +203,7 @@ async def search(
     client: httpx.AsyncClient, query: str, *, size: int = DEFAULT_SIZE, offset: int = 0
 ) -> tuple[int, list[DataResource]]:
     capped = min(size, MAX_SIZE)
-    q = f"({_escape_lucene(query)}){_SEARCH_FILTER}"
+    q = f"({_query_syntax(query)}){_SEARCH_FILTER}"
     total, docs = await _solr(client, q, rows=capped, start=offset, fl=_SEARCH_FL)
     return total, [compact(_normalize(d)) for d in docs]
 
@@ -287,9 +325,24 @@ async def resolve(client: httpx.AsyncClient, resource_id: str) -> DataResource:
     data_docs, cut = await _package_data_docs(
         client, f'resourceMap:"{_escaped_rmap}" AND formatType:DATA'
     )
-    entries = await asyncio.gather(*[_file_entry(client, d) for d in data_docs])
+    entries = await _locate_all(client, data_docs)
     files = [e for e in entries if e is not None]
     if cut is None:
         return resource.model_copy(update={"files": files})
     truncated = {**resource.truncated, "files": cut}
     return resource.model_copy(update={"files": files, "truncated": truncated})
+
+
+async def _locate_all(client: httpx.AsyncClient, data_docs: list[dict]) -> list[FileEntry | None]:
+    """One ``_file_entry`` per data doc, in order. The first failure cancels the rest
+    and is raised once they have stopped: ``gather`` alone raises it and leaves every
+    other locator of the package running (up to ``MANIFEST_CAP`` CN round-trips spending
+    the CN rate budget) on a client its caller may already have closed."""
+    tasks = [asyncio.ensure_future(_file_entry(client, d)) for d in data_docs]
+    try:
+        return list(await asyncio.gather(*tasks))
+    except BaseException:
+        for t in tasks:
+            t.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+        raise
