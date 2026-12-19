@@ -354,7 +354,7 @@ def test_a_record_id_cannot_place_the_fetch_dir_outside_dest(tmp_path: Path) -> 
         assert target.resolve().is_relative_to(base.resolve()), rid
         assert ".." not in target.parts, rid
     assert fetch._target_dir(_resource("zenodo:../../../etc"), str(base)) == (
-        base / "zenodo" / "_" / "_" / "_" / "etc"
+        base / "zenodo" / "%2E%2E" / "%2E%2E" / "%2E%2E" / "etc"
     )
 
 
