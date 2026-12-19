@@ -588,14 +588,6 @@ async def test_concurrent_counts_share_one_request_and_a_failure_is_not_kept(bac
     assert len(failing.calls) == 3
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "massive._once runs the shared request on the FIRST caller's client: once that "
-        "caller is cut off and its client closed, the other caller's retry raises "
-        "RuntimeError('client has been closed')"
-    ),
-)
 async def test_a_shared_count_survives_the_first_callers_client_closing(backoff):
     async def run(word: str, *, close_first: bool) -> int:
         gate = asyncio.Event()

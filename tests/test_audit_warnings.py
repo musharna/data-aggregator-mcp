@@ -18,7 +18,6 @@ import asyncio
 import contextlib
 import gc
 import io
-import sys
 import tarfile
 import threading
 import warnings
@@ -228,13 +227,6 @@ async def test_a_remote_sql_query_closes_every_socket_and_its_download():
 # --- MassIVE's shared requests ----------------------------------------------------------
 
 
-@pytest.mark.xfail(
-    sys.version_info >= (3, 14),
-    strict=True,
-    reason="massive._once (massive.py:149) awaits asyncio.shield: on Python 3.14 a caller "
-    "cut off by the router's deadline makes asyncio log '<Error> exception in shielded "
-    "future' when the shared request later fails, though that failure is delivered",
-)
 async def test_a_massive_search_cut_off_by_the_router_deadline_reports_nothing(monkeypatch):
     """The router cuts a stream off at ``STREAM_DEADLINE_S`` and names it in ``errors``;
     MassIVE's request is shared with any other search asking the same count, so it runs
