@@ -7,11 +7,14 @@ are served by ``httpx.MockTransport``; nothing touches the network.
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import io
 import json
 import os
+import threading
 import zipfile
+from collections.abc import AsyncIterator
 from pathlib import Path, PurePosixPath, PureWindowsPath
 
 import httpx
@@ -236,3 +239,144 @@ async def test_a_damaged_copy_on_disk_is_still_charged_against_max_bytes(tmp_pat
         out = await fetch_mod.fetch_files(client, record, dest=str(tmp_path), max_bytes=64)
     assert (out.resumed, out.bytes) == (["b.bin"], 64)
     assert (target / "a.bin").read_bytes() == a
+
+
+async def test_two_members_differing_only_in_case_get_two_names(tmp_path: Path) -> None:
+    """``File.txt`` and ``file.txt`` are two files here and one file on a case-insensitive
+    filesystem, where the second would replace the first: each member is placed around
+    the members placed before it, compared as the plan is, case-folded."""
+    arc = _zip({"File.txt": b"upper", "file.txt": b"lower", "other.txt": b"o"})
+    record = _record(_entry("a.zip", arc))
+    target = tmp_path / "zenodo" / "1"
+    async with _serving({"https://h/a.zip": arc}) as client:
+        out = await fetch_mod.fetch_files(client, record, dest=str(tmp_path), extract=True)
+        again = await fetch_mod.fetch_files(client, record, dest=str(tmp_path), extract=True)
+    rels = [Path(p).relative_to(target).as_posix() for p in out.paths]
+    # Positive control: the archive, the first of the twins and an unrelated member keep
+    # their names.
+    assert {"a.zip", "File.txt", "other.txt"} <= set(rels)
+    assert len({r.lower() for r in rels}) == len(rels) == 4
+    assert {Path(p).read_bytes() for p in out.paths} == {arc, b"upper", b"lower", b"o"}
+    assert again.paths == out.paths  # a resume re-extracts to the same names
+
+
+async def _race_a_sibling_against_an_extraction(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, max_bytes: int, *, force: bool = False
+) -> tuple[list[str], object]:
+    """Fetch ``a.zip`` (extracting 2,000 bytes) beside ``s.bin`` (1,000 bytes), whose body
+    is only sent once the extraction has started. The extraction then waits until the
+    sibling has either charged its chunk or is waiting to (the 30 s bound only ends a
+    deadlock). Returns the order of events and the fetch's result or error."""
+    arc = _zip({"inner.bin": b"I" * 2000})
+    sibling = b"S" * 1000
+    loop = asyncio.get_running_loop()
+    extracting = asyncio.Event()
+    settled = threading.Event()
+    log: list[str] = []
+
+    real_extract = fetch_mod.archive.extract_archive
+
+    def spy(path: Path, dest: Path, *, max_bytes: int) -> list[Path]:
+        log.append("extract-start")
+        loop.call_soon_threadsafe(extracting.set)
+        assert settled.wait(30)
+        try:
+            return real_extract(path, dest, max_bytes=max_bytes)
+        finally:
+            log.append("extract-end")
+
+    real_debit = fetch_mod._Budget.debit
+
+    async def debit(self: fetch_mod._Budget, n: int, name: str) -> None:
+        if name != "s.bin":
+            return await real_debit(self, n, name)
+        if self.lock.locked():
+            settled.set()  # the sibling waits on the budget: let the extraction go on
+        await real_debit(self, n, name)
+        log.append("sibling-charged")
+        settled.set()
+
+    monkeypatch.setattr(fetch_mod.archive, "extract_archive", spy)
+    monkeypatch.setattr(fetch_mod._Budget, "debit", debit)
+
+    async def late_body() -> AsyncIterator[bytes]:
+        await extracting.wait()
+        yield sibling
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/s.bin":
+            return httpx.Response(200, content=late_body())
+        return httpx.Response(200, content=arc)
+
+    record = _record(_entry("a.zip", arc), _entry("s.bin", sibling))
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        try:
+            result: object = await fetch_mod.fetch_files(
+                client, record, dest=str(tmp_path), extract=True, max_bytes=max_bytes, force=force
+            )
+        except FetchTooLargeError as exc:
+            result = exc
+    return log, result
+
+
+def _bytes_on_disk(target: Path) -> int:
+    return sum(p.stat().st_size for p in target.rglob("*") if p.is_file())
+
+
+async def test_a_sibling_download_cannot_spend_the_bytes_an_extraction_is_using(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The extraction ceiling is the headroom left when it starts. A sibling download
+    that charged its chunk while the archive unpacked in its thread spent the same
+    bytes: the archive's members landed, then its charge was refused, with more than
+    max_bytes on disk. The sibling's chunk now waits for the extraction to be charged."""
+    arc_len = len(_zip({"inner.bin": b"I" * 2000}))
+
+    # Positive control: with room for everything, both land and the fetch succeeds.
+    roomy = tmp_path / "roomy"
+    log, out = await _race_a_sibling_against_an_extraction(
+        roomy, monkeypatch, arc_len + 2000 + 1000
+    )
+    assert isinstance(out, fetch_mod.FetchResult), out
+    assert [Path(p).name for p in out.paths] == ["a.zip", "inner.bin", "s.bin"]
+
+    tight = tmp_path / "tight"
+    max_bytes = arc_len + 2000 + 500
+    log, err = await _race_a_sibling_against_an_extraction(tight, monkeypatch, max_bytes)
+    assert log[:2] == ["extract-start", "extract-end"], log
+    assert isinstance(err, FetchTooLargeError)
+    assert str(err) == "[FetchTooLargeError] stream exceeded max_bytes while fetching s.bin"
+    assert _bytes_on_disk(tight / "zenodo" / "1") <= max_bytes
+
+    # With force no charge is refused, so the sibling has nothing to wait for: its chunk
+    # is charged while the archive unpacks, and both land.
+    log, out = await _race_a_sibling_against_an_extraction(
+        tmp_path / "forced", monkeypatch, max_bytes, force=True
+    )
+    assert log == ["extract-start", "sibling-charged", "extract-end"]
+    assert isinstance(out, fetch_mod.FetchResult), out
+
+
+@pytest.mark.parametrize("first", ["a.zip", "b.zip"])
+async def test_a_members_name_does_not_depend_on_which_archive_extracted_first(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, first: str
+) -> None:
+    """Each archive places its members around the plan and its own earlier members, never
+    around another archive's: a name that turned on extraction order would change from
+    one run to the next (the order is a race), leaving the last run's copy behind.
+    Twins across two archives are not renamed yet (one file on a case-insensitive
+    filesystem); a rule for them must not depend on that order either."""
+    monkeypatch.setattr(fetch_mod, "_MAX_CONCURRENCY", 1)  # manifest order = extract order
+    a = _zip({"a.txt": b"from a", "x.txt": b"ax"})
+    b = _zip({"A.TXT": b"from b", "y.txt": b"by"})
+    entries = {"a.zip": _entry("a.zip", a), "b.zip": _entry("b.zip", b)}
+    order = [first, *(n for n in entries if n != first)]
+    target = tmp_path / "zenodo" / "1"
+    async with _serving({"https://h/a.zip": a, "https://h/b.zip": b}) as client:
+        out = await fetch_mod.fetch_files(
+            client, _record(*(entries[n] for n in order)), dest=str(tmp_path), extract=True
+        )
+    rels = sorted(Path(p).relative_to(target).as_posix() for p in out.paths)
+    assert rels == ["A.TXT", "a.txt", "a.zip", "b.zip", "x.txt", "y.txt"]
+    assert (target / "a.txt").read_bytes() == b"from a"
+    assert (target / "A.TXT").read_bytes() == b"from b"

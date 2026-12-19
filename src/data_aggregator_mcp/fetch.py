@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import fnmatch
 import hashlib
 import logging
@@ -320,6 +321,22 @@ class _Budget:
         async with self.lock:
             return self.remaining
 
+    async def spend_extracting(self, extract: Callable[[int], tuple[list[str], int]]) -> list[str]:
+        """Run ``extract(ceiling)`` in a worker thread and charge the bytes it reports.
+
+        Without force the ceiling is the headroom, and it must still be the headroom when
+        the bytes are charged: the lock is held from the read to the charge, so a sibling
+        download's next chunk waits for the extraction instead of spending the same bytes
+        (on the event loop, the extraction froze siblings the same way). With force the
+        ceiling is ``cap`` and no debit is refused, so siblings need not wait."""
+        held = contextlib.nullcontext() if self.force else self.lock
+        async with held:
+            ceiling = self.cap if self.force else self.remaining
+            paths, n = await asyncio.to_thread(extract, ceiling)
+            # Without force, extract is capped at self.remaining: this cannot go below 0.
+            self.remaining -= n
+            return paths
+
 
 @dataclass
 class _Outcome:
@@ -334,27 +351,32 @@ class _Outcome:
 
 
 def _extract_beside(
-    out: Path, target: Path, basis: str, taken: _Taken, max_bytes: int
+    out: Path, target: Path, basis: str, plan: _Taken, max_bytes: int
 ) -> tuple[list[str], int]:
     """Extract ``out`` into ``target`` without replacing a file of the record's own.
 
     The members are unpacked into a fresh directory inside ``target`` (same filesystem,
     so the moves are atomic renames) and then moved beside the downloads, each placed by
-    ``_place`` around ``taken``: a member named like a planned download (the archive
-    itself, a sibling README) is renamed, as a colliding download is, instead of
-    replacing a verified file. The temporary directory goes, however this ends.
+    ``_place`` around the plan and the members placed before it: a member named like a
+    planned download (the archive itself, a sibling README) or like an earlier member
+    up to case (``File.txt`` then ``file.txt``, one file on a case-insensitive
+    filesystem) is renamed, as a colliding download is, instead of replacing it. The
+    claims go to this archive's own copy of the plan, so a member's name never depends
+    on another archive's extraction order. The temporary directory goes, however this
+    ends.
 
     Runs in a worker thread (see ``_extract``). Returns the members' paths and bytes."""
     staging = Path(tempfile.mkdtemp(prefix=".extract-", dir=target))
     try:
         members = archive.extract_archive(out, staging, max_bytes=max_bytes)
         root, home = staging.resolve(), target.resolve()
+        taken = _Taken(set(plan.files), set(plan.dirs))
         next_n: dict[_Memo, int] = {}
         placed: list[str] = []
         total = 0
         for m in members:
             rel = PurePosixPath(m.relative_to(root).as_posix())
-            final = home / _place(rel, f"{basis}!{rel.as_posix()}", taken, next_n, claim=False)
+            final = home / _place(rel, f"{basis}!{rel.as_posix()}", taken, next_n, claim=True)
             total += m.stat().st_size
             _makedirs(final.parent)
             os.replace(m, final)
@@ -365,29 +387,23 @@ def _extract_beside(
 
 
 async def _extract(
-    out: Path, target: Path, f: FileEntry, taken: _Taken, budget: _Budget, force: bool
+    out: Path, target: Path, f: FileEntry, taken: _Taken, budget: _Budget
 ) -> list[str]:
     """Extract the verified archive ``out`` into ``target``; return the written paths.
 
     The download limit and the zip-bomb guard share the budget: the extraction ceiling is
     the REMAINING headroom, so download + extraction together cannot exceed max_bytes.
     With force the ceiling is max_bytes itself: force lifts the download limit, not the
-    per-archive zip-bomb guard. The actual extracted bytes are debited afterward so later
-    archives in the same fetch share the ceiling.
+    per-archive zip-bomb guard. The actual extracted bytes are charged afterward so later
+    archives in the same fetch share the ceiling (``_Budget.spend_extracting``).
 
-    The unpacking runs in a worker thread: on the event loop it stalled every other
-    download of the fetch and every other tool call until the archive was written."""
-    if force:
-        extract_max = budget.cap
-    else:
-        extract_max = await budget.headroom()
-    members, extracted_bytes = await asyncio.to_thread(
-        _extract_beside, out, target, str(f.url), taken, extract_max
-    )
-    # Extraction is capped at the headroom read just above (or force skips the
-    # check), so this debit cannot overrun; the name only labels that error.
-    await budget.debit(extracted_bytes, out.name)  # pragma: no mutate
-    return members
+    The unpacking runs in a worker thread: on the event loop it stalled every other tool
+    call until the archive was written."""
+
+    def extract(ceiling: int) -> tuple[list[str], int]:
+        return _extract_beside(out, target, str(f.url), taken, ceiling)
+
+    return await budget.spend_extracting(extract)
 
 
 async def _download_one(
@@ -433,7 +449,7 @@ async def _download_one(
         # after the replace below. So a resume still extracts when asked; extraction
         # overwrites its members, so redoing a finished one is safe.
         members = (
-            await _extract(out, target, f, taken, budget, force)
+            await _extract(out, target, f, taken, budget)
             if extract and archive.is_archive(safe_name)
             else []
         )
@@ -518,7 +534,7 @@ async def _download_one(
     # From here ``out`` is a verified download, so a failed extraction leaves it in place.
     extracted: list[str] = []
     if extract and archive.is_archive(safe_name):
-        extracted = await _extract(out, target, f, taken, budget, force)
+        extracted = await _extract(out, target, f, taken, budget)
     return _Outcome(
         f.name,
         path=str(out),
