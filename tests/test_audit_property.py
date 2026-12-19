@@ -554,11 +554,6 @@ def test_balance_query_output_needs_no_second_pass(query: str) -> None:
     assert _relevance.balance_query(once) == (once, [])
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="with_plurals ignores the backslash-escaped quote balance_query honours, so it "
-    "rewrites words inside a quoted phrase into '(w OR ws)'",
-)
 def test_with_plurals_leaves_a_balanced_phrase_with_an_escaped_quote_as_written() -> None:
     plain = '"snow leopard" cat'
     assert _relevance.with_plurals(plain) == '"snow leopard" (cat OR cats)'  # control

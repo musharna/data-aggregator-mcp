@@ -51,6 +51,12 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **A quoted phrase holding an escaped quote is sent as written.** The plural
+  rewrite for DataCite, Zenodo, UniProt, BioStudies, OmicsDI and NGDC ended a phrase
+  at the first quote, even a backslash-escaped one, so `"snow \" leopard"` went
+  upstream as `"snow \" (leopard OR leopards)"`: a phrase broken by syntax inside it.
+  A backslash now makes the next character text there, as it already did when the
+  router balanced the query's quotes.
 - **DataONE applies the organism, disease, tissue, chemical and assay filters.** The
   router sends DataONE the expanded query `(q) AND ("a" OR "b")`, but the adapter
   escaped every parenthesis and quote in it, so Solr read the synonyms as loose words
