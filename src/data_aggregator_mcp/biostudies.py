@@ -104,13 +104,19 @@ def _iter_subsections(node: Any) -> Any:
 
     BioStudies nests ``subsections`` arbitrarily and sometimes wraps them in
     lists-of-lists, so a flat scan of section.subsections misses most of them.
+
+    Walked with an explicit stack, in document order (a node, then its subsections):
+    one Python frame per level overflowed the interpreter's stack on a study nested
+    1,500 deep, and the depth is the payload's to choose.
     """
-    if isinstance(node, list):
-        for item in node:
-            yield from _iter_subsections(item)
-    elif isinstance(node, dict):
-        yield node
-        yield from _iter_subsections(node.get("subsections") or [])
+    stack: list[Any] = [node]
+    while stack:
+        cur = stack.pop()
+        if isinstance(cur, list):
+            stack.extend(reversed(cur))
+        elif isinstance(cur, dict):
+            yield cur
+            stack.append(cur.get("subsections") or [])
 
 
 def _file_lists(section: dict[str, Any]) -> list[str]:
@@ -274,14 +280,13 @@ def _check_file_list(rows: list[Any]) -> None:
 
 def _check_hits(body: dict[str, Any]) -> None:
     """Hits that are not objects are skipped, but ``hits`` itself is the list, and a hit
-    names its record by its accession."""
+    names its record by its accession. An empty page is ``"hits": []``: a body with no
+    hit list (absent or null) is not a page, and read as one it was a ``totalHits``
+    beside no rows."""
     hits = body.get("hits")
     if not (
-        hits is None
-        or (
-            isinstance(hits, list)
-            and all(not isinstance(h, dict) or _names_a_record(h.get("accession")) for h in hits)
-        )
+        isinstance(hits, list)
+        and all(not isinstance(h, dict) or _names_a_record(h.get("accession")) for h in hits)
     ):
         raise _http.UpstreamEnvelopeError(f"no BioStudies hit list in {body!r:.200}")
 
