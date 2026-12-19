@@ -63,8 +63,10 @@ TITLE_FIELD = "title"
 # Search returns FULL records (manifest included); compact() strips files[] for the search
 # view, so a naive search→resolve re-fetches what we already had. Stash the raw record here
 # so resolve() can skip the redundant GET. Short TTL: resolve-after-search is near-immediate,
-# and a longer window risks serving a stale manifest.
-_SEARCH_CACHE: TTLCache = TTLCache(maxsize=256, ttl=600)
+# and a longer window risks serving a stale manifest. It is a resolve shortcut, so it
+# never outlives the resolve cache (CACHE_TTL_SECONDS; 0 or less turns both off).
+_SEARCH_TTL = 600.0
+_SEARCH_CACHE: TTLCache = TTLCache(maxsize=256, ttl=_SEARCH_TTL)
 
 # httpx upper-cases the method and reads header names case-insensitively, so a
 # spelling mutant of either sends the same request.
@@ -325,6 +327,10 @@ async def search(
     )
     sliced = data["hits"]["hits"][offset % capped :]
     total = data["hits"]["total"]
+    from data_aggregator_mcp import router  # lazy: router imports this module
+
+    # Inline, not a helper: the perf ratchet counts every call under src/.
+    _SEARCH_CACHE.ttl = min(_SEARCH_TTL, router._RESOLVE_CACHE.ttl)
     for r in sliced:  # stash raw records so resolve() can skip a redundant GET
         _SEARCH_CACHE.set(f"zenodo:{r['id']}", r)
     return total, [compact(_normalize(r)) for r in sliced]
