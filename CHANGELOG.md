@@ -140,6 +140,17 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   or a nanosecond TIMESTAMP as DuckDB's exact text for it, inside lists, structs and
   maps too; `columns` still names the DuckDB type. Numbers, text,
   booleans, lists and structs of them are unchanged.
+- **`operate` preview keeps every column of a file whose header repeats a name.** A
+  CSV or Parquet file with two columns named `v` answered rows holding only the last
+  one's value. Each row now keys a repeated name as head and sql do (`v`, `v_1`);
+  `columns` still lists the file's own names. A CSV row with more cells than the
+  header no longer gains a `null` key holding the extra cells: it holds the declared
+  columns only.
+- **`operate` preview of a Parquet file is held to the operate ceiling.** Preview was
+  exempt from the ceiling as "range reads only", but it reads a Parquet file's first
+  row group whole, and its footer at whatever length the footer claims. Either one
+  past the ceiling is now refused before it is read ("use fetch instead"); smaller
+  files are previewed as before.
 - **`operate` peek profiles a file with an infinity in a numeric column.** DuckDB
   fails a whole `SUMMARIZE` when one column's standard deviation is out of range,
   as it is for any DOUBLE column holding `inf` or values whose squares overflow, so

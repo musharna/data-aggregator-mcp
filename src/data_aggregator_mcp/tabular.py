@@ -1,6 +1,7 @@
 # src/data_aggregator_mcp/tabular.py
 """Cheap schema/preview for remote tabular files via the Parquet footer or a CSV
-sniff — range reads only, no full scan. Sync libs run in asyncio.to_thread.
+sniff — range reads only, no full scan; a Parquet preview reads the row groups of its
+first rows, held to the operate ceiling. Sync libs run in asyncio.to_thread.
 
 Every read goes through ``sourceio.open_source``, never fsspec's HTTP filesystem: that
 follows redirects without the egress check, so a public URL could 302 into private space."""
@@ -11,13 +12,20 @@ import asyncio
 import csv
 import io
 import itertools
+from typing import IO
 
 import pyarrow as pa
 import pyarrow.parquet as pq
 
 from data_aggregator_mcp import sourceio
+from data_aggregator_mcp.duckquery import _unique_names
+from data_aggregator_mcp.errors import OperateNotSupportedError
 
 _PARQUET_EXTS = (".parquet", ".pq")
+_PARQUET_MAGIC = b"PAR1"
+# The tail a Parquet preview reads first: the footer of a file of a few dozen columns
+# fits, and it is the most read before the footer says what the rest will cost.
+_FOOTER_GUESS = 16_384
 _CSV_SNIFF_BYTES = 64_000
 _CUT_MARK = "_"  # see _preview_csv; any character but a quote, delimiter or line break
 
@@ -145,14 +153,71 @@ def _json_value(v: object) -> object:
 
 def _json_rows(batch: pa.RecordBatch) -> list[dict]:
     """The batch's rows as JSON objects. The tool's answer is JSON-encoded whole, so a
-    value that is not JSON failed the page, not its own cell."""
+    value that is not JSON failed the page, not its own cell.
+
+    Read column by column and keyed by ``_unique_names``, as ``head`` and ``sql`` key
+    theirs: ``to_pylist`` keys each row by column name, so of two columns named ``v``
+    only the last one's value reached the caller."""
     target = pa.schema([f.with_type(_json_type(f.type)) for f in batch.schema])
-    return [{k: _json_value(v) for k, v in row.items()} for row in batch.cast(target).to_pylist()]
+    cast = batch.cast(target)
+    keys = _unique_names(cast.schema.names)
+    values = [column.to_pylist() for column in cast.columns]
+    return [
+        {k: _json_value(column[i]) for k, column in zip(keys, values, strict=True)}
+        for i in range(cast.num_rows)
+    ]
+
+
+def _within_ceiling(size: int, what: str) -> None:
+    """Refuse a preview read of ``size`` bytes past the operate ceiling, before it is
+    made. ``operate`` does not gate preview by the file's size, since a preview reads
+    only part of it; this holds that part to the same bound."""
+    ceiling = sourceio.SOURCE_BYTE_CEILING
+    if size > ceiling:
+        raise OperateNotSupportedError(
+            f"preview reads {what} whole, {size} bytes, over the operate ceiling of "
+            f"{ceiling}; use fetch instead"
+        )
+
+
+def _read_footer(f: IO[bytes]) -> pq.FileMetaData:
+    """The file's footer metadata, read in one request when it lies in the last
+    ``_FOOTER_GUESS`` bytes and in two when not, the second held to the ceiling.
+
+    Read here rather than by ``ParquetFile``, whose first read takes the last 64 KiB,
+    and whose second takes whatever length the footer claims: neither was measured
+    against anything. A tail that is no Parquet footer is refused by pyarrow."""
+    size = f.seek(0, io.SEEK_END)
+    start = max(0, size - _FOOTER_GUESS)
+    f.seek(start)
+    tail = f.read(size - start)
+    if tail.endswith(_PARQUET_MAGIC):
+        need = int.from_bytes(tail[-8:-4], "little") + 8
+        if len(tail) < need <= size:
+            _within_ceiling(need, "its footer")
+            f.seek(size - need)
+            tail = f.read(need)
+    return pq.read_metadata(pa.BufferReader(tail))
+
+
+def _first_rows_bytes(meta: pq.FileMetaData, n: int) -> int:
+    """The bytes of the row groups the first ``n`` rows lie in: what reading them costs,
+    since the first batch is filled across row groups and a column chunk is read whole."""
+    total = rows = 0
+    for i in range(meta.num_row_groups):
+        if rows >= n:
+            break
+        group = meta.row_group(i)
+        total += sum(group.column(j).total_compressed_size for j in range(group.num_columns))
+        rows += group.num_rows
+    return total
 
 
 def _preview_parquet(url: str, n: int) -> dict:
     with sourceio.open_source(url) as f:
-        pf = pq.ParquetFile(f)
+        meta = _read_footer(f)
+        _within_ceiling(_first_rows_bytes(meta, n), "the row groups of its first rows")
+        pf = pq.ParquetFile(f, metadata=meta)
         # An empty Parquet (zero row groups) yields no batches; next() must not raise
         # StopIteration here — asyncio rejects it as a thread-result exception.
         batch = next(pf.iter_batches(batch_size=n), None)
@@ -163,6 +228,14 @@ def _preview_parquet(url: str, n: int) -> dict:
             "rows": rows[:n],
             "row_estimate": pf.metadata.num_rows,
         }
+
+
+def _csv_row(keys: list[str], cells: list[str]) -> dict:
+    """One record as a row of the declared columns, by position: a missing cell is None
+    and a cell past the header is dropped. ``csv.DictReader`` keyed by name, so a
+    repeated header kept only its last value, and the cells past the header went under
+    a key ``None``, which reached the wire as ``"null"``."""
+    return dict(itertools.zip_longest(keys, cells[: len(keys)]))
 
 
 def _preview_csv(url: str, file: str, n: int) -> dict:
@@ -177,9 +250,13 @@ def _preview_csv(url: str, file: str, n: int) -> dict:
         # the half row when it does not: either way the last record is no row. A
         # window cut inside the header has no rows, and the mark would join a name.
         text = head + _CUT_MARK if capped else head
-        reader = csv.DictReader(_lines(text), delimiter=delimiter)
-        rows = [dict(row) for row in itertools.islice(reader, n)]
-        if capped and next(reader, None) is None:
+        reader = csv.reader(_lines(text), delimiter=delimiter)
+        next(reader, None)  # the header, read by _header
+        # A blank line is no row (DictReader skipped it too).
+        records = (cells for cells in reader if cells)
+        keys = _unique_names(header)
+        rows = [_csv_row(keys, cells) for cells in itertools.islice(records, n)]
+        if capped and next(records, None) is None:
             rows = rows[:-1]
     cols = [{"name": h, "type": "string"} for h in header]
     out: dict = {"format": _format(file), "columns": cols, "rows": rows, "row_estimate": None}
