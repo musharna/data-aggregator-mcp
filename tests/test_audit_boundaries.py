@@ -147,12 +147,6 @@ def test_a_record_without_a_year_fails_any_year_bound_and_passes_none() -> None:
     assert router._passes_filters(_rec(3, year=-1), {"published_after": 0}) is False
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="published_after > published_before fans out, drops every hit and returns an "
-    "empty page with errors={} (query_understanding sorts its own years for this reason)",
-)
 async def test_an_inverted_year_range_is_not_a_silent_empty_success(monkeypatch) -> None:
     calls = _fake_zenodo(monkeypatch, [_rec(i, year=2015 + i) for i in range(10)])
     # Positive control: the same bounds in order.
@@ -209,16 +203,29 @@ async def test_relate_refuses_an_id_count_outside_two_to_ten(monkeypatch, count)
     assert resolved == []
 
 
-async def test_relate_with_one_id_given_twice_reports_both_slots(monkeypatch) -> None:
+async def test_relate_refuses_one_record_given_twice_and_reports_a_failed_slot(
+    monkeypatch,
+) -> None:
+    resolved: list[str] = []
+
     async def resolve(client, rid):
+        resolved.append(rid)
         if rid == "zenodo:bad":
             raise ValueError("no such record")
         return _rec(1)
 
     monkeypatch.setattr(router, "resolve", resolve)
-    ok = await router.relate(None, ["zenodo:1", "zenodo:1"])
-    assert ok.resolved == ["zenodo:1", "zenodo:1"]
-    assert ok.input_ids == ["zenodo:1", "zenodo:1"]
+    # The same DOI in two of the spellings resolve reduces to one cache key is one record.
+    # Positive control: the two DOIs differ in one character and are related.
+    ok = await router.relate(None, ["doi:10.5281/zenodo.1", "10.5281/zenodo.2"])
+    assert ok.input_ids == ["doi:10.5281/zenodo.1", "10.5281/zenodo.2"]
+    resolved.clear()
+    with pytest.raises(ValidationError) as twice:
+        await router.relate(None, ["doi:10.5281/zenodo.1", " 10.5281/zenodo.1"])
+    assert str(twice.value) == (
+        "[ValidationError] relate needs distinct ids; ' 10.5281/zenodo.1' is given twice"
+    )
+    assert resolved == []
     bad = await router.relate(None, ["zenodo:1", "zenodo:bad"])
     assert bad.resolved == ["zenodo:1"]
     assert bad.errors == {"zenodo:bad": "ValueError: no such record"}
