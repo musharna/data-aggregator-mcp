@@ -206,15 +206,6 @@ async def test_a_queue_of_60_ncbi_requests_is_spaced_half_a_second_apart(tmp_pat
     assert float((tmp_path / "ncbi.schedule").read_bytes()) == 1000.0 + 30.0
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason=(
-        "_ratelimit.SharedSchedule reads a queue over _MAX_AHEAD=30 s as a clock jump; at "
-        "the keyless 2/s that is 61 waiting NCBI requests (its comment assumes 3/s, 90), "
-        "and the 62nd is sent at once beside the 1st: 4 requests in the first second"
-    ),
-)
 async def test_a_deep_ncbi_queue_never_sends_more_than_two_requests_a_second(
     tmp_path: Path,
 ) -> None:

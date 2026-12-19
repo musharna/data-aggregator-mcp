@@ -51,6 +51,12 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **A deep NCBI queue keeps every request in its own slot.** The machine-wide NCBI
+  schedule took a queue more than 30 s deep for a clock that jumped back and reset it
+  to now. At the keyless pace of 2 requests a second that is only 61 waiting
+  requests, so two sessions enriching pages of 35 organisms each sent the 62nd
+  request beside the 1st: 4 requests in the first second, over NCBI's 3. The horizon
+  is now 90 waiting requests at any pace (45 s keyless, 13.5 s with an API key).
 - **DataONE applies the organism, disease, tissue, chemical and assay filters.** The
   router sends DataONE the expanded query `(q) AND ("a" OR "b")`, but the adapter
   escaped every parenthesis and quote in it, so Solr read the synonyms as loose words

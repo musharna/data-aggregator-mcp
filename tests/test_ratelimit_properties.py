@@ -191,7 +191,8 @@ def test_shared_slots_are_at_least_a_period_apart(tmp_path_factory, rate, gaps) 
     for gap in gaps:
         clk.t += gap
         wait = schedule._claim()
-        assert 0.0 <= wait <= _ratelimit._MAX_AHEAD + 1.0 / rate
+        horizon = max(_ratelimit._MAX_AHEAD, _ratelimit._MAX_QUEUE / rate)
+        assert 0.0 <= wait <= horizon + 1.0 / rate
         slots.append(clk.t + wait)
     for a, b in zip(slots, slots[1:], strict=False):
         assert b - a >= 1.0 / rate - 1e-6
