@@ -553,10 +553,6 @@ async def test_open_biostudies_a_page_without_a_hit_list_is_an_outage(no_sleep) 
     assert str(err.value).startswith(_malformed("BioStudies search", 2))
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="cellxgene._year reads publisher_metadata.published_year true as the year 1",
-)
 def test_open_cellxgene_a_boolean_published_year_is_no_year() -> None:
     """The class of LESSONS 2026-09-30 (pdb: ``isinstance`` admits ``true`` as an int) and
     of the zenodo/dataverse ``_opt`` fixes: ``isinstance(y, int)`` passes ``True``, so the
