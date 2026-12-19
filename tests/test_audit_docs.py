@@ -486,11 +486,6 @@ def test_reference_understand_text_is_what_search_applies() -> None:
     assert "understand=true NORMALIZES the query; it does NOT auto-impose structured" in src
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="server.py:1 module docstring says the server exposes search/resolve/fetch/"
-    "list_sources; it serves six tools (operate and relate too)",
-)
 def test_server_docstring_names_every_tool_it_serves() -> None:
     doc = server.__doc__ or ""
     named = re.search(r"exposes ([a-z_/]+) over", doc).group(1).split("/")

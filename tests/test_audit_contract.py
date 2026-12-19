@@ -276,11 +276,6 @@ async def _empty_page(kw: dict[str, Any]) -> Any:
     return SearchResult(query=kw["query"] or "", total=0, count=0)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="search size=2.0 passes the schema's integer check but reaches the adapters "
-    "as a float: Zenodo is sent size=2.0 and its slice raises TypeError, so the page is empty",
-)
 async def test_search_size_given_as_an_integral_float_behaves_as_the_integer(
     httpx_mock: HTTPXMock,
 ) -> None:
@@ -616,11 +611,6 @@ async def test_operate_omitted_n_reaches_the_handler_as_the_schema_default(monke
     assert len(seen) == 1
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="operate n=5.0 passes the schema's integer check, then operate.run refuses it: "
-    "'n must be a positive integer; got 5.0'",
-)
 async def test_operate_n_given_as_an_integral_float_is_treated_as_the_integer(
     monkeypatch,
 ) -> None:
