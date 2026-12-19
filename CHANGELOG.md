@@ -76,7 +76,8 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   the server's working directory.
 - **A drive letter in a file name cannot leave the record directory on Windows.**
   `C:\Windows\evil.dll` or `C:evil.dll` joined to the cache dir replaced it with
-  drive `C:`; a leading drive is now dropped from the name.
+  drive `C:` (on Python 3.11, from any component, as in `sub/C:x`); a drive is now
+  dropped from every component of the name.
 - **A file name 1,200 directories deep is fetched** instead of raising a bare
   `RecursionError` from creating its directories.
 - **Many identical manifest entries are planned in linear time.** Each repeat of one

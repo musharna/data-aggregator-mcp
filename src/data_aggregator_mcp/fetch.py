@@ -114,13 +114,16 @@ def _relative_path(name: str) -> PurePosixPath | None:
     to reach ``os.replace`` as a bare ``ValueError`` that cancelled every other file."""
     if "\x00" in name:
         return None
-    parts = [p for p in name.replace("\\", "/").split("/") if p not in ("", ".", "..")]
-    # A leading "C:" names a drive on Windows, and joining a path that names a drive
-    # discards the record dir ("C:evil.dll" is drive-relative). The drive is dropped, and
-    # again from whatever component leads after it.
-    while parts and (split := ntpath.splitdrive(parts[0]))[0]:
-        rest = split[1]
-        parts = ([rest] if rest not in ("", ".", "..") else []) + parts[1:]
+    parts: list[str] = []
+    for part in name.replace("\\", "/").split("/"):
+        # "C:" names a drive on Windows, and joining a path that names one discards the
+        # record dir ("C:evil.dll" is drive-relative). Python 3.11 re-parses every
+        # component of a joined path, so a drive past the first ("sub/C:x") escapes too:
+        # it is dropped from each component, as often as it repeats.
+        while (split := ntpath.splitdrive(part))[0]:
+            part = split[1]
+        if part not in ("", ".", ".."):
+            parts.append(part)
     return PurePosixPath(*parts) if parts else None
 
 

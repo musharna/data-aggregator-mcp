@@ -123,21 +123,22 @@ def test_an_unknown_user_after_a_tilde_is_left_as_written(tmp_path: Path) -> Non
     assert fetch_mod._target_dir(r, "~/x") == Path.home() / "x" / "zenodo" / "1"
 
 
-# --- _relative_path: a Windows drive anywhere it would lead ------------------------------
+# --- _relative_path: a Windows drive in any component ------------------------------------
 
 
 @pytest.mark.parametrize(
     ("name", "expected"),
     [
-        ("sub/C:x.csv", "sub/C:x.csv"),  # control: only a leading drive names a drive
         ("plain.csv", "plain.csv"),  # control
+        ("sub/sample:1.csv", "sub/sample:1.csv"),  # control: a colon past the 2nd char
+        ("sub/C:x.csv", "sub/x.csv"),  # Python 3.11 joins this as drive C:
         ("C:C:x.csv", "x.csv"),
         ("C:..\\x.csv", "x.csv"),
         ("C:\\D:\\x.csv", "x.csv"),
         ("C:", None),
     ],
 )
-def test_no_drive_survives_at_the_front_of_a_planned_path(name: str, expected: str | None) -> None:
+def test_no_drive_survives_in_a_planned_path(name: str, expected: str | None) -> None:
     [rel] = fetch_mod._plan_paths([FileEntry(name=name, url="https://h/f")])
     assert (rel.as_posix() if rel is not None else None) == expected
     if rel is not None:
