@@ -117,6 +117,9 @@ async def test_the_search_stash_never_outlives_the_resolve_cache(
     )
     async with httpx.AsyncClient() as client:
         await zenodo.search(client, "phelipanche")
+    # The cap goes with each entry, not onto the shared cache: a write there outlives
+    # this test (monkeypatch cannot undo it) and leaks into the next one.
+    assert zenodo._SEARCH_CACHE.ttl == zenodo._SEARCH_TTL
     clock[0] += stash_ttl - 1
     # Positive control: inside its TTL the stash still serves the record.
     assert zenodo._SEARCH_CACHE.get("zenodo:7654321") is not zenodo.MISS

@@ -329,10 +329,11 @@ async def search(
     total = data["hits"]["total"]
     from data_aggregator_mcp import router  # lazy: router imports this module
 
-    # Inline, not a helper: the perf ratchet counts every call under src/.
-    _SEARCH_CACHE.ttl = min(_SEARCH_TTL, router._RESOLVE_CACHE.ttl)
+    # Inline, not a helper: the perf ratchet counts every call under src/. Passed to each
+    # set, never assigned to the shared cache, so nothing outlives this call.
+    ttl = min(_SEARCH_TTL, router._RESOLVE_CACHE.ttl)
     for r in sliced:  # stash raw records so resolve() can skip a redundant GET
-        _SEARCH_CACHE.set(f"zenodo:{r['id']}", r)
+        _SEARCH_CACHE.set(f"zenodo:{r['id']}", r, ttl)
     return total, [compact(_normalize(r)) for r in sliced]
 
 
