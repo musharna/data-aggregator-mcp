@@ -308,15 +308,6 @@ async def test_a_parquet_schema_reads_the_footer_only() -> None:
     assert _bytes_served(hits, len(wide)) <= len(wide) // 10
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason=(
-        "operate exempts preview from SOURCE_BYTE_CEILING as 'range reads only', but "
-        "tabular._preview_parquet loads the whole first row group: a one-row-group file "
-        "is read (279,856 bytes against a 50,000-byte ceiling) for 5 rows"
-    ),
-)
 async def test_operate_preview_reads_no_more_than_the_operate_ceiling(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -359,6 +350,56 @@ async def test_operate_preview_reads_no_more_than_the_operate_ceiling(
                 await operate.run(client, "zenodo:1", "preview", n=5)
         served = _bytes_served(host.hits, len(body))
     assert served <= ceiling, f"preview read {served} bytes for 5 rows"
+
+
+async def test_a_parquet_preview_reads_no_footer_longer_than_the_ceiling(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A footer past the first read's tail is read in a second request only when it fits
+    the ceiling: the length it claims is checked before that read. Seen to fail with the
+    check in ``tabular._read_footer`` removed (the 156,611-byte footer was read, and the
+    row-group check refused only after it)."""
+    from data_aggregator_mcp import sourceio, tabular
+    from data_aggregator_mcp.errors import OperateNotSupportedError
+    from tests._listeners import listener, serve
+
+    wide = _parquet(columns=300, rows=2000, row_group=500)  # a footer of ~150 kB
+    with listener() as host:
+        host.routes["/wide.parquet"] = serve(wide)
+        # Positive control: under the default ceiling the same file is previewed.
+        out = await tabular.preview(host.url("/wide.parquet"), "wide.parquet", n=2)
+        control([r["c299"] for r in out["rows"]] == [0, 1], f"rows: {out['rows']}")
+        host.hits.clear()
+        ceiling = 20_000
+        monkeypatch.setattr(sourceio, "SOURCE_BYTE_CEILING", ceiling)
+        with pytest.raises(OperateNotSupportedError, match="over the operate ceiling"):
+            await tabular.preview(host.url("/wide.parquet"), "wide.parquet", n=2)
+        served = _bytes_served(host.hits, len(wide))
+    assert served <= ceiling, f"preview read {served} bytes before refusing"
+
+
+def test_a_parquet_preview_counts_every_row_group_its_rows_are_read_from(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The first batch is filled across row groups, so a preview of more rows than the
+    first group holds reads the next groups too, and all of them count against the
+    ceiling. Seen to fail with only the first row group counted (``n=3`` was read)."""
+    pq = pytest.importorskip("pyarrow.parquet")
+    from data_aggregator_mcp import sourceio, tabular
+    from data_aggregator_mcp.errors import OperateNotSupportedError
+
+    path = tmp_path / "rg.parquet"
+    path.write_bytes(_parquet(columns=4, rows=6, row_group=2))
+    meta = pq.ParquetFile(path).metadata
+    group = meta.row_group(0)
+    one = sum(group.column(j).total_compressed_size for j in range(group.num_columns))
+    control(meta.num_row_groups == 3, f"{meta.num_row_groups} row groups, not 3")
+    monkeypatch.setattr(sourceio, "SOURCE_BYTE_CEILING", one + one // 2)
+    # Positive control: the rows of the first group fit the ceiling.
+    out = tabular._preview_parquet(path.as_uri(), 2)
+    control([r["c0"] for r in out["rows"]] == [0, 1], f"rows: {out['rows']}")
+    with pytest.raises(OperateNotSupportedError, match="over the operate ceiling"):
+        tabular._preview_parquet(path.as_uri(), 3)
 
 
 # --- 5. multi-query facet expansion ---------------------------------------------------
