@@ -51,6 +51,12 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **A zero date (`0000-00-00`) is no year.** MassIVE's `create_time` (and any
+  upstream date read through the shared year parser) can hold the JDBC/MySQL zero
+  date, which was read as year 0. Such a record then passed `published_before`, and
+  failed `published_after`, as if it were dated 1 BC. It is now undated: it fails any
+  year bound, as an undated record is documented to, and a later date the adapter
+  offers is used instead.
 - **DataONE applies the organism, disease, tissue, chemical and assay filters.** The
   router sends DataONE the expanded query `(q) AND ("a" OR "b")`, but the adapter
   escaped every parenthesis and quote in it, so Solr read the synonyms as loose words

@@ -521,7 +521,8 @@ def test_dense_drops_only_null_and_empty_containers() -> None:
     ("vals", "year"),
     [
         (("2020-01-02",), 2020),
-        (("0000",), 0),
+        (("0000",), None),  # the zero date's year: no year
+        (("0001",), 1),
         (("202",), None),
         (("",), None),
         ((None, "abcd", "1999-12"), 1999),
