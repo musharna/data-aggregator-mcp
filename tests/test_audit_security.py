@@ -97,13 +97,6 @@ async def test_a_non_utf8_answer_never_quotes_the_redacted_key() -> None:
     _assert_not_quoted(KEY, message)  # the bug: the raw body, key included, is in it
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=SecretQuoted,
-    reason="llm._parse_object quotes the model's message content unredacted, so an "
-    "endpoint that echoes LLM_API_KEY in a non-JSON answer puts the key in the log and "
-    "in the reason search returns as errors.understand / errors.multi_query",
-)
 async def test_llm_never_logs_the_key_from_a_non_json_message(monkeypatch, caplog) -> None:
     monkeypatch.setenv("LLM_API_BASE", "http://llm.test/v1")
     monkeypatch.setenv("LLM_API_KEY", KEY)
@@ -131,6 +124,31 @@ async def test_llm_never_logs_the_key_from_a_non_json_message(monkeypatch, caplo
     [record] = caplog.records
     assert record.getMessage() == f"query understanding skipped: {why}"
     _assert_not_quoted(KEY, why)  # the bug: the echoed key is returned and logged verbatim
+
+
+async def test_llm_never_logs_the_key_from_a_message_that_is_not_text(monkeypatch, caplog) -> None:
+    monkeypatch.setenv("LLM_API_BASE", "http://llm.test/v1")
+    monkeypatch.setenv("LLM_API_KEY", KEY)
+    content = {"q1": '{"keyword_core": "soil"}', "q2": ["Sorry, key", KEY]}
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        user = json.loads(req.content)["messages"][1]["content"]
+        return httpx.Response(200, json={"choices": [{"message": {"content": content[user]}}]})
+
+    caplog.set_level(logging.WARNING, logger="data_aggregator_mcp.llm")
+    async with _client(handler) as c:
+        # Positive control: a JSON answer is read and nothing is logged.
+        assert await llm.complete_json(c, system="s", user="q1") == (
+            {"keyword_core": "soil"},
+            None,
+        )
+        assert caplog.records == []
+        data, why = await llm.complete_json(c, system="s", user="q2")
+    assert data is None
+    assert why == f"the message content is not text: ['Sorry, key', '{LABEL}']"
+    [record] = caplog.records
+    assert record.getMessage() == f"query understanding skipped: {why}"
+    _assert_not_quoted(KEY, why)
 
 
 @pytest.mark.xfail(
