@@ -51,6 +51,37 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **`fetch(extract=true)` no longer replaces the record's own files.** Members were
+  written straight into the record directory, so an archive's `README.md` replaced
+  the verified `README.md` beside it (and a resumed fetch then downloaded it again on
+  every run), and a member named like the archive replaced the archive. A member
+  whose path clashes with a file the record lists is now written as
+  `name~<hash8>.ext`, as a clashing download already was. An archive refused part
+  way no longer deletes a download of the same name as one of its members.
+- **Fetch keeps the server responsive while it extracts or verifies.** Unpacking an
+  archive and hashing a file already on disk (a resumed fetch) ran on the event
+  loop, stalling every other download and tool call; both now run in a worker
+  thread.
+- **Resuming a fetch charges `max_bytes` only for the files still to download.**
+  Files already verified on disk counted against the early size check, so a resume
+  of an over-budget fetch was refused (and `force=true` downloaded everything again).
+- **Two records never share a fetch directory.** The directory was the id with `:`
+  read as `/` and `..` as `_`, so `a:b` and `a/b`, or `x..y` and `x_y`, wrote to one
+  directory and the second fetch "resumed" with the first record's bytes. After the
+  source prefix, `%`, `:` and `\` are now percent-escaped (and `.` / `..` / empty
+  segments get forms of their own). Ordinary ids keep their directory; an id with
+  `:` or `..` after its source prefix (e.g. DataONE `urn:uuid:` ids) gets a new
+  one, so its earlier download is fetched again once.
+- **`fetch(dest="~/…")` means the home directory**, not a directory named `~` in
+  the server's working directory.
+- **A drive letter in a file name cannot leave the record directory on Windows.**
+  `C:\Windows\evil.dll` or `C:evil.dll` joined to the cache dir replaced it with
+  drive `C:` (on Python 3.11, from any component, as in `sub/C:x`); a drive is now
+  dropped from every component of the name.
+- **A file name 1,200 directories deep is fetched** instead of raising a bare
+  `RecursionError` from creating its directories.
+- **Many identical manifest entries are planned in linear time.** Each repeat of one
+  name and URL re-derived every earlier repeat's name first.
 - **DataONE applies the organism, disease, tissue, chemical and assay filters.** The
   router sends DataONE the expanded query `(q) AND ("a" OR "b")`, but the adapter
   escaped every parenthesis and quote in it, so Solr read the synonyms as loose words
