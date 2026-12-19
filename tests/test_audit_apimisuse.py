@@ -411,13 +411,6 @@ async def test_sql_with_two_statements_is_refused_before_the_source_is_read(
 
 
 @needs_operate
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason='operate.run type-checks n but not columns: columns="id" (a str) is '
-    "projected one character at a time, so a file with columns i and d silently "
-    "answers with those instead of refusing",
-)
 async def test_operate_head_columns_given_as_a_string_is_refused(
     fake_resolve, tmp_path, offline_duckdb
 ):
