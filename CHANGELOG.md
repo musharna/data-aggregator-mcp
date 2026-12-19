@@ -51,6 +51,14 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **A MassIVE search cut off by the search deadline no longer breaks or logs from
+  another.** Two searches asking MassIVE the same word's count shared one request,
+  run on the first search's HTTP client: when that search was cut off and its client
+  closed (the search CLI, a call with no serve session), the other search's retry
+  failed with "client has been closed". A shared request is now shared only by
+  searches on its client. On Python 3.14 a cut-off search also made asyncio log
+  "exception in shielded future" with a traceback on stderr when the shared request
+  later failed, though the search still waiting was told; that log is gone.
 - **DataONE applies the organism, disease, tissue, chemical and assay filters.** The
   router sends DataONE the expanded query `(q) AND ("a" OR "b")`, but the adapter
   escaped every parenthesis and quote in it, so Solr read the synonyms as loose words

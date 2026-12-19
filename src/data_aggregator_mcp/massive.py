@@ -74,8 +74,11 @@ ANY_WORD_FILL = True
 FILLS_IN_CODE = True
 _FILL_WORDS = 2
 _FILL_BELOW = DEFAULT_SIZE
-# Requests in flight, by what they ask: the every-word search and its fill run at once
-# and ask for the same counts and the rarest word's rows, which are read once for both.
+# Requests in flight, by the client they run on and what they ask: the every-word search
+# and its fill run at once and ask for the same counts and the rarest word's rows, which
+# are read once for both. A request is shared only by callers holding its client: one
+# caller's client closes when its tool call ends (the search CLI, a dispatch with no
+# serve session), and a caller on another client would have its request retried on it.
 _PENDING: dict[tuple, asyncio.Task] = {}
 DEFAULT_TIMEOUT = 60.0
 # Lists come as one string joined with "###": keywords, species.
@@ -148,7 +151,11 @@ async def _once(key: tuple, make: Callable[[], Coroutine[Any, Any, Any]]) -> Any
         task = _PENDING[key] = loop.create_task(make())
         task.add_done_callback(functools.partial(_forget, key))
     # One caller cut off (the router's deadline) must not cancel the others' request.
-    return await asyncio.shield(task)
+    # Not asyncio.shield: from Python 3.14 a cancelled shield logs the task's later
+    # exception itself, though another caller received it and ``_forget`` took it. A
+    # cancelled wait() leaves the task running and adds no callback of its own.
+    await asyncio.wait({task})
+    return task.result()
 
 
 async def _count(client: httpx.AsyncClient, word: str) -> int:
@@ -156,7 +163,7 @@ async def _count(client: httpx.AsyncClient, word: str) -> int:
     n = _COUNTS.get(word)
     if n is MISS:
         # Keyed by the function asked, so a count and a read of one word never share.
-        n = await _once((_counted, word), lambda: _counted(client, word))
+        n = await _once((client, _counted, word), lambda: _counted(client, word))
     return n
 
 
@@ -167,7 +174,9 @@ async def _counted(client: httpx.AsyncClient, word: str) -> int:
 
 
 async def _shared_rows(client: httpx.AsyncClient, word: str, total: int) -> list[dict]:
-    return await _once((_newest_rows, word, total), lambda: _newest_rows(client, word, total))
+    return await _once(
+        (client, _newest_rows, word, total), lambda: _newest_rows(client, word, total)
+    )
 
 
 async def _newest_rows(client: httpx.AsyncClient, word: str, total: int) -> list[dict]:
