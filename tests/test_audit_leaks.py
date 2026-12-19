@@ -309,13 +309,13 @@ def test_a_zip_whose_member_directory_cannot_be_made_is_closed_before_the_error_
 ) -> None:
     # Positive control: tar takes the same path and closes the archive.
     t = _tar(tmp_path / "clash.tar.gz", [("a", b"file"), ("a/b", b"under it")])
-    held, after, _ = _extract_failing(t, tmp_path / "tout", OSError)
+    held, after, _ = _extract_failing(t, tmp_path / "tout", UpstreamUnavailableError)
     assert (held, after) == ([], [])
     assert not (tmp_path / "tout" / "a").exists()  # the first member was removed
 
     arc = _zip(tmp_path / "clash.zip", [("a", b"file"), ("a/b", b"under it")])
     dest = tmp_path / "out"
-    held, after, _ = _extract_failing(arc, dest, OSError)
+    held, after, _ = _extract_failing(arc, dest, UpstreamUnavailableError)
     assert not (dest / "a").exists()
     assert after == []
     assert held == []

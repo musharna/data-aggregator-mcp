@@ -126,14 +126,6 @@ def _bundle() -> bytes:
     return buf.getvalue()
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "archive.extract_archive writes members over the files a previous fetch "
-        "extracted and unlinks them when it is interrupted, so a failed re-fetch "
-        "deletes a finished extraction"
-    ),
-)
 async def test_an_interrupted_re_extraction_keeps_the_previous_extraction(
     tmp_path: Path,
 ) -> None:

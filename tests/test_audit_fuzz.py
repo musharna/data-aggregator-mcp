@@ -841,13 +841,6 @@ def test_an_archive_past_its_budget_is_refused_and_nothing_stays(tmp_path: Path)
     ids=["file-then-dir", "dir-then-file", "name-too-long"],
 )
 @pytest.mark.parametrize("kind", ["a.zip", "a.tar"])
-@pytest.mark.xfail(
-    strict=True,
-    raises=OSError,
-    reason="archive.extract_archive writes members outside its _reading guard, so a member "
-    "that cannot be written (a file where a directory must go, a name too long) raises a "
-    "bare OSError naming a local path instead of refusing the archive",
-)
 def test_an_unwritable_member_is_refused_as_the_archives(
     tmp_path: Path, members: list[str], kind: str
 ) -> None:
