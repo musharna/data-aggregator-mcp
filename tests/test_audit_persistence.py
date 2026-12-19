@@ -270,11 +270,6 @@ _SKILL_MD = (
 )
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="skills._parse_frontmatter refuses a SKILL.md with CRLF line endings, so a "
-    "Windows checkout (core.autocrlf=true) cannot import the server",
-)
 def test_a_skill_md_with_crlf_line_endings_loads_like_the_lf_one(tmp_path: Path) -> None:
     """Git for Windows checks text out with CRLF by default (``core.autocrlf=true``) and
     the repository has no ``.gitattributes`` pinning ``eol=lf``. ``server`` builds its
