@@ -660,14 +660,6 @@ def test_extract_refuses_a_truncated_archive_as_the_archives_error(tmp_path):
     ]
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=FileExistsError,
-    reason=(
-        "archive.extract_archive does not handle a member whose path runs through another "
-        "member's file ('a/b' then 'a/b/c'): it escapes as a bare FileExistsError"
-    ),
-)
 def test_extract_refuses_a_member_nested_under_a_file_member(tmp_path):
     ok = tmp_path / "ok.zip"
     ok.write_bytes(_zip({"a/b": b"x", "a/c": b"y"}))

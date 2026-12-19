@@ -301,11 +301,6 @@ def test_extract_archive_budget_over_many_small_members_removes_every_member(
     assert len(archive.extract_archive(z, tmp_path / "ok", max_bytes=20_000)) == 2000
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="archive.extract_archive creates a member's directories with the recursive "
-    "Path.mkdir, so a member 1,200 directories deep raises a bare RecursionError",
-)
 def test_extract_archive_member_deep_in_directories(tmp_path: Path) -> None:
     shallow = "a/" * 100 + "f.txt"
     deep = "a/" * 1200 + "f.txt"  # 2,405 characters: a legal path on Linux
@@ -323,6 +318,14 @@ def test_extract_archive_member_deep_in_directories(tmp_path: Path) -> None:
     else:
         assert [p.read_bytes() for p in out] == [b"hi"]
         assert out == [(tmp_path / "d").resolve() / deep]
+        # Taken down level by level: before Python 3.13, shutil.rmtree recurses once per
+        # level, so pytest's cleanup of this tmp_path in a later session would raise
+        # RecursionError on 3.11 and 3.12.
+        out[0].unlink()
+        for level in out[0].parents:
+            if level == (tmp_path / "d").resolve():
+                break
+            level.rmdir()
 
 
 @pytest.mark.xfail(

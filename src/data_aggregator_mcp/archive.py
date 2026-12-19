@@ -7,17 +7,23 @@ member is a ``.zip`` sniffs as that zip.
 
 Guards every member against path-traversal (zip-slip, tar '../', absolute paths,
 symlink/hardlink members) and bounds the cumulative extracted size. A hostile, runaway
-or unreadable archive fails loud rather than writing outside ``dest`` or filling disk,
-and a failed extraction removes every member it wrote.
+or unreadable archive fails loud rather than writing outside ``dest`` or filling disk.
+
+Members are written into a private staging directory inside ``dest`` and moved into
+place only once the whole archive has been read and checked against what ``dest``
+already holds, so a failed extraction leaves ``dest`` as it found it: the files a
+previous extraction (or a download) left there survive a refused or interrupted one.
 """
 
 from __future__ import annotations
 
+import os
 import tarfile
+import tempfile
 import zipfile
 from collections.abc import Generator, Iterator
 from contextlib import closing, contextmanager
-from pathlib import Path
+from pathlib import Path, PurePath
 from typing import IO
 
 from data_aggregator_mcp.errors import FetchTooLargeError, UpstreamUnavailableError
@@ -44,6 +50,46 @@ def _reading(path: Path) -> Iterator[None]:
         raise UpstreamUnavailableError(
             f"{path.name} could not be read as an archive ({type(exc).__name__}: {exc})"
         ) from exc
+
+
+@contextmanager
+def _writing(path: Path, member_name: str) -> Iterator[None]:
+    """Report a member that cannot be created where its name puts it (a file where a
+    directory must go, a directory where a file must go, a name too long for the
+    filesystem) as the archive's refusal, not as a bare OSError naming a local path."""
+    try:
+        yield
+    except OSError as exc:
+        raise UpstreamUnavailableError(
+            f"archive member {member_name!r} of {path.name} cannot be written "
+            f"({exc.strerror}) — refusing"
+        ) from exc
+
+
+def _make_dirs(top: Path, rel: PurePath, known: dict[Path, None], *, exist_ok: bool) -> None:
+    """Create each directory of ``rel`` under ``top``, one level at a time, recording
+    each in ``known`` (in creation order) and skipping those already there.
+
+    Not ``Path.mkdir(parents=True)`` or ``os.makedirs``: both recurse once per missing
+    level, so a member 1,200 directories deep raised RecursionError."""
+    cur = top
+    for part in rel.parts:
+        cur = cur / part
+        if cur not in known:
+            cur.mkdir(exist_ok=exist_ok)
+            known[cur] = None
+
+
+def _in_the_way(root: Path, rel: PurePath, checked: dict[Path, None]) -> Path | None:
+    """What already in ``root`` would stop ``rel`` from being moved into place: a
+    directory at ``rel`` itself, or a non-directory where one of its parents must go."""
+    for parent in reversed(rel.parents[:-1]):
+        here = root / parent
+        if here not in checked:
+            if here.exists() and not here.is_dir():
+                return here
+            checked[here] = None
+    return root / rel if (root / rel).is_dir() else None
 
 
 def _safe_dest(root: Path, member_name: str) -> Path:
@@ -105,9 +151,12 @@ def _chunks(src: IO[bytes], path: Path) -> Iterator[bytes]:
 def extract_archive(path: Path, dest: Path, *, max_bytes: int) -> list[Path]:
     """Extract ``path`` (zip or tar*, by its name) into ``dest``; return the written paths.
 
-    Fails loud (``UpstreamUnavailableError``) on a traversal/link member or an unreadable
-    archive, and (``FetchTooLargeError``) when the cumulative extracted size exceeds
-    ``max_bytes``. On any failure, every member written so far is removed.
+    Fails loud (``UpstreamUnavailableError``) on a traversal/link member, a member that
+    cannot be written where its name puts it (under another member's file, or onto a
+    directory already in ``dest``), or an unreadable archive, and
+    (``FetchTooLargeError``) when the cumulative extracted size exceeds ``max_bytes``.
+    A member replaces a file of its name already in ``dest`` only once the whole
+    extraction has succeeded; on any failure ``dest`` is left as it was found.
     """
     low = path.name.lower()
     if low.endswith(_ZIP_SUFFIXES):
@@ -118,7 +167,13 @@ def extract_archive(path: Path, dest: Path, *, max_bytes: int) -> list[Path]:
         raise UpstreamUnavailableError(f"{path.name} is not named as a zip/tar archive")
     dest.mkdir(parents=True, exist_ok=True)
     root = dest.resolve()
-    written: dict[Path, None] = {}  # insertion-ordered set: a repeated member is one file
+    # In ``dest``, so the move into place is a same-filesystem rename; a short name, like
+    # fetch's ``.fetch-*.part``, because it lengthens every staged member's path.
+    staging = Path(tempfile.mkdtemp(prefix=".extract-", dir=root))
+    # Insertion-ordered sets. A repeated member is one file; a staged directory is
+    # removed after the files in it, in the reverse of the order it was created.
+    staged: dict[Path, str] = {}  # final path -> the member name that put it there
+    staged_dirs: dict[Path, None] = {}
     total = 0
     try:
         with closing(members):
@@ -129,9 +184,14 @@ def extract_archive(path: Path, dest: Path, *, max_bytes: int) -> list[Path]:
                 # held the error.
                 with src:
                     out = _safe_dest(root, name)
-                    out.parent.mkdir(parents=True, exist_ok=True)
-                    with out.open("wb") as fh:
-                        written.setdefault(out)
+                    rel = out.relative_to(root)
+                    with _writing(path, name):
+                        # Every directory under ``staging`` is one this loop made, so one
+                        # that already exists as a file is a member's, which is the clash.
+                        _make_dirs(staging, rel.parent, staged_dirs, exist_ok=False)
+                        fh = (staging / rel).open("wb")
+                    with fh:
+                        staged.setdefault(out, name)
                         for chunk in _chunks(src, path):
                             total += len(chunk)
                             if total > max_bytes:
@@ -139,8 +199,25 @@ def extract_archive(path: Path, dest: Path, *, max_bytes: int) -> list[Path]:
                                     f"extracted size exceeds max_bytes={max_bytes} for {path.name}"
                                 )
                             fh.write(chunk)
-    except BaseException:
-        for p in written:
-            p.unlink()
-        raise
-    return list(written)
+        # Every check that can refuse runs before the first member is moved into place.
+        checked: dict[Path, None] = {}
+        for out, name in staged.items():
+            clash = _in_the_way(root, out.relative_to(root), checked)
+            if clash is not None:
+                raise UpstreamUnavailableError(
+                    f"archive member {name!r} of {path.name} cannot be written: "
+                    f"{clash.relative_to(root).as_posix()!r} is already in the extraction "
+                    "dir — refusing"
+                )
+        made: dict[Path, None] = {}
+        for out in staged:
+            rel = out.relative_to(root)
+            _make_dirs(root, rel.parent, made, exist_ok=True)
+            os.replace(staging / rel, out)
+    finally:
+        for out in staged:
+            (staging / out.relative_to(root)).unlink(missing_ok=True)
+        for d in reversed(staged_dirs):
+            d.rmdir()
+        staging.rmdir()
+    return list(staged)
