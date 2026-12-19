@@ -260,20 +260,13 @@ def _run_crate_hit_identifier(doi: str) -> str:
     return graph["#hit-0"]["identifier"]
 
 
-# Croissant's doi.org URLs escape the DOI (#470, on main); the crates' still embed it raw.
-_RAW_DOI_IN_CRATE = pytest.mark.xfail(
-    strict=True,
-    reason="crate doi.org URLs embed the DOI raw: a '#' in it names another DOI",
-)
-
-
 @pytest.mark.parametrize(
     "render",
     [
-        pytest.param(_ro_crate_identifier, marks=_RAW_DOI_IN_CRATE),
+        _ro_crate_identifier,
         _croissant_identifier,
         _croissant_derived_from,
-        pytest.param(_run_crate_hit_identifier, marks=_RAW_DOI_IN_CRATE),
+        _run_crate_hit_identifier,
     ],
     ids=lambda f: f.__name__.lstrip("_"),
 )
@@ -290,10 +283,6 @@ def test_a_rendered_doi_url_names_the_whole_doi(render) -> None:
 # --------------------------------------------------------------------------- RO-Crate
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="ro_crate uses a URL-less file's raw name as its @id; '#'/space make it another IRI",
-)
 def test_a_url_less_file_is_an_encoded_relative_path() -> None:
     r = DataResource(
         id="dryad:1",

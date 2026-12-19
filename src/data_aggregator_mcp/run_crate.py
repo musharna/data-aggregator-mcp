@@ -125,7 +125,7 @@ def _hit_identifier(hit: DataResource) -> str:
     """Best available stable identifier for a hit: DOI, else first file URL, else the
     canonical source-prefixed id (always present)."""
     if hit.doi:
-        return f"https://doi.org/{hit.doi}"
+        return ro_crate.doi_url(hit.doi)
     for f in hit.files:
         if f.url:
             return f.url
