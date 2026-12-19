@@ -401,15 +401,6 @@ async def test_multi_query_reuses_a_resolved_facet_for_every_variant(
     assert acquires["ncbi"] == 2
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason=(
-        "router.search_page (multi_query) re-runs each facet lookup per variant and a "
-        "failed lookup is not cached: an NCBI outage costs 4 failing taxonomy lookups for "
-        "4 variants (12 tries with backoff on a 5xx) instead of 1"
-    ),
-)
 async def test_multi_query_asks_a_failing_facet_lookup_once(
     monkeypatch: pytest.MonkeyPatch, acquires: Counter[str]
 ) -> None:

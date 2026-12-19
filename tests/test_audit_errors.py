@@ -393,11 +393,6 @@ def test_the_search_cli_refuses_a_non_positive_size_naming_it(monkeypatch, capsy
     assert "size" in err
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="search with published_after > published_before fans out to every source and "
-    "answers an empty page with no error, instead of refusing the inverted range",
-)
 async def test_an_inverted_year_range_is_refused_before_any_request(monkeypatch) -> None:
     """published_after=2021, published_before=2019 admits no year: every hit is fetched
     and dropped by the post-filter, and the caller reads "no data" (no entry in errors).

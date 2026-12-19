@@ -144,25 +144,31 @@ def _select(
 ) -> dict[str, SourceAdapter]:
     """The adapters ``sources`` names. An archive name (``geo``, ``figshare``) selects the
     sources that search it (``sources.ALIASES``), and ``errors['sources']`` says so: the
-    results come from the whole source, not only from that archive."""
+    results come from the whole source, not only from that archive. The adapters come back
+    in registry order, whatever order ``sources`` lists them in: that order is the dedup
+    precedence (the first copy of a shared DOI is kept)."""
     if sources is None:
         return dict(_ADAPTERS)
+    if isinstance(sources, str):
+        # A str is iterable, so it used to be read letter by letter ("unknown source 'z'").
+        raise ValidationError(f"sources must be a list of source names, not the string {sources!r}")
     if not sources:
         # An explicit empty list used to fan out to nothing and return a successful,
         # empty page — "no data" rather than "you selected nothing".
         raise ValidationError(
             f"sources must name at least one source (or be omitted for all): {', '.join(_ADAPTERS)}"
         )
-    selected: dict[str, SourceAdapter] = {}
+    wanted: set[str] = set()
     aliased: dict[str, tuple[str, ...]] = {}
     for name in sources:
         if name in _ADAPTERS:
-            selected[name] = _ADAPTERS[name]
+            wanted.add(name)
         elif name in _ALIASES:
             aliased[name] = _ALIASES[name]
-            selected.update((n, _ADAPTERS[n]) for n in _ALIASES[name])
+            wanted.update(_ALIASES[name])
         else:
             raise ValueError(f"unknown source {name!r}; available: {', '.join(_ADAPTERS)}")
+    selected = {n: adapter for n, adapter in _ADAPTERS.items() if n in wanted}
     if aliased and errors is not None:
         errors["sources"] = (
             "archive names searched through the sources that hold them: "
@@ -1221,6 +1227,17 @@ async def search_page(
         # emitted) or emits none. A cursor's size is checked by `_cursor.decode`.
         if not isinstance(size, int) or isinstance(size, bool) or size < 1:
             raise ValidationError(f"size must be a positive integer; got {size!r}")
+        # An inverted range admits no year: every hit would be fetched and then dropped,
+        # and the caller would read an empty page as "no data".
+        if (
+            published_after is not None
+            and published_before is not None
+            and published_after > published_before
+        ):
+            raise ValidationError(
+                f"published_after ({published_after}) is later than published_before "
+                f"({published_before}): no year is in that range"
+            )
         errors = {}
         query_understanding = None
         # Capture the ORIGINAL user query BEFORE understand/expansion mutate `query`. This
@@ -1349,15 +1366,15 @@ async def search_page(
                 repaired = (balance_query(v)[0] for v in variants_raw)
                 raw_variants = _dedup_ci([query, *repaired])[:MAX_QUERY_VARIANTS]
                 # Effective (ontology-expanded) string per variant. Variant 0 reuses the
-                # already-computed `effective_query`; the rest run the SAME expansion chain
-                # (resolver lookups are cached → cheap). Echoes were captured once above.
+                # already-computed `effective_query`; the rest get the SAME facet groups
+                # ANDed on, in the order the expanders above ANDed them. A facet resolves
+                # the same whatever the variant, so it is looked up once: re-running the
+                # lookups per variant repeated every failed one (failures are not cached).
                 eff_variants = [effective_query]
                 for raw in raw_variants[1:]:
-                    eff, _ = await _expand_organism(client, raw, organism, errors)
-                    eff, _ = await _expand_disease(client, eff, disease, errors)
-                    eff, _ = await _expand_tissue(client, eff, tissue, errors)
-                    eff, _ = await _expand_chemical(client, eff, chemical, errors)
-                    eff, _ = await _expand_assay(client, eff, assay, errors)
+                    eff = raw
+                    for group in groups:
+                        eff = _ontology.and_group(eff, group.terms)
                     eff_variants.append(eff)
                 return await _multi_query_page(
                     client,
@@ -1536,7 +1553,9 @@ async def resolve(client: httpx.AsyncClient, resource_id: str) -> DataResource:
     rid = _strip_doi_scheme(resource_id.strip())
     cached = _RESOLVE_CACHE.get(rid)
     if cached is not MISS:
-        return cached
+        # A copy: the record is a mutable model, and a caller that edits what it got
+        # (narrowing `files` before a fetch) must not change what later calls get.
+        return cached.model_copy(deep=True)
     prefix = rid.partition(":")[0]
     module = sources.resolver_for(prefix)
     if module is not None:
@@ -1577,7 +1596,7 @@ async def resolve(client: httpx.AsyncClient, resource_id: str) -> DataResource:
     # A record an enrichment step failed on is not cached: the failure is usually
     # transient (a rate limit), and a cached copy would serve it degraded for the TTL.
     if not resource.errors:
-        _RESOLVE_CACHE.set(rid, resource)
+        _RESOLVE_CACHE.set(rid, resource.model_copy(deep=True))
     return resource
 
 
@@ -1591,6 +1610,14 @@ async def relate(client: httpx.AsyncClient, ids: list[str]) -> RelateResult:
         raise ValidationError("relate needs at least 2 ids")
     if len(ids) > RELATE_MAX_IDS:
         raise ValidationError(f"relate accepts at most {RELATE_MAX_IDS} ids; got {len(ids)}")
+    # The same record twice is one resource, not two to compare. Keyed as resolve keys its
+    # cache, so `doi:10.x/y` and `10.x/y` are the same id.
+    seen: set[str] = set()
+    for given in ids:
+        key = _strip_doi_scheme(given.strip())
+        if key in seen:
+            raise ValidationError(f"relate needs distinct ids; {given!r} is given twice")
+        seen.add(key)
 
     settled = await asyncio.gather(*(resolve(client, i) for i in ids), return_exceptions=True)
     resolved: list[DataResource] = []

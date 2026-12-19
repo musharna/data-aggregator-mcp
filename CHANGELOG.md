@@ -51,6 +51,23 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **`search` and `relate` refuse input that used to give a misleading answer.** An
+  inverted year range (`published_after` later than `published_before`) is a
+  `ValidationError` before any request, where it was fetched from every source and
+  answered as an empty page with no error. `sources` given as a string
+  (`"zenodo"`) is refused by name, where it was read letter by letter
+  ("unknown source 'z'"). `relate` refuses the same id given twice (also as two
+  spellings of one DOI), where it compared a record with itself and reported "no
+  structural relationships among 2 resources".
+- **The order `sources` are listed in no longer changes the page.** The selected
+  sources are searched in registry order, the dedup precedence, so a deposit two
+  sources share by DOI keeps the same copy whichever order the caller names them in.
+- **Editing a record `resolve` returned no longer changes the next `resolve`.** The
+  cache handed out the record it kept, so a caller that narrowed `files` changed what
+  every later resolve of that id returned for the cache's lifetime.
+- **`multi_query` looks up each facet once.** Each query variant re-ran the organism,
+  disease, tissue, chemical and assay lookups, and a failed lookup is not cached, so an
+  NCBI outage cost four failing taxonomy lookups (with their retries) instead of one.
 - **DataONE applies the organism, disease, tissue, chemical and assay filters.** The
   router sends DataONE the expanded query `(q) AND ("a" OR "b")`, but the adapter
   escaped every parenthesis and quote in it, so Solr read the synonyms as loose words

@@ -536,7 +536,8 @@ async def test_a_failed_lookup_is_recorded_for_every_multi_query_variant_not_rai
             client, query="rna", sources=["zenodo"], multi_query=True, **_FACETS
         )
     assert sorted(c["query"] for c in up.calls) == ["alt", "rna"]  # both ran unexpanded
-    assert down.await_count == 10  # five lookups for each of the two variants
+    # Five lookups, once each: the variants reuse what variant 0's lookups gave.
+    assert down.await_count == 5
     keys = ("taxonomy", "mesh", "uberon", "chebi", "edam")
     assert {k: page.errors[k] for k in keys} == dict.fromkeys(keys, "ConnectError: down")
 
@@ -684,8 +685,8 @@ async def test_the_callers_client_reaches_every_upstream_call(monkeypatch) -> No
         "dandi",
         "zenodo.resolve",
     }
-    # Variant 1 of the multi-query search ran every lookup again, with the same client.
-    assert all(whats[k] >= 3 for k in ("mesh", "uberon", "chebi", "edam"))
+    # Each fresh search ran every lookup once (the multi-query variants reuse variant 0's).
+    assert all(whats[k] == 2 for k in ("mesh", "uberon", "chebi", "edam"))
     assert [what for what, c in seen if c is not client] == []
 
 
@@ -1327,10 +1328,10 @@ async def test_an_archive_name_searches_every_source_that_holds_it_across_pages(
 def test_two_archive_names_are_each_named_in_the_note_in_the_order_given() -> None:
     """Every alias test named one archive, so nothing read how two are joined (#88:
     ``_select`` mutant 27 rewrote the separator). A source name between them selects
-    itself and is not named; the selection keeps the order the names were given in."""
+    itself and is not named; the selection is in registry order, the dedup precedence."""
     errors: dict[str, str] = {}
     picked = router._select(["geo", "zenodo", "figshare"], errors)
-    assert list(picked) == ["omics", "zenodo", "datacite"]
+    assert list(picked) == ["zenodo", "datacite", "omics"]
     assert errors == {
         "sources": "archive names searched through the sources that hold them: geo -> omics; "
         "figshare -> datacite. Results come from the whole source, not only that archive."

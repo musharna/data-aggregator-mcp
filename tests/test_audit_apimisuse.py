@@ -220,13 +220,6 @@ async def test_relate_refuses_a_comma_joined_string_without_resolving(fake_resol
     assert calls == ["zenodo:1", "zenodo:2"]  # the refused call resolved nothing
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="router.relate counts a repeated id as a second resource: ['zenodo:1', 'zenodo:1'] "
-    "(valid on the wire, the schema has no uniqueItems) resolves it twice and answers "
-    "'no structural relationships detected among 2 resources' instead of refusing",
-)
 async def test_relate_refuses_the_same_id_given_twice(fake_resolve):
     calls, _ = fake_resolve
     async with httpx.AsyncClient() as client:
@@ -265,13 +258,6 @@ def _zenodo_record() -> dict:
     }
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="router.resolve returns the very DataResource its TTL cache holds (a mutable "
-    "pydantic model), so a caller that edits its result (r.files = [...]) changes what "
-    "every later resolve of that id returns for the next hour",
-)
 async def test_editing_a_resolved_record_does_not_change_the_next_resolve():
     sent: list[str] = []
 
@@ -292,16 +278,30 @@ async def test_editing_a_resolved_record_does_not_change_the_next_resolve():
     assert [f.name for f in second.files] == ["reads.fastq.gz"]
 
 
+async def test_editing_a_record_the_cache_answered_does_not_change_the_next_resolve():
+    sent: list[str] = []
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        sent.append(str(request.url))
+        return httpx.Response(200, json=_zenodo_record())
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(answer)) as client:
+        await router.resolve(client, "zenodo:7654321")
+        hit = await router.resolve(client, "zenodo:7654321")  # answered by the cache
+        # Positive control: the cache answered with the whole record.
+        assert hit.title == "Phelipanche small RNA dataset"
+        assert [f.name for f in hit.files] == ["reads.fastq.gz"]
+        hit.files[0].name = "edited.fastq.gz"
+        hit.title = "edited by the caller"
+        third = await router.resolve(client, "zenodo:7654321")
+    assert sent == ["https://zenodo.org/api/records/7654321"]
+    assert third.title == "Phelipanche small RNA dataset", f"resolve returned {third.title!r}"
+    assert [f.name for f in third.files] == ["reads.fastq.gz"]
+
+
 # --- search: a string where the list of sources goes ----------------------------------
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason='router._select iterates sources="zenodo" (a str, not a list) by character '
-    "and raises a bare ValueError \"unknown source 'z'\", naming a letter the caller "
-    "never sent instead of saying sources must be a list",
-)
 async def test_search_sources_given_as_a_string_is_refused_by_name():
     assert list(router._select(["zenodo"])) == ["zenodo"]
     async with httpx.AsyncClient() as client:
