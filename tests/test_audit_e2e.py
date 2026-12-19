@@ -361,11 +361,6 @@ async def test_a_deposited_file_named_like_the_sidecar_keeps_its_bytes(
 # --- search provenance --------------------------------------------------------------
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="search(provenance=true) scores FAIR on the compacted hit, whose files[] were "
-    "dropped, so the crate disagrees with resolve(fair=true) for the same record",
-)
 async def test_search_crate_fair_score_matches_resolve_for_the_same_record(httpx_mock) -> None:
     sent: list[tuple[str, int, int]] = []
     rec = _record(7, [("data.csv", CSV)], **CC_BY)
