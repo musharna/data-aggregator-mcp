@@ -202,12 +202,6 @@ def _closed_port() -> int:
     return port
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="duckquery._connect INSTALLs httpfs it no longer uses; with the extension "
-    "uncached and its repository unreachable, head/sql/peek on any source raise "
-    "duckdb.IOException 'Failed to download extension \"httpfs\"'",
-)
 async def test_head_sql_peek_need_no_httpfs_extension(monkeypatch, tmp_path):
     """Every source reaches DuckDB as a local path now (sourceio downloads it first), so
     httpfs reads nothing. But ``_connect`` still runs ``INSTALL httpfs; LOAD httpfs;``,

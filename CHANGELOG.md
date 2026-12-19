@@ -51,6 +51,19 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **`operate` head/sql/peek work on a host that cannot download DuckDB extensions.**
+  The engine still ran `INSTALL httpfs; LOAD httpfs;` before reading the source,
+  although every source now reaches DuckDB as a local copy and httpfs reads nothing.
+  Offline, air-gapped or behind a proxy that blocks extensions.duckdb.org, with no
+  cached copy of the extension, head/sql/peek failed on every file with an untyped
+  `IO Error: Failed to download extension "httpfs"`. The extension is no longer
+  installed or loaded.
+- **A timed-out `operate` query is interrupted even when the server exits right
+  after.** The interrupts that stop a query past the wall-clock limit came from a
+  task on the event loop; when the loop shut down (stdin closed) before the query
+  started, that task was cancelled and the query ran to its end with nothing to stop
+  it, holding up the process exit. They now come from a thread of their own, which
+  runs until the query's thread has ended.
 - **DataONE applies the organism, disease, tissue, chemical and assay filters.** The
   router sends DataONE the expanded query `(q) AND ("a" OR "b")`, but the adapter
   escaped every parenthesis and quote in it, so Solr read the synonyms as loose words
