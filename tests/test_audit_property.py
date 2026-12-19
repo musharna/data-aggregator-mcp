@@ -424,11 +424,6 @@ def test_dedup_and_relate_agree_on_the_common_doi_spellings(spelling: str) -> No
     assert _mirror.dedup_by_deposit([_CONCEPT, other]) == [_CONCEPT, other]
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="_mirror.deposit_key leaves 'doi.org/' (folded by relate._norm) and 'info:doi/' "
-    "(folded by router.resolve) on a link target, so one deposit is two search hits",
-)
 @pytest.mark.parametrize("spelling", ["doi.org/", "info:doi/"])
 def test_dedup_folds_every_doi_spelling_the_other_modules_fold(spelling: str) -> None:
     assert router._strip_doi_scheme("info:doi/" + _DOI) == _DOI  # router: same DOI
