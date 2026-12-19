@@ -535,10 +535,6 @@ def test_lesson_2026_12_14_an_ogl_url_without_a_version_names_no_licence() -> No
 # --- Bugs still open: the same classes, at sites the earlier fixes did not reach -------
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="biostudies._check_hits accepts a 200 with no hits list, read as an empty page",
-)
 async def test_open_biostudies_a_page_without_a_hit_list_is_an_outage(no_sleep) -> None:
     """The class of 16845bf (UniProt: "a search page with no results list read as zero
     hits") and LESSONS 2026-09-22 ("upstream failure became an empty success"): a 200
