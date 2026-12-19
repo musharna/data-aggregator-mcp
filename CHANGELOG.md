@@ -51,6 +51,25 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **`search` refuses an inverted year range.** `published_after` later than
+  `published_before` admits no year, yet every source was searched and every hit
+  dropped, and the caller read an empty page with no error. It is now a
+  `ValidationError` naming both years, raised before any request.
+- **The order `sources` are listed in no longer changes the page.** When two sources
+  held copies of one deposit, the copy kept was the first source the caller listed;
+  it is now the registry's precedence, the same as when `sources` is omitted.
+- **`sources` given as a string is refused by name.** `sources="zenodo"` was read
+  letter by letter and failed with "unknown source 'z'"; it now says sources must be a
+  list and names `'zenodo'`.
+- **`relate` refuses the same id given twice.** `["zenodo:1", "zenodo:1"]` was
+  resolved twice and reported as two resources with no relationships.
+- **Editing a resolved record no longer changes the next `resolve`.** The resolve
+  cache handed out the record it kept, so a library caller that narrowed `files` or
+  edited a field changed what every later resolve of that id returned for the TTL.
+- **`multi_query` asks each facet lookup once.** Every query variant re-ran the
+  organism, disease, tissue, chemical and assay lookups, and a failed lookup is not
+  cached: an NCBI outage cost one failing taxonomy lookup per variant (with retries on
+  a 5xx). The variants now reuse the facets the first lookup resolved.
 - **DataONE applies the organism, disease, tissue, chemical and assay filters.** The
   router sends DataONE the expanded query `(q) AND ("a" OR "b")`, but the adapter
   escaped every parenthesis and quote in it, so Solr read the synonyms as loose words

@@ -458,12 +458,6 @@ async def test_the_llm_request_is_byte_identical_and_pinned_to_temperature_zero(
 # --- 8. Bugs found by this audit (strict xfail) ---------------------------------------
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="router._select keeps the caller's list order, not the registry's dedup "
-    "precedence: the same set of sources listed in another order returns another page "
-    "and keeps another copy of a shared-DOI deposit",
-)
 async def test_the_order_sources_are_listed_in_does_not_change_the_page(monkeypatch) -> None:
     """router.py:154-161. A Zenodo deposit and DataONE's copy of it share the DOI and
     tie on ``_mirror._rank`` (both native, both own DOI), so the first seen wins, and

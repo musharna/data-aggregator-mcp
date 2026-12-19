@@ -215,7 +215,7 @@ there are several. A split HF converted only in part (its first 5 GB) is named
 
 ### `relate(ids)`
 
-Cross-resource join/harmonization **hints**. Given 2–10 resource ids, `relate` resolves
+Cross-resource join/harmonization **hints**. Given 2–10 resource ids, no id twice, `relate` resolves
 each (TTL-cached) and reports how they relate and on what key they could be joined:
 
 - **`shared_accession`** — same BioProject/SRA/GEO accession on ≥2 records → joinable key.
