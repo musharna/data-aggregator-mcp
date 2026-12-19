@@ -51,6 +51,9 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **A CELLxGENE collection whose `published_year` is `true` keeps its real year.**
+  The year was read as `1`, because a JSON boolean passed the integer check; it now
+  falls back to the collection's `published_at` date, as any other non-integer does.
 - **DataONE applies the organism, disease, tissue, chemical and assay filters.** The
   router sends DataONE the expanded query `(q) AND ("a" OR "b")`, but the adapter
   escaped every parenthesis and quote in it, so Solr read the synonyms as loose words

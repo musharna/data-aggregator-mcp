@@ -109,7 +109,8 @@ def _creators(pm: dict) -> list[Creator]:
 
 def _year(collection: dict, pm: dict) -> int | None:
     y = pm.get("published_year")
-    if isinstance(y, int):
+    # type() rather than isinstance(): bool is an int subclass, and `true` is no year.
+    if type(y) is int:
         return y
     return year_from(collection.get("published_at"))
 
