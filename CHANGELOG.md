@@ -589,6 +589,13 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   cancel. Two live tests pinned to old answers were updated: the resource listing
   now includes the `find-datasets` skill, and PRIDE's PXD002179 is checked against
   PRIDE's own file count (307 since 2026-11-17, pinned at 306).
+- **A nightly stopped at its deadline keeps the outage streak of a test it never
+  reached.** `scripts/live_verdict.py` saw only the down-host file, which lists the
+  tests that ran and found their host down, so a test the deadline stopped before
+  lost its streak: a host down on nights 1, 2 and 4, with night 3 stopped early,
+  counted as down 1 night and stayed green. The suite now also writes the live tests
+  it never ran (`<down file>.not-run.json`); their streaks are carried unchanged and
+  listed as "not run this run", not counted as down.
 - **A malformed UniProt answer is an outage, not a bare Python error.** A 200 whose
   entry had no accession, or a field at a type the adapter does not read, escaped
   as `KeyError: 'primaryAccession'`, `TypeError` or `AttributeError`: a search
