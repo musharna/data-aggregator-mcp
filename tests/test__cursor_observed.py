@@ -77,6 +77,7 @@ def test_a_state_without_the_required_fields_is_refused(state):
         ({"offsets": []}, "'offsets' must be a dict"),
         ({"size": True}, "'size' must be a positive integer"),
         ({"size": 0}, "'size' must be a positive integer"),
+        ({"size": 51}, "'size' must be at most 50"),
         ({"offsets": {"zenodo": -1}}, "offsets must be non-negative integers"),
         ({"offsets": {"zenodo": False}}, "offsets must be non-negative integers"),
         ({"ahead": []}, "'ahead' must map streams to non-negative integer lists"),

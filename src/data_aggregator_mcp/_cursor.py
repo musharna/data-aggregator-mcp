@@ -30,6 +30,7 @@ def decode(token: str) -> dict[str, Any]:
     # The router owns the search domain (its variant cap and kinds) and imports this
     # module, so the limits are read at call time rather than restated here.
     from .router import _VALID_KINDS, MAX_QUERY_VARIANTS
+    from .tool_specs import SEARCH_MAX_SIZE
 
     try:
         # Given a str, b64decode refuses non-ASCII itself (ValueError).
@@ -49,6 +50,12 @@ def decode(token: str) -> dict[str, Any]:
         raise ValidationError("invalid or corrupt cursor: 'offsets' must be a dict")
     if not isinstance(state["size"], int) or isinstance(state["size"], bool) or state["size"] <= 0:
         raise ValidationError("invalid or corrupt cursor: 'size' must be a positive integer")
+    # A search mints its size from the tool schema (1..SEARCH_MAX_SIZE), and the router's
+    # per-page fan-out is built for that bound; a larger size is a page no search can ask for.
+    if state["size"] > SEARCH_MAX_SIZE:
+        raise ValidationError(
+            f"invalid or corrupt cursor: 'size' must be at most {SEARCH_MAX_SIZE}"
+        )
     if not all(_is_count(v) for v in state["offsets"].values()):
         raise ValidationError("invalid or corrupt cursor: offsets must be non-negative integers")
     ahead = state.get("ahead")
