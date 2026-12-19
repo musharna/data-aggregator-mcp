@@ -51,6 +51,13 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **`search(provenance=true)` scores each hit's FAIRness on its files.** A search hit
+  leaves its file manifest off the page, and the provenance crate scored FAIR on the
+  hit as sent, so every indicator that reads files (retrievable, free protocol, file
+  format, community-standard format) failed: a Zenodo record that `resolve(fair=true)`
+  scores 64 (reusable 80) was 56 (reusable 50) in the crate. The hit now keeps the
+  manifest its source returned off the wire, and the crate scores on it. A source whose
+  search returns no files at all still scores without them.
 - **DataONE applies the organism, disease, tissue, chemical and assay filters.** The
   router sends DataONE the expanded query `(q) AND ("a" OR "b")`, but the adapter
   escaped every parenthesis and quote in it, so Solr read the synonyms as loose words
