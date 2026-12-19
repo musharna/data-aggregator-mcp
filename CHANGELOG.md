@@ -51,6 +51,14 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **`dataresource://` reads say why they were refused.** A read of a URI the server
+  does not serve, or of a record the upstream does not hold, reached the client as
+  JSON-RPC `-32603` "Internal server error": mcp 2.x blanks every handler exception
+  that is not an `MCPError`. The first is now refused as invalid params naming the
+  URI (as `skill://` reads and `prompts/get` already were), the second with the
+  upstream's text, e.g. `[NotFoundError] RCSB PDB has no entry 9999`.
+- **`dataresource://catalog` is the `list_sources` payload, as described.** It lacked
+  the tool's `semantic_rank_available` key; both are now built by one function.
 - **DataONE applies the organism, disease, tissue, chemical and assay filters.** The
   router sends DataONE the expanded query `(q) AND ("a" OR "b")`, but the adapter
   escaped every parenthesis and quote in it, so Solr read the synonyms as loose words

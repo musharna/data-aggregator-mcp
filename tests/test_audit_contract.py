@@ -730,11 +730,6 @@ async def test_list_sources_health_reaches_exactly_the_sources_its_description_n
     assert all("health" not in s for s in static.structured_content["sources"])
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="dataresource://catalog is described as 'same payload as the list_sources tool' "
-    "but omits list_sources' semantic_rank_available key",
-)
 async def test_catalog_resource_is_the_same_payload_as_the_list_sources_tool() -> None:
     catalog = resources.static_resources()[0]
     assert catalog.description is not None
