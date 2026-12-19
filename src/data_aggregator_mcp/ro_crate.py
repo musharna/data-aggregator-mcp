@@ -17,6 +17,8 @@ from __future__ import annotations
 from datetime import MAXYEAR, MINYEAR, UTC, datetime
 from typing import Any
 
+from data_aggregator_mcp._http import doi_path
+from data_aggregator_mcp.croissant import _file_id
 from data_aggregator_mcp.license_compat import normalize_spdx
 from data_aggregator_mcp.models import Creator, DataResource
 
@@ -93,6 +95,13 @@ def _person_id(c: Creator, i: int) -> str:
     return f"{ORCID_BASE}{c.orcid}" if c.orcid else f"#author-{i}"
 
 
+def doi_url(doi: str) -> str:
+    """The doi.org IRI of ``doi``, naming that DOI and no other. A DOI may hold ``#`` or
+    ``?`` (SICI DOIs do); raw in the IRI they start a fragment or a query, so the path
+    names a different DOI. The path is ``_http.doi_path``'s, as every request's is."""
+    return f"https://doi.org/{doi_path(doi)}"
+
+
 def _stated(text: str | None) -> bool:
     """Whether ``text`` says anything: not None, not empty, not only whitespace."""
     return bool(text and text.strip())
@@ -151,7 +160,7 @@ def render(r: DataResource, *, created: datetime) -> dict[str, Any]:
         "license": {"@id": license_entity["@id"]},
     }
     if r.doi:
-        root["identifier"] = f"https://doi.org/{r.doi}"
+        root["identifier"] = doi_url(r.doi)
     # Each author is its own Person entity, referenced by @id; a creator listed twice
     # under one ORCID is one person, so one entity.
     persons: dict[str, dict[str, Any]] = {}
@@ -163,10 +172,12 @@ def render(r: DataResource, *, created: datetime) -> dict[str, Any]:
 
     # Likewise a file listed twice under one URL (or, without one, one name) is one File
     # entity, its first listing: a flattened graph holds one node per @id, and two would
-    # merge into one file with two names.
+    # merge into one file with two names. A URL-less file's @id is its name as RO-Crate
+    # 1.1 asks for a data entity's: a percent-encoded path relative to the crate root
+    # (raw, "a#1.csv" is the file "a" with fragment "1.csv").
     file_entities: dict[str, dict[str, Any]] = {}
     for f in r.files:
-        fid = f.url or f.name
+        fid = f.url or _file_id(f.name)
         if fid in file_entities:
             continue
         ent: dict[str, Any] = {"@id": fid, "@type": "File", "name": f.name}
