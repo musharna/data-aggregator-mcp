@@ -275,11 +275,6 @@ def _resolve_pdb(monkeypatch) -> None:
     monkeypatch.setattr(router, "resolve", resolve)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="server.py:_read_resource raises a plain ValueError for an unreadable URI; mcp 2.x "
-    "sends it as -32603 'Internal server error', so the client never sees the URI refused",
-)
 async def test_an_unreadable_resource_uri_is_named_to_the_client(monkeypatch) -> None:
     """mcp 2.x maps any exception that is not an MCPError to a generic INTERNAL_ERROR
     (mcp/server/runner.py::modern_error_data); prompts/get and skill:// reads (above)
@@ -295,11 +290,6 @@ async def test_an_unreadable_resource_uri_is_named_to_the_client(monkeypatch) ->
     assert caught.value.error.message == f"not a readable data-aggregator resource: {bad_uri}"
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="server.py:_read_resource lets router.resolve's NotFoundError out; the client "
-    "gets -32603 'Internal server error' instead of which record does not exist",
-)
 async def test_a_resource_read_of_a_missing_record_says_which_record(monkeypatch) -> None:
     """The same mapping as above, for a well-formed URI whose record the upstream does not
     hold: the tools/call path (resolve) tells the model "[NotFoundError] ...", the

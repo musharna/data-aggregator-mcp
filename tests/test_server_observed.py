@@ -14,7 +14,8 @@ import re
 import sys
 
 import pytest
-from mcp import types
+from mcp import MCPError, types
+from mcp_types.jsonrpc import INVALID_PARAMS
 
 from data_aggregator_mcp import fetch as fetch_mod
 from data_aggregator_mcp import fetch_gate, http_transport, server, tool_specs, zenodo
@@ -685,9 +686,12 @@ async def test_a_raised_refusal_reaches_the_caller_verbatim_and_is_logged(caplog
 
 async def test_reading_an_unknown_uri_names_it() -> None:
     uri = "dataresource://nope/x"
-    with pytest.raises(ValueError) as exc:
+    with pytest.raises(MCPError) as exc:
         await server._read_resource(None, types.ReadResourceRequestParams(uri=uri))
-    assert str(exc.value) == f"not a readable data-aggregator resource: {uri}"
+    assert (exc.value.error.code, exc.value.error.message) == (
+        INVALID_PARAMS,
+        f"not a readable data-aggregator resource: {uri}",
+    )
 
 
 async def test_reading_a_record_resolves_it_with_the_session_client(monkeypatch) -> None:
