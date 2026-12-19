@@ -147,10 +147,11 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   header no longer gains a `null` key holding the extra cells: it holds the declared
   columns only.
 - **`operate` preview of a Parquet file is held to the operate ceiling.** Preview was
-  exempt from the ceiling as "range reads only", but it reads a Parquet file's first
-  row group whole, and its footer at whatever length the footer claims. Either one
-  past the ceiling is now refused before it is read ("use fetch instead"); smaller
-  files are previewed as before.
+  exempt from the ceiling as "range reads only", but it reads the row groups of a
+  Parquet file's first rows whole, and its footer at whatever length the footer
+  claims. A preview whose footer and row groups together pass the ceiling is now
+  refused before the read that would pass it ("use fetch instead"); smaller files are
+  previewed as before.
 - **`operate` peek profiles a file with an infinity in a numeric column.** DuckDB
   fails a whole `SUMMARIZE` when one column's standard deviation is out of range,
   as it is for any DOUBLE column holding `inf` or values whose squares overflow, so

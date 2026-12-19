@@ -169,26 +169,28 @@ def _json_rows(batch: pa.RecordBatch) -> list[dict]:
 
 
 def _within_ceiling(size: int, what: str) -> None:
-    """Refuse a preview read of ``size`` bytes past the operate ceiling, before it is
-    made. ``operate`` does not gate preview by the file's size, since a preview reads
-    only part of it; this holds that part to the same bound."""
+    """Refuse a preview whose reads would come to ``size`` bytes in all, past the operate
+    ceiling, before the read that would pass it is made. ``operate`` does not gate
+    preview by the file's size, since a preview reads only part of it; this holds the
+    whole of that part, every read counted, to the same bound."""
     ceiling = sourceio.SOURCE_BYTE_CEILING
     if size > ceiling:
         raise OperateNotSupportedError(
-            f"preview reads {what} whole, {size} bytes, over the operate ceiling of "
+            f"preview reads {what}, {size} bytes in all, over the operate ceiling of "
             f"{ceiling}; use fetch instead"
         )
 
 
-def _read_footer(f: IO[bytes]) -> pq.FileMetaData:
-    """The file's footer metadata, read in one request when it lies in the last
-    ``_FOOTER_GUESS`` bytes and in two when not, the second held to the ceiling.
+def _read_footer(f: IO[bytes]) -> tuple[pq.FileMetaData, int]:
+    """The file's footer metadata, and the bytes read to get it: one read of the last
+    ``_FOOTER_GUESS`` bytes (never more than the ceiling), and, for a longer footer, a
+    second read of the part the first missed, made only when the two fit the ceiling.
 
     Read here rather than by ``ParquetFile``, whose first read takes the last 64 KiB,
     and whose second takes whatever length the footer claims: neither was measured
     against anything. A tail that is no Parquet footer is refused by pyarrow."""
     size = f.seek(0, io.SEEK_END)
-    start = max(0, size - _FOOTER_GUESS)
+    start = max(0, size - min(_FOOTER_GUESS, sourceio.SOURCE_BYTE_CEILING))
     f.seek(start)
     tail = f.read(size - start)
     if tail.endswith(_PARQUET_MAGIC):
@@ -196,8 +198,8 @@ def _read_footer(f: IO[bytes]) -> pq.FileMetaData:
         if len(tail) < need <= size:
             _within_ceiling(need, "its footer")
             f.seek(size - need)
-            tail = f.read(need)
-    return pq.read_metadata(pa.BufferReader(tail))
+            tail = f.read(need - len(tail)) + tail
+    return pq.read_metadata(pa.BufferReader(tail)), len(tail)
 
 
 def _first_rows_bytes(meta: pq.FileMetaData, n: int) -> int:
@@ -215,8 +217,12 @@ def _first_rows_bytes(meta: pq.FileMetaData, n: int) -> int:
 
 def _preview_parquet(url: str, n: int) -> dict:
     with sourceio.open_source(url) as f:
-        meta = _read_footer(f)
-        _within_ceiling(_first_rows_bytes(meta, n), "the row groups of its first rows")
+        meta, footer_bytes = _read_footer(f)
+        # One total: the footer already read and the row groups still to read.
+        _within_ceiling(
+            footer_bytes + _first_rows_bytes(meta, n),
+            "its footer and the row groups of its first rows",
+        )
         pf = pq.ParquetFile(f, metadata=meta)
         # An empty Parquet (zero row groups) yields no batches; next() must not raise
         # StopIteration here — asyncio rejects it as a thread-result exception.
