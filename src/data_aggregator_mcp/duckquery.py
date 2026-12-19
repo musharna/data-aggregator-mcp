@@ -1,7 +1,7 @@
 # src/data_aggregator_mcp/duckquery.py
-"""Hardened DuckDB+httpfs engine for operate's head/sql ops.
+"""Hardened DuckDB engine for operate's head/sql/peek ops.
 
-The remote source is read eagerly into an in-memory table named ``data``; all external
+The source, downloaded first by ``sourceio`` when remote, is read eagerly into an in-memory table named ``data``; all external
 access (every filesystem, local or remote) is then disabled and the configuration
 locked, so a user SELECT cannot read local files, reach the network, write, or
 re-enable anything.
@@ -38,6 +38,7 @@ bounds.
 from __future__ import annotations
 
 import asyncio
+import threading
 from collections.abc import Callable
 from typing import Any
 
@@ -52,7 +53,10 @@ DEFAULT_ROW_CAP = 1000
 # arise; the tests that drive each statement are named beside it.
 _PARQUET_READER = "read_parquet"  # test_peek_format_parity_parquet_vs_csv
 _CSV_READER = "read_csv_auto"  # test_peek_format_parity_parquet_vs_csv
-_LOAD_HTTPFS = "INSTALL httpfs; LOAD httpfs;"  # test_user_sql_cannot_reach_the_network
+# NOT run by the engine: every source reaches DuckDB as a local copy, so httpfs reads
+# nothing, and INSTALL downloaded it from extensions.duckdb.org on each host without a
+# cached copy (head/sql/peek failed offline). Kept as the statement the tests name.
+_LOAD_HTTPFS = "INSTALL httpfs; LOAD httpfs;"  # test_head_sql_peek_need_no_httpfs_extension
 # test_local_file_read_rejected, test_user_sql_cannot_reach_the_network_via_any_remote_filesystem
 _LOCKDOWN = ("SET enable_external_access=false;", "SET lock_configuration=true;")
 _SUMMARIZE = "SUMMARIZE data"  # test_peek_parquet_profile_shape_and_null_rate
@@ -109,8 +113,9 @@ _TOOL_LAYER_ENCODED = frozenset(
 _VARCHAR = "VARCHAR"
 # How often a timed-out query's connection is interrupted until its thread ends.
 _INTERRUPT_EVERY_S = 0.05
-# The tasks still stopping a timed-out query; held here so none is garbage-collected
-# before its thread has ended.
+# One task per timed-out query, done when its worker thread has ended; held here so none
+# is garbage-collected before then. The interrupts themselves come from a thread of their
+# own (``_stop``): the loop shutting down cancels these tasks, not the interrupts.
 _STOPPING: set[asyncio.Task] = set()
 
 
@@ -127,12 +132,22 @@ async def _interruptible(fn: Callable[..., dict], *args: Any) -> dict:
     operate's wall-clock limit cancels the await, and a cancelled await does not stop the
     thread it was waiting on: the query ran to its end after the timeout was
     reported. So on cancellation the connection is interrupted until the thread ends. A
-    separate task does that, and the cancellation is not held up for it: an interrupt does
-    not stop a source download in progress, only the work after it, so waiting here would
-    stretch the limit to the length of the download.
+    separate thread does that, and the cancellation is not held up for it: an interrupt
+    does not stop a source download in progress, only the work after it, so waiting here
+    would stretch the limit to the length of the download. A thread, not a task: a task
+    is cancelled when the loop shuts down (the server exiting right after a timeout), and
+    the query then ran to its end, holding up the exit, with nothing to interrupt it.
     """
     cons: list[Any] = []
-    task = asyncio.ensure_future(asyncio.to_thread(fn, *args, cons.append))
+    ended = threading.Event()
+
+    def work() -> dict:
+        try:
+            return fn(*args, cons.append)
+        finally:
+            ended.set()
+
+    task = asyncio.ensure_future(asyncio.to_thread(work))
     try:
         # Not asyncio.shield: from Python 3.14 a cancelled shield logs the inner task's
         # exception itself, so the interrupt was reported however its outcome was taken.
@@ -140,7 +155,9 @@ async def _interruptible(fn: Callable[..., dict], *args: Any) -> dict:
         await asyncio.wait({task})
     except asyncio.CancelledError:
         task.add_done_callback(_discard_outcome)
-        stopping = asyncio.ensure_future(_stop(task, cons))
+        # Not the default executor: its threads may all be busy with the queries to stop.
+        threading.Thread(target=_stop, args=(ended, cons), name="duckquery-stop").start()
+        stopping = asyncio.ensure_future(asyncio.wait({task}))
         _STOPPING.add(stopping)
         stopping.add_done_callback(_STOPPING.discard)
         raise
@@ -154,10 +171,12 @@ def _discard_outcome(task: asyncio.Future) -> None:
         task.exception()
 
 
-async def _stop(task: asyncio.Future, cons: list[Any]) -> None:
-    while not task.done():
+def _stop(ended: threading.Event, cons: list[Any]) -> None:
+    # ``ended``, not the asyncio task: a task's state is set on its loop, so once the loop
+    # has shut down it never reads done.
+    while not ended.is_set():
         _interrupt(cons)
-        await asyncio.wait({task}, timeout=_INTERRUPT_EVERY_S)
+        ended.wait(_INTERRUPT_EVERY_S)
 
 
 def _interrupt(cons: list[Any]) -> None:
@@ -197,7 +216,6 @@ def _connect(url: str, file: str, max_bytes: int, opened: Callable[[Any], None])
     # see, so it is closed here (a refused download, a source DuckDB cannot read).
     try:
         opened(con)  # before the first statement, so every statement can be interrupted
-        con.execute(_LOAD_HTTPFS)
         # Eager read FIRST (both filesystems still enabled), then lock them down. See the
         # module docstring: a CREATE VIEW would be evaluated lazily after the lock and
         # would block the legit source read too, so we materialize a TABLE here.

@@ -483,11 +483,6 @@ async def test_operate_schema_and_preview_read_the_record_file(httpx_mock) -> No
 
 
 @pytest.mark.skipif(not operate.OPERATE_AVAILABLE, reason="needs the [operate] extra")
-@pytest.mark.xfail(
-    strict=True,
-    reason="operate head/sql/peek run INSTALL httpfs before reading a local copy, so they "
-    "fail on a host that cannot download DuckDB extensions",
-)
 async def test_operate_head_and_sql_work_without_the_duckdb_extension_repository(
     httpx_mock, monkeypatch, tmp_path
 ) -> None:
