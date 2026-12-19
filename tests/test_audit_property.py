@@ -439,11 +439,6 @@ def test_dedup_folds_every_doi_spelling_the_other_modules_fold(spelling: str) ->
     assert _mirror.dedup_by_deposit([_CONCEPT, _linked(spelling + _DOI)]) == [_CONCEPT]
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="relate._norm leaves the 'info:doi/' spelling router.resolve accepts, so relate "
-    "misses a link between a record and that DOI",
-)
 def test_relate_folds_the_info_doi_spelling_resolve_accepts() -> None:
     assert router._strip_doi_scheme("info:doi/" + _DOI) == _DOI
     assert relate._norm("https://doi.org/" + _DOI) == _DOI  # control

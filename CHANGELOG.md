@@ -51,6 +51,10 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **`relate` joins a link written as `info:doi/10.x`.** `resolve` accepts that
+  spelling of a DOI, but `relate` kept it as written, so a record linking to a DOI
+  in that form got no `explicit_link` hint to the record holding that DOI. `relate`
+  now reads it as the bare DOI, as it already read `doi:` and `https://doi.org/`.
 - **DataONE applies the organism, disease, tissue, chemical and assay filters.** The
   router sends DataONE the expanded query `(q) AND ("a" OR "b")`, but the adapter
   escaped every parenthesis and quote in it, so Solr read the synonyms as loose words
