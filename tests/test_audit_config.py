@@ -49,6 +49,7 @@ from data_aggregator_mcp import (
 )
 from data_aggregator_mcp._cache import MISS, TTLCache
 from data_aggregator_mcp.errors import (
+    AuthRequiredError,
     DataAggregatorError,
     OperateNotSupportedError,
     ValidationError,
@@ -343,6 +344,22 @@ def test_data_gov_key_selects_the_gateway_and_an_empty_key_the_keyless_catalog(
     )
 
 
+def test_data_gov_key_line_ending_is_dropped_and_an_unsendable_key_refused_unquoted(
+    monkeypatch,
+) -> None:
+    gateway = ("https://api.gsa.gov/technology/datagov/v4", "/dataset/")
+    # Positive control: surrounding whitespace (a .env line ending) is not part of the key.
+    monkeypatch.setenv("DATA_GOV_API_KEY", " k-123\r\n")
+    assert datagov._api() == (*gateway, {"Accept": "application/json", "X-Api-Key": "k-123"})
+    monkeypatch.setenv("DATA_GOV_API_KEY", " \r\n")  # nothing but whitespace: no key
+    assert datagov._api()[0] == "https://catalog.data.gov"
+    for bad in ("k-1 23", "k-1\x7f23", "k-1\t23", "k-é23"):
+        monkeypatch.setenv("DATA_GOV_API_KEY", bad)
+        with pytest.raises(AuthRequiredError, match="DATA_GOV_API_KEY") as caught:
+            datagov._api()
+        assert "23" not in str(caught.value), bad
+
+
 class _DataGov(http.server.BaseHTTPRequestHandler):
     """A data.gov search endpoint that records the key each request carried."""
 
@@ -380,12 +397,6 @@ def data_gov_gateway(monkeypatch) -> Iterator[list[str | None]]:
 _DG_SECRET = "dg-SECRET-0123456789"
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="datagov._api sends DATA_GOV_API_KEY unvalidated: a CRLF .env key is retried "
-    "as an outage and the error text returned to the caller quotes the key",
-)
 @pytest.mark.parametrize("tail", ["\r", " "])
 async def test_a_data_gov_key_with_trailing_whitespace_never_reaches_an_error_message(
     data_gov_gateway, sleeps, monkeypatch, caplog, tail: str
@@ -409,12 +420,6 @@ async def test_a_data_gov_key_with_trailing_whitespace_never_reaches_an_error_me
     assert sleeps == []
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="datagov._api sends a non-ASCII DATA_GOV_API_KEY as is: search raises a bare "
-    "UnicodeEncodeError instead of a DataAggregatorError",
-)
 async def test_a_non_ascii_data_gov_key_fails_as_a_server_error(
     data_gov_gateway, sleeps, monkeypatch
 ) -> None:
