@@ -105,23 +105,28 @@ def _skipped(why: str) -> tuple[None, str]:
     return None, why
 
 
-def _parse_object(content: object) -> tuple[dict[str, Any] | None, str | None]:
+def _parse_object(
+    content: object, redact: Mapping[str, str] | None = None
+) -> tuple[dict[str, Any] | None, str | None]:
     """The message content parsed as a JSON object and None, or None and why (logged)
-    it is not one."""
+    it is not one. The reason quotes the content with ``redact`` applied before the cut
+    (``_http.excerpt``): a model can echo the key into its answer, as an endpoint can."""
     if not isinstance(content, str):
-        return _skipped(f"the message content is not text: {content!r:.200}")
+        return _skipped(f"the message content is not text: {_http.excerpt(repr(content), redact)}")
     try:
         parsed = json.loads(content)
     # RecursionError: deeply nested JSON exhausts the parser's stack.
     except (ValueError, RecursionError):
-        return _not_an_object(content)
+        return _not_an_object(content, redact)
     if not isinstance(parsed, dict):
-        return _not_an_object(content)
+        return _not_an_object(content, redact)
     return parsed, None
 
 
-def _not_an_object(content: str) -> tuple[None, str]:
-    return _skipped(f"the message content is not a JSON object: {content!r:.200}")
+def _not_an_object(content: str, redact: Mapping[str, str] | None) -> tuple[None, str]:
+    return _skipped(
+        f"the message content is not a JSON object: {_http.excerpt(repr(content), redact)}"
+    )
 
 
 async def complete_json(
@@ -149,8 +154,8 @@ async def complete_json(
     headers = dict(_JSON_CONTENT)
     if key:
         headers[_AUTHORIZATION] = f"Bearer {key}"
-    # An error quotes the answer, which an endpoint may echo the key into: _http and the
-    # check redact it before cutting the quote to length.
+    # An error quotes the answer, which an endpoint may echo the key into: _http, the
+    # check and _parse_object redact it before cutting the quote to length.
     redact = {key: "<LLM_API_KEY>"} if key else None
     payload = json.dumps(
         {
@@ -181,4 +186,4 @@ async def complete_json(
     except DataAggregatorError as exc:
         # _http and the check redacted the key from every excerpt before cutting it.
         return _skipped(str(exc))
-    return _parse_object(body["choices"][0]["message"].get("content"))
+    return _parse_object(body["choices"][0]["message"].get("content"), redact)

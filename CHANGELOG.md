@@ -906,6 +906,12 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Security
 
+- **An LLM answer that is not a JSON object no longer quotes `LLM_API_KEY`.** When
+  the model's message was not a JSON object (or not text), the warning logged for it
+  and the reason `search` returns in `errors.understand` / `errors.multi_query` quoted
+  the message as written: a model that echoed the key put it in both. The key is now
+  replaced by `<LLM_API_KEY>` before the quote is cut to length, as it already was for
+  an error answer.
 - **An LLM or embedding answer in no declared charset is no longer quoted whole.**
   A 200 answer that was not UTF-8 and named no charset was reported with the
   decoder's own error, which carries every byte of the answer: the warning logged
