@@ -51,6 +51,10 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **A missing local `operate` source is `NotFoundError`, as an HTTP 404 is.** With
+  `DATA_AGGREGATOR_MCP_ALLOW_FILE_URLS=1`, a record whose `file://` source was gone
+  raised the OS's raw `FileNotFoundError` from every op, not one of the server's
+  typed errors. It now reads `[NotFoundError] operate source → no such file (<path>)`.
 - **DataONE applies the organism, disease, tissue, chemical and assay filters.** The
   router sends DataONE the expanded query `(q) AND ("a" OR "b")`, but the adapter
   escaped every parenthesis and quote in it, so Solr read the synonyms as loose words
