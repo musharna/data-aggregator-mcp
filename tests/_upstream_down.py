@@ -13,6 +13,9 @@ test whatever it saw.
 With ``DATA_AGGREGATOR_MCP_DOWN_FILE`` set, the skipped tests and their reasons are
 written there as JSON for ``scripts/live_verdict.py``, which fails the run when a test
 has been down for several runs in a row: a host that is gone for good still turns it red.
+Beside it, at the same path with the suffix ``.not-run.json``, goes the list of live tests
+the session collected and never ran (a deadline or ``-x`` stopped it first). Absent from
+the down file, such a test was not asked, so its streak is kept, not dropped.
 """
 
 from __future__ import annotations
@@ -30,6 +33,7 @@ DOWN_FILE_ENV = "DATA_AGGREGATOR_MCP_DOWN_FILE"
 _LIVE_ENV = "DATA_AGGREGATOR_MCP_LIVE"
 _SEEN = pytest.StashKey[list[str]]()
 _DOWN = pytest.StashKey[dict[str, str]]()
+_RAN = pytest.StashKey[set[str]]()
 
 
 def _is_live(item: pytest.Item) -> bool:
@@ -61,6 +65,7 @@ def _record_down_upstreams(request: pytest.FixtureRequest, monkeypatch: pytest.M
 @pytest.hookimpl(wrapper=True)
 def pytest_runtest_makereport(item: pytest.Item, call: pytest.CallInfo[None]):
     report = yield
+    item.config.stash.setdefault(_RAN, set()).add(item.nodeid)
     if report.failed and call.when in ("setup", "call") and _is_live(item):
         raised = call.excinfo.value if call.excinfo else None
         raw = [repr(raised)] if isinstance(raised, httpx.TransportError) else []
@@ -76,5 +81,9 @@ def pytest_runtest_makereport(item: pytest.Item, call: pytest.CallInfo[None]):
 def pytest_sessionfinish(session: pytest.Session) -> None:
     path = os.environ.get(DOWN_FILE_ENV)
     if path:
+        ran = session.config.stash.get(_RAN, set())
+        not_run = sorted(i.nodeid for i in session.items if _is_live(i) and i.nodeid not in ran)
+        # Written before the down file, so a down file on disk always has its list beside it.
+        Path(path).with_suffix(".not-run.json").write_text(json.dumps(not_run, indent=1) + "\n")
         down = session.config.stash.get(_DOWN, {})
         Path(path).write_text(json.dumps(down, indent=1, sort_keys=True) + "\n")

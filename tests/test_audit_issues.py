@@ -141,13 +141,6 @@ def test_a_night_stopped_by_its_deadline_never_asks_the_test_after_it(
     assert json.loads(out2.read_text()) == {_B: {"runs": 1, "reason": _B_REASON}}
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "live_verdict.streaks drops the streak of a test the deadline stopped before it "
-        "ran, so a host down 3 nights it was asked stays green"
-    ),
-)
 def test_a_night_stopped_by_its_deadline_keeps_the_streak_of_a_test_it_never_reached(
     pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch
 ) -> None:
