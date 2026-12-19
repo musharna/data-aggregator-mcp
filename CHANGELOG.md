@@ -51,6 +51,10 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **`operate` refuses `columns` given as a bare string.** `columns="id"` was
+  projected one character at a time, so a file with columns `i` and `d` answered
+  with those instead of `id`. A `columns` that is not a list of names now raises a
+  `ValidationError` before the record is resolved.
 - **DataONE applies the organism, disease, tissue, chemical and assay filters.** The
   router sends DataONE the expanded query `(q) AND ("a" OR "b")`, but the adapter
   escaped every parenthesis and quote in it, so Solr read the synonyms as loose words
