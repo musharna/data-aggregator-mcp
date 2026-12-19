@@ -397,14 +397,6 @@ def test_cursor_refuses_json_nested_past_the_parser_stack():
     assert _cursor.decode(_cursor.encode(_VALID_CURSOR))["size"] == 10
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=pytest.fail.Exception,
-    reason=(
-        "_cursor.decode bounds 'size' only below: a crafted cursor with size=100000 is "
-        "accepted, bypassing the search tool's maximum of 50"
-    ),
-)
 def test_cursor_refuses_a_page_size_no_search_can_mint():
     assert _cursor.decode(_token({**_VALID_CURSOR, "size": 50}))["size"] == 50
     with pytest.raises(ValidationError, match="size"):

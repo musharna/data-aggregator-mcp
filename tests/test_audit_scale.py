@@ -124,11 +124,6 @@ def test_balance_query_work_is_linear_in_quotes(monkeypatch) -> None:
 # --- _cursor.decode: a continuation cannot ask for more than a search can ------------
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="_cursor.decode accepts any positive size, so a crafted cursor pages past "
-    "the search tool's 50-hit maximum (a size=10**6 cursor returned 586 hits on one page)",
-)
 def test_cursor_size_is_capped_at_the_search_maximum() -> None:
     def token(size: int) -> str:
         return _cursor.encode({"q": "x", "size": size, "offsets": {}})
