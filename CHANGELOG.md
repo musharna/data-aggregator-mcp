@@ -906,6 +906,11 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Security
 
+- **A failed NCBI ID Converter lookup no longer quotes the contact email.** idconv
+  echoes the query it was asked, `NCBI_EMAIL` (or `UNPAYWALL_EMAIL`) included, in its
+  answer; when that answer held no record, the `idconv failed` warning and the reason
+  returned beside the empty identifiers quoted it unredacted. Every quote of an idconv
+  answer now shows `<contact email>` in its place.
 - **An LLM or embedding answer in no declared charset is no longer quoted whole.**
   A 200 answer that was not UTF-8 and named no charset was reported with the
   decoder's own error, which carries every byte of the answer: the warning logged
