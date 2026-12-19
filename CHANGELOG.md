@@ -51,6 +51,17 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **A `DATA_GOV_API_KEY` with a line ending works, and a malformed one is refused
+  without being quoted.** A key copied from a `.env` or secrets file with a trailing
+  `\r`, `\n` or space made every data.gov call fail after three tries as "unreachable",
+  with the key in the error text and the server log; a non-ASCII key raised a bare
+  `UnicodeEncodeError`. Surrounding whitespace is now dropped, and a key holding any
+  other character an HTTP header cannot carry fails at once with `AuthRequiredError`,
+  which names the variable but not the key.
+- **A data.gov search stops when a page adds no new record.** The cursor walk went on
+  while each page carried an `after` cursor, so a catalog that kept serving the same
+  records under fresh cursors was asked again and again for a page past its end. A
+  page that adds nothing now ends the walk, as an empty page did.
 - **DataONE applies the organism, disease, tissue, chemical and assay filters.** The
   router sends DataONE the expanded query `(q) AND ("a" OR "b")`, but the adapter
   escaped every parenthesis and quote in it, so Solr read the synonyms as loose words
