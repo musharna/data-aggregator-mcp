@@ -51,6 +51,9 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **A CELLxGENE collection whose `published_year` is `true` keeps its real year.**
+  The year was read as `1`, because a JSON boolean passed the integer check; it now
+  falls back to the collection's `published_at` date, as any other non-integer does.
 - **A quoted phrase holding an escaped quote is sent as written.** The plural
   rewrite for DataCite, Zenodo, UniProt, BioStudies, OmicsDI and NGDC ended a phrase
   at the first quote, even a backslash-escaped one, so `"snow \" leopard"` went
