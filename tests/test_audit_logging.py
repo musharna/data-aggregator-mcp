@@ -250,11 +250,6 @@ def _idconv_request_echo(email: str) -> str:
     return f"ids=10.9/x;format=json;tool={idconv.TOOL};email={email}"
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="idconv's echoed 'request' (holding NCBI_EMAIL) is quoted unredacted by "
-    "_check_records into the 'idconv failed' warning and the returned reason",
-)
 async def test_an_idconv_failure_quoting_its_request_does_not_log_the_email(
     httpx_mock: HTTPXMock,
     monkeypatch: pytest.MonkeyPatch,

@@ -1095,6 +1095,11 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Security
 
+- **A failed NCBI ID Converter lookup no longer quotes the contact email.** idconv
+  echoes the query it was asked, `NCBI_EMAIL` (or `UNPAYWALL_EMAIL`) included, in its
+  answer; when that answer held no record, the `idconv failed` warning and the reason
+  returned beside the empty identifiers quoted it unredacted. Every quote of an idconv
+  answer now shows `<contact email>` in its place.
 - **A cursor cannot ask for a page larger than a search can.** `search` takes a
   `size` of 1 to 50, but a continuation read its size from the cursor, which is not
   signed and was checked only to be positive: an edited cursor with `size` 1,000,000
