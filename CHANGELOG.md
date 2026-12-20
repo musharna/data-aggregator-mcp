@@ -51,6 +51,12 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **The server imports from a checkout with CRLF line endings.** Git for Windows
+  checks text out with CRLF by default (`core.autocrlf=true`), and the skills loader
+  looked for `---` lines ending in a bare `\n`, so an editable install from such a
+  checkout raised `SkillError` on `import data_aggregator_mcp.server`. A `SKILL.md`
+  with CRLF endings now reads to the same frontmatter as the LF one; its served bytes
+  and digest are still the file's own.
 - **`operate` refuses `columns` given as a bare string.** `columns="id"` was
   projected one character at a time, so a file with columns `i` and `d` answered
   with those instead of `id`. A `columns` that is not a list of names now raises a
