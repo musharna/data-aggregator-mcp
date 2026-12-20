@@ -51,6 +51,10 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **A missing local `operate` source is `NotFoundError`, as an HTTP 404 is.** With
+  `DATA_AGGREGATOR_MCP_ALLOW_FILE_URLS=1`, a record whose `file://` source was gone
+  raised the OS's raw `FileNotFoundError` from every op, not one of the server's
+  typed errors. It now reads `[NotFoundError] operate source → no such file (<path>)`.
 - **A zero date (`0000-00-00`) is no year.** MassIVE's `create_time` (and any
   upstream date read through the shared year parser) can hold the JDBC/MySQL zero
   date, which was read as year 0. Such a record then passed `published_before`, and
