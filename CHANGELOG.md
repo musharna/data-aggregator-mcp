@@ -51,6 +51,14 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **A MassIVE search cut off by the search deadline no longer breaks or logs from
+  another.** Two searches asking MassIVE the same word's count shared one request,
+  run on the first search's HTTP client: when that search was cut off and its client
+  closed (the search CLI, a call with no serve session), the other search's retry
+  failed with "client has been closed". A shared request is now shared only by
+  searches on its client. On Python 3.14 a cut-off search also made asyncio log
+  "exception in shielded future" with a traceback on stderr when the shared request
+  later failed, though the search still waiting was told; that log is gone.
 - **A BioStudies study nested deeply in subsections resolves with its files.** The
   walk over a study's subsections took one Python frame per level, so a study nested
   about 1,500 subsections deep failed `resolve` with a bare `RecursionError`. It is
