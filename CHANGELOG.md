@@ -51,6 +51,15 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **RO-Crate and run-crate exports name the right DOI and the right file.** The
+  crates wrote a record's DOI into its `https://doi.org/` identifier raw, so a DOI
+  holding `#` or `?` (SICI DOIs do) published an IRI naming a shorter DOI; the DOI is
+  now percent-encoded as in every DOI request (`(`, `)`, `;` and `:` too, so such a
+  DOI's identifier is spelled `%28SICI%29...`; it resolves to the same DOI). A file
+  with no download URL had its raw name as its `@id`, so `my data#1.csv` read as the
+  file `my data` with a fragment; its `@id` is now the percent-encoded name
+  (`my%20data%231.csv`), the relative path RO-Crate 1.1 asks for. A DOI or file name
+  of letters, digits, `.`, `-`, `_` and `/` is written as before.
 - **`dataresource://` reads say why they were refused.** A read of a URI the server
   does not serve, or of a record the upstream does not hold, reached the client as
   JSON-RPC `-32603` "Internal server error": mcp 2.x blanks every handler exception

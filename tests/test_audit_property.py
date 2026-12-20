@@ -492,16 +492,11 @@ def _run_crate_identifier(doi: str) -> str:
     return next(e for e in graph if e["@id"] == "#hit-0")["identifier"]
 
 
-_RAW_DOI_IRI = pytest.mark.xfail(
-    strict=True,
-    reason="exports build https://doi.org/{doi} raw (not via _http.doi_path), so a DOI "
-    "holding '#' or '?' names a different DOI in the published IRI",
-)
 _EXPORTS = [
     pytest.param(_croissant_identifier, id="croissant.identifier"),
     pytest.param(_croissant_derived, id="croissant.wasDerivedFrom"),
-    pytest.param(_ro_crate_identifier, id="ro_crate.identifier", marks=_RAW_DOI_IRI),
-    pytest.param(_run_crate_identifier, id="run_crate.identifier", marks=_RAW_DOI_IRI),
+    pytest.param(_ro_crate_identifier, id="ro_crate.identifier"),
+    pytest.param(_run_crate_identifier, id="run_crate.identifier"),
 ]
 
 
