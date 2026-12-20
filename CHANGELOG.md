@@ -51,6 +51,10 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **`operate` refuses `columns` given as a bare string.** `columns="id"` was
+  projected one character at a time, so a file with columns `i` and `d` answered
+  with those instead of `id`. A `columns` that is not a list of names now raises a
+  `ValidationError` before the record is resolved.
 - **A MassIVE search cut off by the search deadline no longer breaks or logs from
   another.** Two searches asking MassIVE the same word's count shared one request,
   run on the first search's HTTP client: when that search was cut off and its client
