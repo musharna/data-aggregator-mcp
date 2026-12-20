@@ -119,8 +119,9 @@ def _run_search(module: Any, body: Any, query: str = "coral reef", **headers: st
 @_FUZZ
 @given(st.from_regex(r"[0-9]{4}[\s\S]{0,12}", fullmatch=True))
 def test_year_from_reads_the_leading_ascii_year(value: str) -> None:
-    assert models.year_from(value) == int(value[:4])
-    assert models.year_from(None, "", value) == int(value[:4])  # the first that has one
+    year = int(value[:4]) or None  # 0000, the zero date's year, is no year
+    assert models.year_from(value) == year
+    assert models.year_from(None, "", value) == year  # the first that has one
     assert omics._year_from(value) == int(value[:4])
 
 

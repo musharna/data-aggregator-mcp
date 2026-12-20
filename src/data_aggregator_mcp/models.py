@@ -482,9 +482,11 @@ def year_from(*vals: str | None) -> int | None:
     """First 4-digit leading year among a series of date-ish strings, or None. Shared by
     adapters whose upstreams return ISO-ish date strings (dataone/gbif/datagov/nasacmr).
     ``isdecimal``, not ``isdigit``: the digits ``int`` reads (``isdigit`` also holds for
-    superscripts, which ``int`` refuses)."""
+    superscripts, which ``int`` refuses). Year ``0000`` is the JDBC/MySQL zero date
+    ("0000-00-00"), a placeholder for "no date", not a year: it yields no year, and the
+    next value is consulted."""
     for v in vals:
-        if v and isinstance(v, str) and len(v) >= 4 and v[:4].isdecimal():
+        if v and isinstance(v, str) and len(v) >= 4 and v[:4].isdecimal() and int(v[:4]):
             return int(v[:4])
     return None
 
