@@ -51,6 +51,27 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **A whole number sent as a float is taken as the integer.** JSON Schema's
+  `integer` accepts `2.0`, and a client that writes numbers as floats sends exactly
+  that, but `search(size=2.0)` was refused ("size must be a positive integer") and
+  `operate(n=5.0)` likewise. Every argument a tool's schema declares `integer` now
+  reaches the tool as one.
+- **A NaN or infinity in a tool's result is JSON in both channels.** The text block
+  carried a bare `NaN`/`Infinity`, which no strict JSON reader accepts, while the
+  structured content sent `null`; both now send `null`.
+- **Ctrl-C stops an idle stdio server.** SIGINT cancelled the serve loop, which then
+  waited on the SDK's stdin reader until the client sent another line or closed
+  stdin. The server now reads stdin itself, stops at once, and exits with status 130
+  and no traceback; fd 0 still points at the null device while it serves.
+- **`data-aggregator-mcp search ... | head` no longer ends in a traceback.** When the
+  reader leaves first, the CLI exits 1 without a `BrokenPipeError`.
+- **`--port` out of range is a usage error naming `--port`.** `--port 70000` exits 2
+  with `argument --port: 70000 is out of range ...` from argparse.
+- **The HTTP server prints its startup line.** The bind address, allowed hosts and
+  DNS-rebinding state were logged at INFO with nothing set up to show it; a serve run
+  now sends the package's own INFO and above to stderr (httpx's request lines, which
+  can carry API keys, stay hidden).
+- **`data-aggregator-mcp --help` lists the `search` subcommand.**
 - **`fetch(extract=true)` no longer replaces the record's own files.** Members were
   written straight into the record directory, so an archive's `README.md` replaced
   the verified `README.md` beside it (and a resumed fetch then downloaded it again on

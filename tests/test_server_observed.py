@@ -241,9 +241,11 @@ def test_search_help_documents_every_flag(capsys, monkeypatch) -> None:
 
 async def test_serve_runs_the_server_on_the_stdio_streams_inside_a_session(monkeypatch) -> None:
     ran: list[tuple] = []
+    given: list[object] = []
 
     @contextlib.asynccontextmanager
-    async def fake_stdio():
+    async def fake_stdio(stdin=None):
+        given.append(stdin)
         yield ("read-stream", "write-stream")
 
     async def fake_run(read, write, options):
@@ -255,6 +257,8 @@ async def test_serve_runs_the_server_on_the_stdio_streams_inside_a_session(monke
     await server._serve()
     assert ran == [("read-stream", "write-stream", "init-options", True)]
     assert server._SHARED_CLIENT is None
+    # stdin is the server's own cancellable reader, not the SDK's thread-bound one.
+    assert len(given) == 1 and isinstance(given[0], server._StdinLines)
 
 
 # --- _dispatch: which client and which arguments reach each handler -----------------

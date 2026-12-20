@@ -452,13 +452,6 @@ server.main(["search", "rna"])
 """
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "server._run_search_cli writes its JSON with no BrokenPipeError handling: piped "
-        "into a reader that has exited (`| head`), the CLI dies with a Python traceback"
-    ),
-)
 def test_the_search_cli_into_a_closed_pipe_exits_without_a_traceback() -> None:
     """``data-aggregator-mcp search q | head -c1``: the reader leaves before the writer
     is done. Real process, real pipe; only the upstream answer is stubbed (no network)."""
@@ -526,14 +519,6 @@ def _exit_code(proc: subprocess.Popen, within: float) -> int | None:
         return None
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "the stdio server ignores SIGINT while the client is idle: the cancelled serve "
-        "loop waits on the SDK's stdin reader thread, so it exits only when another line "
-        "or EOF arrives on stdin"
-    ),
-)
 def test_the_stdio_server_stops_on_sigint_while_its_client_is_idle() -> None:
     """Ctrl-C on ``data-aggregator-mcp`` run from a terminal, or SIGINT from a client.
     ``asyncio.run`` turns the signal into a cancellation of the serve task, but the

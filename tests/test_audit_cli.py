@@ -247,11 +247,6 @@ def test_http_serve_reports_a_busy_port_on_stderr_without_a_traceback() -> None:
     assert "Traceback" not in proc.stderr
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="--port accepts any int: 70000 or -1 passes argparse and crashes uvicorn's bind "
-    "with an OverflowError traceback (exit 1) instead of a usage error",
-)
 def test_an_out_of_range_port_is_a_usage_error() -> None:
     # Positive control: a non-integer port is already refused by argparse.
     bad_type = _cli("--transport", "http", "--port", "abc")
@@ -268,10 +263,6 @@ def test_an_out_of_range_port_is_a_usage_error() -> None:
     assert [s[:4] for s in seen] == [("70000", 2, False, True), ("-1", 2, False, True)], seen
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="top-level --help never mentions the `search` subcommand main() accepts",
-)
 def test_top_level_help_names_the_search_subcommand(capsys) -> None:
     # Positive control: the subcommand exists and documents itself.
     assert _exit_code(["search", "--help"]) == 0

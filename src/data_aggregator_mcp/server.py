@@ -1,4 +1,4 @@
-"""MCP server — exposes search/resolve/fetch/list_sources over stdio or HTTP.
+"""MCP server — exposes search/resolve/fetch/operate/relate/list_sources over stdio or HTTP.
 
 Transport is chosen at the CLI: bare invocation serves stdio (unchanged),
 ``--transport http`` serves streamable HTTP via ``http_transport``. Both share
@@ -23,11 +23,13 @@ import contextlib
 import functools
 import json
 import logging
+import os
 import re
 import sys
-from collections.abc import AsyncGenerator
+import threading
+from collections.abc import AsyncGenerator, Iterator
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, cast
 
 import httpx
 import jsonschema
@@ -389,9 +391,33 @@ def _jsonable(result: dict[str, Any]) -> dict[str, Any]:
     the whole call over one cell. These are encoded as pydantic encodes them, which is
     how the SDK puts ``structuredContent`` on the wire: ISO 8601 dates and times, a
     ``Decimal`` as its exact digits, binary as base64. A type pydantic has no encoding
-    for becomes its ``str`` rather than failing the page. Floats pass as they are.
+    for becomes its ``str`` rather than failing the page. A finite float passes as it
+    is; NaN and ±Infinity have no JSON form and become null, which is what pydantic
+    writes for them in ``structuredContent`` (``json.dumps`` wrote bare ``NaN`` into
+    the text block, which no strict JSON reader accepts).
     """
-    return to_jsonable_python(result, fallback=str, bytes_mode="base64")
+    return to_jsonable_python(result, fallback=str, bytes_mode="base64", inf_nan_mode="null")
+
+
+def _as_declared_ints(value: Any, schema: dict[str, Any]) -> Any:
+    """``value`` with each integral float the schema declares ``integer`` made an int.
+
+    JSON Schema's ``integer`` is a mathematical integer, so ``jsonschema`` accepts
+    ``2.0`` for it, and a client that serializes numbers as floats sends exactly that.
+    The handlers behind the schema take Python ints (a slice, a range, an ``n`` check),
+    so an argument the schema has accepted reaches them in the type it declared.
+    """
+    kind = schema.get("type")
+    declared_int = kind == "integer" or (isinstance(kind, list) and "integer" in kind)
+    if declared_int and isinstance(value, float) and value.is_integer():
+        return int(value)
+    props = schema.get("properties")
+    if isinstance(value, dict) and isinstance(props, dict):
+        return {k: _as_declared_ints(v, props[k]) if k in props else v for k, v in value.items()}
+    items = schema.get("items")
+    if isinstance(value, list) and isinstance(items, dict):
+        return [_as_declared_ints(v, items) for v in value]
+    return value
 
 
 async def _call_tool(
@@ -420,6 +446,7 @@ async def _call_tool(
             jsonschema.validate(instance=arguments, schema=tool.input_schema)
         except jsonschema.ValidationError as e:
             return _error_result(f"Input validation error: {e.message}")
+        arguments = _as_declared_ints(arguments, tool.input_schema)
         result = await _dispatch(name, arguments, ctx)
         if not isinstance(result, dict):
             return _error_result(f"Unexpected return type from tool: {type(result).__name__}")
@@ -455,9 +482,103 @@ server: Server = Server(
 _SKILLS.register(server)
 
 
+@contextlib.contextmanager
+def _claimed_stdin() -> Iterator[int]:
+    """The wire's stdin on a private descriptor, with fd 0 on the null device meanwhile.
+
+    The SDK's ``stdio_server`` makes this claim when it opens stdin itself, so handlers
+    and child processes read EOF instead of eating protocol lines; it skips the claim for
+    a stdin handed to it, so ``_serve`` makes it here. The private descriptor is never
+    closed: the reader thread may still be blocked on it after the server stops.
+    """
+    private = os.dup(0)  # not inheritable (PEP 446)
+    null = os.open(os.devnull, os.O_RDONLY)
+    try:
+        os.dup2(null, 0)
+    finally:
+        os.close(null)
+    try:
+        yield private
+    finally:
+        os.dup2(private, 0)
+
+
+class _StdinLines:
+    """Lines of the wire's stdin as an async iterator whose wait can be cancelled.
+
+    The SDK reads stdin with ``anyio.wrap_file``: a blocking ``readline`` in an AnyIO
+    worker thread that a cancellation waits for, so SIGINT (Ctrl-C, or a client stopping
+    its child) cancelled the serve loop and then hung until stdin yielded another line or
+    EOF. Here one daemon thread reads a line each time one is asked for, and the awaiting
+    side is a plain future: cancelling it ends the serve loop at once, and the thread,
+    still blocked on its read, does not hold up the interpreter's exit.
+    """
+
+    def __init__(self, fd: int) -> None:
+        self._loop = asyncio.get_running_loop()
+        # closefd=False: the descriptor outlives this reader (see _claimed_stdin).
+        self._file = open(fd, encoding="utf-8", errors="replace", closefd=False)  # noqa: SIM115
+        self._asked = threading.Semaphore(0)
+        self._stopped = False
+        self._pending: asyncio.Future[str] | None = None
+        threading.Thread(target=self._read, name="stdin reader", daemon=True).start()
+
+    def stop(self) -> None:
+        """No more lines are wanted: a thread waiting to be asked returns now, one blocked
+        on a read returns once the read does; nothing it reads reaches the server."""
+        self._stopped = True
+        self._asked.release()
+
+    def _read(self) -> None:
+        while True:
+            self._asked.acquire()
+            if self._stopped:
+                return
+            error: Exception | None = None
+            try:
+                line = self._file.readline()
+            except Exception as exc:  # noqa: BLE001 - raised on the awaiting side instead
+                line, error = "", exc
+            try:
+                self._loop.call_soon_threadsafe(self._deliver, line, error)
+            except RuntimeError:  # the loop has closed: the server has stopped
+                return
+            if error is not None or not line:
+                return
+
+    def _deliver(self, line: str, error: Exception | None) -> None:
+        pending = self._pending
+        if pending is None or pending.done():  # its awaiter was cancelled
+            return
+        if error is not None:
+            pending.set_exception(error)
+        else:
+            pending.set_result(line)
+
+    def __aiter__(self) -> _StdinLines:
+        return self
+
+    async def __anext__(self) -> str:
+        self._pending = self._loop.create_future()
+        self._asked.release()
+        line = await self._pending
+        if not line:
+            raise StopAsyncIteration
+        return line
+
+
 async def _serve() -> None:
-    async with shared_http_client(), stdio_server() as (read_stream, write_stream):
-        await server.run(read_stream, write_stream, server.create_initialization_options())
+    with _claimed_stdin() as wire:
+        lines = _StdinLines(wire)
+        try:
+            # The SDK only iterates its stdin with ``async for``.
+            async with (
+                shared_http_client(),
+                stdio_server(stdin=cast(Any, lines)) as (read_stream, write_stream),
+            ):
+                await server.run(read_stream, write_stream, server.create_initialization_options())
+        finally:
+            lines.stop()
 
 
 _SOURCE_NAMES = frozenset(s["name"] for s in _SOURCES)
@@ -519,15 +640,73 @@ def _run_search_cli(argv: list[str]) -> None:
     if any(_is_source_failure(key) for key in errors) and not results:
         print("data-aggregator-mcp search: every source failed", file=sys.stderr)
         raise SystemExit(1)
-    json.dump(results, sys.stdout)
-    sys.stdout.write("\n")
+    try:
+        json.dump(results, sys.stdout)
+        sys.stdout.write("\n")
+        sys.stdout.flush()
+    except BrokenPipeError:
+        # The reader has gone (``| head``): nothing more can reach it. Point fd 1 at the
+        # null device so the interpreter's own flush at exit does not raise it again.
+        devnull = os.open(os.devnull, os.O_WRONLY)
+        os.dup2(devnull, sys.stdout.fileno())
+        os.close(devnull)
+        raise SystemExit(1) from None
+
+
+def _tcp_port(value: str) -> int:
+    """``--port``: an int a TCP socket can bind, refused by argparse so the message names
+    the flag. Out of range, it reached the transport, whose refusal could not name it."""
+    try:
+        port = int(value)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"invalid int value: {value!r}") from None
+    if not 0 <= port <= 65535:
+        raise argparse.ArgumentTypeError(
+            f"port {port} is out of range: a TCP port is 0 to 65535 "
+            "(0 has the system pick a free one)"
+        )
+    return port
+
+
+@contextlib.contextmanager
+def _package_log_to_stderr() -> Iterator[None]:
+    """While serving, the package's own INFO and above go to stderr.
+
+    Nothing configured logging, so only WARNING and above reached stderr (Python's
+    last-resort handler) and ``serve_http``'s startup line (bind address, allowed hosts,
+    DNS-rebinding state) was never printed. Only this package's logger is raised: httpx
+    logs every request URL at INFO, and NCBI's key and the contact email ride in them.
+    """
+    package = logging.getLogger("data_aggregator_mcp")
+    handler = logging.StreamHandler(sys.stderr)
+    level = package.level
+    package.addHandler(handler)
+    package.setLevel(logging.INFO)
+    try:
+        yield
+    finally:
+        package.removeHandler(handler)
+        package.setLevel(level)
+
+
+# main() hands `search` to its own parser before this one runs, so argparse cannot list
+# it as a subcommand; the epilog does.
+_SUBCOMMANDS_HELP = """\
+subcommands:
+  search QUERY          search every source once and print the hits as JSON;
+                        see `data-aggregator-mcp search --help`
+"""
 
 
 def _run_serve_cli(argv: list[str]) -> None:
     """Parse transport flags and serve. Bare invocation keeps serving stdio."""
     from data_aggregator_mcp import http_transport
 
-    parser = argparse.ArgumentParser(prog="data-aggregator-mcp")
+    parser = argparse.ArgumentParser(
+        prog="data-aggregator-mcp",
+        epilog=_SUBCOMMANDS_HELP,
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
     parser.add_argument(
         "--transport",
         choices=("stdio", "http"),
@@ -542,7 +721,9 @@ def _run_serve_cli(argv: list[str]) -> None:
             "A non-loopback value requires --allow-host."
         ),
     )
-    parser.add_argument("--port", type=int, default=http_transport.DEFAULT_PORT, help="http only")
+    parser.add_argument(
+        "--port", type=_tcp_port, default=http_transport.DEFAULT_PORT, help="http only"
+    )
     parser.add_argument(
         "--allow-host",
         action="append",
@@ -568,7 +749,13 @@ def _run_serve_cli(argv: list[str]) -> None:
     ns = parser.parse_args(argv)
 
     if ns.transport == "stdio":
-        asyncio.run(_serve())
+        try:
+            with _package_log_to_stderr():
+                asyncio.run(_serve())
+        except KeyboardInterrupt:
+            # SIGINT (Ctrl-C, or a client stopping its child): asyncio.run has cancelled
+            # and unwound the serve loop. Leave as an interrupted command does, quietly.
+            raise SystemExit(130) from None
         return
 
     # fetch(dest=...) writes to THIS process's filesystem. Over stdio that is the
@@ -579,14 +766,15 @@ def _run_serve_cli(argv: list[str]) -> None:
         file=sys.stderr,
     )
     try:
-        http_transport.serve_http(
-            host=ns.host,
-            port=ns.port,
-            allow_hosts=ns.allow_host,
-            allow_origins=ns.allow_origin,
-            stateless=ns.stateless,
-            json_response=ns.json_response,
-        )
+        with _package_log_to_stderr():
+            http_transport.serve_http(
+                host=ns.host,
+                port=ns.port,
+                allow_hosts=ns.allow_host,
+                allow_origins=ns.allow_origin,
+                stateless=ns.stateless,
+                json_response=ns.json_response,
+            )
     except ValidationError as exc:
         print(f"data-aggregator-mcp: {exc}", file=sys.stderr)
         raise SystemExit(2) from exc

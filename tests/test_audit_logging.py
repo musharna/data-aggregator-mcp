@@ -416,11 +416,6 @@ def test_a_real_search_prints_package_warnings_but_no_request_url(
     assert "HTTP Request:" not in run.stderr
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="serve_http logs its startup line (bind address, allowed hosts, DNS-rebinding "
-    "state) at INFO and nothing configures logging, so a real run never prints it",
-)
 def test_the_http_startup_line_reaches_stderr_in_a_real_run(tmp_path) -> None:
     port = _closed_port()
     proc = subprocess.Popen(
