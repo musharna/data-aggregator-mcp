@@ -84,7 +84,7 @@ def _wire_form(value: object) -> object:
     """``value`` as the tool layer sends it (``server._jsonable``): ISO 8601 dates and
     times, a ``Decimal`` as its exact digits, binary as base64, anything else with no
     encoding as its ``str``."""
-    return to_jsonable_python(value, fallback=str, bytes_mode="base64")
+    return to_jsonable_python(value, fallback=str, bytes_mode="base64", inf_nan_mode="null")
 
 
 def _json_safe(value: object) -> object:

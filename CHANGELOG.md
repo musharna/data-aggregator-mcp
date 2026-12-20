@@ -209,14 +209,17 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   the verified `README.md` beside it (and a resumed fetch then downloaded it again on
   every run), and a member named like the archive replaced the archive. A member
   whose path clashes with a file the record lists, or with an earlier member of the
-  same archive up to case (`File.txt`, `file.txt`), is now written as
-  `name~<hash8>.ext`, as a clashing download already was. An archive refused part
+  same archive or of an archive listed before it, up to case (`File.txt`,
+  `file.txt`; a `LICENSE` in two archives), is now written as `name~<hash8>.ext`, as
+  a clashing download already was. An archive refused part
   way no longer deletes a download of the same name as one of its members.
 - **Fetch keeps the server responsive while it extracts or verifies.** Unpacking an
   archive and hashing a file already on disk (a resumed fetch) ran on the event
   loop, stalling every other tool call; both now run in a worker thread. Without
   `force`, the fetch's own other downloads still wait while an archive unpacks, so
-  together they cannot pass `max_bytes`.
+  together they cannot pass `max_bytes`. A fetch's archives unpack one at a time,
+  with `force` too, in the order the record lists them, so which of two same-named
+  members keeps its name does not depend on which download finished first.
 - **Resuming a fetch charges `max_bytes` only for the files still to download.**
   Files already verified on disk counted against the early size check, so a resume
   of an over-budget fetch was refused (and `force=true` downloaded everything again).
