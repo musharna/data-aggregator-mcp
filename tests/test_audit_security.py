@@ -133,12 +133,6 @@ async def test_llm_never_logs_the_key_from_a_non_json_message(monkeypatch, caplo
     _assert_not_quoted(KEY, why)  # the bug: the echoed key is returned and logged verbatim
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=SecretQuoted,
-    reason="_http.excerpt redacts the key's literal spelling only, so an error body that "
-    'JSON-escapes "/" (as PHP and MassIVE do) quotes the key as sk-live\\/abc...',
-)
 async def test_an_error_echoing_the_key_json_escaped_is_redacted() -> None:
     plain = json.dumps({"error": f"bad key {KEY}"})
     escaped = plain.replace("/", "\\/")

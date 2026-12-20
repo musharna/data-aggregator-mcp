@@ -1110,6 +1110,11 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `<NCBI_API_KEY>` before the answer is cut. The full-record fetch (`efetch`, used for
   PubMed abstracts and taxonomy) still quotes an error answer unredacted; it runs only
   after a search or summary has accepted the same key.
+- **An error answer that JSON-escapes `/` no longer quotes the API key.** JSON may
+  write `/` as `\/`, and PHP's `json_encode` and MassIVE do, so a key holding `/` (a
+  bearer token may) was echoed as `sk-live\/abc…`, which the redaction did not
+  recognise: the error and the log quoted it whole. Both spellings of a key are now
+  replaced with its label.
 
 ## [0.76.0] - 2026-11-13
 
