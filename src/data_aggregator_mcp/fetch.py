@@ -309,6 +309,9 @@ class _Budget:
     force: bool
     cap: int  # original max_bytes (used as the per-archive extraction ceiling)
     lock: asyncio.Lock = field(default_factory=asyncio.Lock)
+    #: One extraction at a time, force or not: each places its members around its own
+    #: copy of the plan, which is right only while no other moves members beside them.
+    extracting: asyncio.Lock = field(default_factory=asyncio.Lock)
 
     async def debit(self, n: int, name: str) -> None:
         async with self.lock:
@@ -328,9 +331,13 @@ class _Budget:
         the bytes are charged: the lock is held from the read to the charge, so a sibling
         download's next chunk waits for the extraction instead of spending the same bytes
         (on the event loop, the extraction froze siblings the same way). With force the
-        ceiling is ``cap`` and no debit is refused, so siblings need not wait."""
+        ceiling is ``cap`` and no debit is refused, so siblings need not wait.
+
+        Extractions take turns either way (``extracting``): the budget lock had been the
+        only thing keeping them apart, so with force two archives moved their members
+        into the record dir at once, each over the other's same-named ones."""
         held = contextlib.nullcontext() if self.force else self.lock
-        async with held:
+        async with self.extracting, held:
             ceiling = self.cap if self.force else self.remaining
             paths, n = await asyncio.to_thread(extract, ceiling)
             # Without force, extract is capped at self.remaining: this cannot go below 0.
@@ -362,8 +369,9 @@ def _extract_beside(
     up to case (``File.txt`` then ``file.txt``, one file on a case-insensitive
     filesystem) is renamed, as a colliding download is, instead of replacing it. The
     claims go to this archive's own copy of the plan, so a member's name never depends
-    on another archive's extraction order. The temporary directory goes, however this
-    ends.
+    on another archive's extraction order; the copy is right only because no other
+    archive's members are moved in meanwhile (``_Budget.extracting``). The temporary
+    directory goes, however this ends.
 
     Runs in a worker thread (see ``_extract``). Returns the members' paths and bytes."""
     staging = Path(tempfile.mkdtemp(prefix=".extract-", dir=target))

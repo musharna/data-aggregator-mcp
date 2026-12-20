@@ -380,3 +380,114 @@ async def test_a_members_name_does_not_depend_on_which_archive_extracted_first(
     assert rels == ["A.TXT", "a.txt", "a.zip", "b.zip", "x.txt", "y.txt"]
     assert (target / "a.txt").read_bytes() == b"from a"
     assert (target / "A.TXT").read_bytes() == b"from b"
+
+
+def _staging_dir(path: str | os.PathLike[str]) -> str | None:
+    """The name of the ``.extract-*`` directory ``path`` sits in, if any."""
+    return next((p.name for p in Path(path).parents if p.name.startswith(".extract-")), None)
+
+
+async def test_extractions_take_turns_placing_their_members_even_with_force(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Each archive places its members around its own copy of the plan, which is right
+    only while no other archive of the fetch is moving members into the same dir. With
+    force the budget lock was skipped, so two archives extracted at once, and each moved
+    the members both ship (``LICENSE``, ``NOTICE``) over the other's: the record dir
+    ended with one archive's LICENSE beside the other's NOTICE, which no extraction
+    order produces. Extractions of one fetch now take turns, force or not.
+
+    A rendezvous drives the overlap, with no timing. The first archive to move a member
+    into place moves ``LICENSE``, then waits until the other archive's extraction has
+    taken its first step on the event loop, which either hands it to a worker thread or
+    holds it back; if it was handed over, the first waits until it has moved both its
+    twins. The 30 s bound only ends a deadlock."""
+    a = _zip({"LICENSE": b"license a", "NOTICE": b"notice a", "a.txt": b"a"})
+    b = _zip({"LICENSE": b"license b", "NOTICE": b"notice b", "b.txt": b"b"})
+    record = _record(_entry("a.zip", a), _entry("b.zip", b))
+    bodies = {"https://h/a.zip": a, "https://h/b.zip": b}
+    expected = ["LICENSE", "LICENSE", "NOTICE", "NOTICE", "a.txt", "a.zip", "b.txt", "b.zip"]
+
+    def placed(dest: Path, out: fetch_mod.FetchResult) -> tuple[list[str], dict[str, bytes]]:
+        target = dest / "zenodo" / "1"
+        rels = sorted(Path(p).relative_to(target).as_posix() for p in out.paths)
+        return rels, {n: (target / n).read_bytes() for n in ("LICENSE", "NOTICE", "a.txt", "b.txt")}
+
+    # Positive control: one archive at a time (manifest order), the placement as before.
+    # Each archive reports the twins it moved; the later one's copies are what remain.
+    with monkeypatch.context() as m:
+        m.setattr(fetch_mod, "_MAX_CONCURRENCY", 1)
+        async with _serving(bodies) as client:
+            out = await fetch_mod.fetch_files(
+                client, record, dest=str(tmp_path / "seq"), extract=True, force=True
+            )
+    assert placed(tmp_path / "seq", out) == (
+        expected,
+        {"LICENSE": b"license b", "NOTICE": b"notice b", "a.txt": b"a", "b.txt": b"b"},
+    )
+
+    cond = threading.Condition()
+    order: list[str] = []  # staging dirs, in the order they first moved a member
+    moved: dict[str, int] = {}  # staging dir -> members it has moved into place
+    seen = {"stepped": 0, "handed": 0}  # extractions past their first step / in a thread
+
+    real_replace = os.replace
+
+    def replace(src: str | os.PathLike[str], dst: str | os.PathLike[str]) -> None:
+        stage = _staging_dir(src)
+        if stage is None or _staging_dir(dst) is not None:  # not a move into place
+            return real_replace(src, dst)
+        with cond:
+            if stage not in order:
+                order.append(stage)
+            first, n = order[0], moved.get(stage, 0)
+            if stage == first and n == 1:
+                assert cond.wait_for(
+                    lambda: (
+                        seen["stepped"] == 2
+                        and (seen["handed"] == 1 or any(moved[s] >= 2 for s in order[1:]))
+                    ),
+                    30,
+                )
+            elif stage != first and n == 0:
+                assert cond.wait_for(lambda: moved.get(first, 0) >= 1, 30)
+        real_replace(src, dst)
+        with cond:
+            moved[stage] = n + 1
+            cond.notify_all()
+
+    real_to_thread = asyncio.to_thread
+
+    async def to_thread(func, /, *args, **kwargs):  # type: ignore[no-untyped-def]
+        if func.__qualname__.startswith("_extract."):
+            with cond:
+                seen["handed"] += 1
+                cond.notify_all()
+        return await real_to_thread(func, *args, **kwargs)
+
+    real_extract = fetch_mod._extract
+
+    async def extract(*args):  # type: ignore[no-untyped-def]
+        task = asyncio.ensure_future(real_extract(*args))
+        await asyncio.sleep(0)  # its first step: handed to a thread, or held back
+        with cond:
+            seen["stepped"] += 1
+            cond.notify_all()
+        return await task
+
+    monkeypatch.setattr(os, "replace", replace)
+    monkeypatch.setattr(asyncio, "to_thread", to_thread)
+    monkeypatch.setattr(fetch_mod, "_extract", extract)
+    async with _serving(bodies) as client:
+        out = await fetch_mod.fetch_files(
+            client, record, dest=str(tmp_path / "par"), extract=True, force=True
+        )
+    rels, content = placed(tmp_path / "par", out)
+    assert seen["stepped"] == 2 and len(order) == 2  # both archives extracted
+    assert rels == expected
+    assert (content["a.txt"], content["b.txt"]) == (b"a", b"b")
+    # The twins left behind are one archive's pair: whichever extracted last.
+    assert (content["LICENSE"], content["NOTICE"]) in {
+        (b"license a", b"notice a"),
+        (b"license b", b"notice b"),
+    }, content

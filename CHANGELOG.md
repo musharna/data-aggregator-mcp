@@ -84,7 +84,9 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   archive and hashing a file already on disk (a resumed fetch) ran on the event
   loop, stalling every other tool call; both now run in a worker thread. Without
   `force`, the fetch's own other downloads still wait while an archive unpacks, so
-  together they cannot pass `max_bytes`.
+  together they cannot pass `max_bytes`. A fetch's archives unpack one at a time,
+  with `force` too, so two archives shipping the same member (`LICENSE`) never
+  move their copies in over each other.
 - **Resuming a fetch charges `max_bytes` only for the files still to download.**
   Files already verified on disk counted against the early size check, so a resume
   of an over-budget fetch was refused (and `force=true` downloaded everything again).
