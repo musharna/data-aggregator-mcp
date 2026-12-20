@@ -66,11 +66,6 @@ def _entry(name: str, body: bytes) -> FileEntry:
 # --- fetch: an extracted archive and the downloads beside it ---------------------------
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="fetch extract=True overwrites a verified sibling download with a same-named "
-    "archive member, so a resumed fetch re-downloads that file on every run",
-)
 async def test_an_extracted_member_does_not_replace_a_verified_sibling_download(
     tmp_path: Path, monkeypatch
 ) -> None:
@@ -116,11 +111,6 @@ async def test_an_extracted_member_does_not_replace_a_verified_sibling_download(
     assert second.resumed == ["README.md", "code.zip"]
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="archive.extract_archive's failure cleanup unlinks a file that existed in dest "
-    "before extraction began, whenever the archive has a member of the same name",
-)
 def test_a_refused_archive_leaves_files_it_did_not_create(tmp_path: Path) -> None:
     """``extract_archive`` promises that "a failed extraction removes every member it
     wrote". It records a member as written once it opens the output path, which truncates

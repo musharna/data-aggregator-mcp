@@ -247,11 +247,6 @@ def test_plan_paths_gives_many_same_named_files_one_rename_each(monkeypatch) -> 
     assert calls[0] == 299
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="fetch._plan_paths re-derives a repeated entry's name from n=1 each time, so "
-    "k identical manifest entries (same name and URL) cost k*(k-1)/2 renames",
-)
 def test_plan_paths_renames_repeated_entries_linearly(monkeypatch) -> None:
     calls = _count_renames(monkeypatch, budget=10_000)
     # Positive control: two identical entries cost one rename and plan two paths.
@@ -301,11 +296,6 @@ def test_extract_archive_budget_over_many_small_members_removes_every_member(
     assert len(archive.extract_archive(z, tmp_path / "ok", max_bytes=20_000)) == 2000
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="archive.extract_archive creates a member's directories with the recursive "
-    "Path.mkdir, so a member 1,200 directories deep raises a bare RecursionError",
-)
 def test_extract_archive_member_deep_in_directories(tmp_path: Path) -> None:
     shallow = "a/" * 100 + "f.txt"
     deep = "a/" * 1200 + "f.txt"  # 2,405 characters: a legal path on Linux
@@ -323,13 +313,16 @@ def test_extract_archive_member_deep_in_directories(tmp_path: Path) -> None:
     else:
         assert [p.read_bytes() for p in out] == [b"hi"]
         assert out == [(tmp_path / "d").resolve() / deep]
+        # Taken down level by level: before Python 3.13, shutil.rmtree recurses once per
+        # level, so pytest's cleanup of this tmp_path in a later session would raise
+        # RecursionError on 3.11 and 3.12.
+        out[0].unlink()
+        for level in out[0].parents:
+            if level == (tmp_path / "d").resolve():
+                break
+            level.rmdir()
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="fetch._download_one creates a file's directories with the recursive "
-    "Path.mkdir, so a manifest name 1,200 directories deep raises a bare RecursionError",
-)
 async def test_fetch_file_deep_in_directories(tmp_path: Path) -> None:
     served: list[str] = []
 

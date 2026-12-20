@@ -302,6 +302,73 @@ def test_a_tar_link_member_is_refused_beside_a_plain_tar(
     assert not (tmp_path / "out" / "link.txt").is_symlink()
 
 
+def test_a_member_under_another_members_file_is_refused_by_name(tmp_path: Path) -> None:
+    fine = _zip(tmp_path / "fine.zip", {"a/b": b"1", "a/c": b"2"})
+    assert _rel(archive.extract_archive(fine, tmp_path / "ok", max_bytes=100), tmp_path / "ok")
+    clash = _zip(tmp_path / "clash.zip", {"a": b"1", "a/b": b"2"})
+    with pytest.raises(
+        UpstreamUnavailableError,
+        match=_msg(
+            "[UpstreamUnavailableError] archive member 'a/b' of clash.zip cannot be written "
+            "(File exists) — refusing"
+        ),
+    ):
+        archive.extract_archive(clash, tmp_path / "out", max_bytes=100)
+    assert os.listdir(tmp_path / "out") == []
+
+
+@pytest.mark.parametrize(
+    ("there", "clashing", "fitting", "in_the_way"),
+    [
+        # A directory already where a member's file must go; members inside it are fine.
+        ({"a/keep.txt": b"k"}, {"first.txt": b"new", "a": b"x"}, {"a/c": b"y"}, "a"),
+        # A file already where a member's directory must go; replacing that file is fine.
+        ({"a": b"old a"}, {"first.txt": b"new", "a/b/c": b"x"}, {"a": b"y"}, "a"),
+    ],
+    ids=["directory-where-a-file-goes", "file-where-a-directory-goes"],
+)
+def test_a_member_blocked_by_what_dest_holds_is_refused_before_anything_is_replaced(
+    tmp_path: Path,
+    there: dict[str, bytes],
+    clashing: dict[str, bytes],
+    fitting: dict[str, bytes],
+    in_the_way: str,
+) -> None:
+    """Members are moved into ``dest`` only once every one of them has a place there.
+    Moving them one by one and refusing at the blocked one left ``first.txt`` replaced
+    (or, with the old in-place writes and cleanup, deleted) by an extraction that
+    failed."""
+    dest = tmp_path / "rec"
+    for name, data in {"first.txt": b"old", **there}.items():
+        (dest / name).parent.mkdir(parents=True, exist_ok=True)
+        (dest / name).write_bytes(data)
+    before = {p: (dest / p).read_bytes() for p in _files(dest)}
+
+    with pytest.raises(
+        UpstreamUnavailableError,
+        match=_msg(
+            f"[UpstreamUnavailableError] archive member {next(reversed(clashing))!r} of "
+            f"clash.zip cannot be written: {in_the_way!r} is already in the extraction "
+            "dir — refusing"
+        ),
+    ):
+        archive.extract_archive(_zip(tmp_path / "clash.zip", clashing), dest, max_bytes=100)
+    assert {p: (dest / p).read_bytes() for p in _files(dest)} == before
+    assert sorted(os.listdir(dest)) == sorted({n.split("/")[0] for n in before})
+
+    # Positive control: the same dest takes an archive whose members fit around it.
+    ok = _zip(tmp_path / "ok.zip", {"first.txt": b"new", **fitting})
+    assert _rel(archive.extract_archive(ok, dest, max_bytes=100), dest) == sorted(
+        ["first.txt", *fitting]
+    )
+    assert {p: (dest / p).read_bytes() for p in _files(dest)} == {
+        **before,
+        "first.txt": b"new",
+        **fitting,
+    }
+    assert sorted(os.listdir(dest)) == sorted({n.split("/")[0] for n in [*before, *fitting]})
+
+
 # --- what is written, and where ----------------------------------------------------
 
 

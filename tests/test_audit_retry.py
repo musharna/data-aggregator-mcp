@@ -384,13 +384,6 @@ async def test_a_fetch_that_died_mid_way_resumes_with_only_the_unfinished_file(
     assert _parts(tmp_path) == []
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=FetchTooLargeError,
-    reason="fetch_files' declared-size pre-check counts files already verified on disk, "
-    "so resuming an over-max_bytes fetch is refused although only the missing file "
-    "would be downloaded (and force=true re-downloads everything)",
-)
 async def test_resuming_charges_max_bytes_only_for_the_files_still_to_download(
     tmp_path: Path,
 ) -> None:
@@ -434,13 +427,6 @@ def _zip(members: dict[str, bytes]) -> bytes:
     return buf.getvalue()
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="archive.extract_archive unlinks every member it opened when it fails, "
-    "including members a previous fetch extracted, so a refused re-extraction on "
-    "resume deletes files the earlier run produced",
-)
 async def test_a_refused_re_extraction_leaves_the_earlier_runs_files(tmp_path: Path) -> None:
     """Run 1 fetches and extracts an archive. A re-run resumes the verified archive and
     re-extracts it (positive control: the members come back byte-identical, nothing is

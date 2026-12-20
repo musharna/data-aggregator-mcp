@@ -528,11 +528,6 @@ async def test_sql_value_types_reach_the_caller(operate_on, literal, accepted):
     assert doc["rows"][0]["v"] in accepted
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="a NaN/Infinity value is sent as bare NaN/Infinity in the text content (not "
-    "JSON) while structured content sends null; the two disagree",
-)
 @pytest.mark.asyncio
 async def test_sql_non_finite_floats_are_valid_json_and_agree_across_channels(operate_on):
     operate_on("one.csv", "a\n1\n")

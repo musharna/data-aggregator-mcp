@@ -51,6 +51,63 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **A whole number sent as a float is taken as the integer.** JSON Schema's
+  `integer` accepts `2.0`, and a client that writes numbers as floats sends exactly
+  that, but `search(size=2.0)` was refused ("size must be a positive integer") and
+  `operate(n=5.0)` likewise. Every argument a tool's schema declares `integer` now
+  reaches the tool as one.
+- **A NaN or infinity in a tool's result is JSON in both channels.** The text block
+  carried a bare `NaN`/`Infinity`, which no strict JSON reader accepts, while the
+  structured content sent `null`; both now send `null`.
+- **Ctrl-C stops an idle stdio server.** SIGINT cancelled the serve loop, which then
+  waited on the SDK's stdin reader until the client sent another line or closed
+  stdin. The server now reads stdin itself, stops at once, and exits with status 130
+  and no traceback; fd 0 still points at the null device while it serves.
+- **`data-aggregator-mcp search ... | head` no longer ends in a traceback.** When the
+  reader leaves first, the CLI exits 1 without a `BrokenPipeError`.
+- **`--port` out of range is a usage error naming `--port`.** `--port 70000` exits 2
+  with `argument --port: 70000 is out of range ...` from argparse.
+- **The HTTP server prints its startup line.** The bind address, allowed hosts and
+  DNS-rebinding state were logged at INFO with nothing set up to show it; a serve run
+  now sends the package's own INFO and above to stderr (httpx's request lines, which
+  can carry API keys, stay hidden).
+- **`data-aggregator-mcp --help` lists the `search` subcommand.**
+- **`fetch(extract=true)` no longer replaces the record's own files.** Members were
+  written straight into the record directory, so an archive's `README.md` replaced
+  the verified `README.md` beside it (and a resumed fetch then downloaded it again on
+  every run), and a member named like the archive replaced the archive. A member
+  whose path clashes with a file the record lists, or with an earlier member of the
+  same archive or of an archive listed before it, up to case (`File.txt`,
+  `file.txt`; a `LICENSE` in two archives), is now written as `name~<hash8>.ext`, as
+  a clashing download already was. An archive refused part
+  way no longer deletes a download of the same name as one of its members.
+- **Fetch keeps the server responsive while it extracts or verifies.** Unpacking an
+  archive and hashing a file already on disk (a resumed fetch) ran on the event
+  loop, stalling every other tool call; both now run in a worker thread. Without
+  `force`, the fetch's own other downloads still wait while an archive unpacks, so
+  together they cannot pass `max_bytes`. A fetch's archives unpack one at a time,
+  with `force` too, in the order the record lists them, so which of two same-named
+  members keeps its name does not depend on which download finished first.
+- **Resuming a fetch charges `max_bytes` only for the files still to download.**
+  Files already verified on disk counted against the early size check, so a resume
+  of an over-budget fetch was refused (and `force=true` downloaded everything again).
+- **Two records never share a fetch directory.** The directory was the id with `:`
+  read as `/` and `..` as `_`, so `a:b` and `a/b`, or `x..y` and `x_y`, wrote to one
+  directory and the second fetch "resumed" with the first record's bytes. After the
+  source prefix, `%`, `:` and `\` are now percent-escaped (and `.` / `..` / empty
+  segments get forms of their own). Ordinary ids keep their directory; an id with
+  `:` or `..` after its source prefix (e.g. DataONE `urn:uuid:` ids) gets a new
+  one, so its earlier download is fetched again once.
+- **`fetch(dest="~/…")` means the home directory**, not a directory named `~` in
+  the server's working directory.
+- **A drive letter in a file name cannot leave the record directory on Windows.**
+  `C:\Windows\evil.dll` or `C:evil.dll` joined to the cache dir replaced it with
+  drive `C:` (on Python 3.11, from any component, as in `sub/C:x`); a drive is now
+  dropped from every component of the name.
+- **A file name 1,200 directories deep is fetched** instead of raising a bare
+  `RecursionError` from creating its directories.
+- **Many identical manifest entries are planned in linear time.** Each repeat of one
+  name and URL re-derived every earlier repeat's name first.
 - **DataONE applies the organism, disease, tissue, chemical and assay filters.** The
   router sends DataONE the expanded query `(q) AND ("a" OR "b")`, but the adapter
   escaped every parenthesis and quote in it, so Solr read the synonyms as loose words
@@ -198,6 +255,19 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   under a name shortened to fit, keeping its extension. A record declaring a
   `shake_128` / `shake_256` checksum failed with a bare `TypeError`; the file is now
   listed in `unverified`, like any algorithm the server cannot compute.
+- **A failed `fetch(extract=True)` no longer deletes files already on disk.** An
+  extraction refused part way (over `max_bytes`, a hostile member) or interrupted
+  unlinked every member it had opened, including the files an earlier fetch had
+  extracted and a downloaded file sharing a member's name. Members are now unpacked
+  into a private `.extract-*` directory and moved into place only once the whole
+  archive has been read, so a failed extraction leaves the record's directory as it
+  was.
+- **An archive member that cannot be written is refused as the archive's error.** A
+  member under another member's file (`a/b` then `a/b/c`), a file where a directory
+  must go, a name too long for the filesystem, or a member blocked by a directory or
+  file already in the record's directory escaped as a bare `OSError`; it is now an
+  `UpstreamUnavailableError` naming the member and the archive. A member 1,200
+  directories deep raised `RecursionError`; it now extracts.
 - **`fetch` no longer overwrites a deposit's `.dataresource.json` with its own.** A
   file of that name was downloaded to the path the provenance sidecar is then written
   to, so `paths` returned the sidecar as the file. Such a file is now saved as
