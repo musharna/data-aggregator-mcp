@@ -51,6 +51,11 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **A version linked to its deposit as `doi.org/…` or `info:doi/…` is one search hit.**
+  Search dedup read a copy's or version's link target as a DOI only when it was
+  written bare, as `doi:…` or as `http(s)://(dx.)doi.org/…`, so a target written
+  `doi.org/…`, `dx.doi.org/…` or `info:doi/…` (spellings `relate` and `resolve`
+  already read as the bare DOI) kept the version as a second hit beside its deposit.
 - **A deep NCBI queue keeps every request in its own slot.** The machine-wide NCBI
   schedule took a queue more than 30 s deep for a clock that jumped back and reset it
   to now. At the keyless pace of 2 requests a second that is only 61 waiting
