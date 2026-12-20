@@ -1008,13 +1008,18 @@ async def test_read_resource_record_routes_through_resolve(monkeypatch) -> None:
 
 
 async def test_read_resource_unknown_uri_raises() -> None:
-    with pytest.raises(ValueError):
+    from mcp import MCPError
+
+    with pytest.raises(MCPError):
         await server._read_resource(None, _read_params("dataresource://nope/x"))
 
 
 async def test_read_resource_record_propagates_not_found(monkeypatch) -> None:
     # a valid record URI whose id resolves to nothing must surface NotFoundError
-    # (fail loud), not swallow it into an empty/garbage resource.
+    # (fail loud), not swallow it into an empty/garbage resource. It leaves the handler
+    # as an MCPError carrying its text (mcp 2.x blanks any other exception on the wire).
+    from mcp import MCPError
+
     from data_aggregator_mcp import resources
     from data_aggregator_mcp.errors import NotFoundError
 
@@ -1022,8 +1027,10 @@ async def test_read_resource_record_propagates_not_found(monkeypatch) -> None:
         raise NotFoundError(f"no such record: {rid!r}")
 
     monkeypatch.setattr("data_aggregator_mcp.router.resolve", fake_resolve)
-    with pytest.raises(NotFoundError):
+    with pytest.raises(MCPError) as exc:
         await server._read_resource(None, _read_params(resources.record_uri("pdb:9999")))
+    assert isinstance(exc.value.__cause__, NotFoundError)
+    assert exc.value.error.message == "[NotFoundError] no such record: 'pdb:9999'"
 
 
 # --- B10a: provenance dossier (resolve format=provenance) -------------------

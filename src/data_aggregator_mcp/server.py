@@ -33,9 +33,10 @@ from typing import Any, cast
 
 import httpx
 import jsonschema
-from mcp import types
+from mcp import MCPError, types
 from mcp.server import Server, ServerRequestContext
 from mcp.server.stdio import stdio_server
+from mcp_types.jsonrpc import INTERNAL_ERROR, INVALID_PARAMS
 from pydantic_core import to_jsonable_python
 
 from data_aggregator_mcp import (
@@ -62,7 +63,11 @@ from data_aggregator_mcp import resources as resources_mod
 from data_aggregator_mcp import ro_crate as ro_crate_mod
 from data_aggregator_mcp import skills as skills_mod
 from data_aggregator_mcp import trust as trust_mod
-from data_aggregator_mcp.errors import FetchNotSupportedError, ValidationError
+from data_aggregator_mcp.errors import (
+    DataAggregatorError,
+    FetchNotSupportedError,
+    ValidationError,
+)
 from data_aggregator_mcp.models import DataResource
 
 logger = logging.getLogger(__name__)
@@ -190,6 +195,12 @@ async def _list_resource_templates(
     return types.ListResourceTemplatesResult(resource_templates=resources_mod.templates())
 
 
+def _catalog_payload() -> dict[str, Any]:
+    """The static list_sources payload, built once for the tool and for
+    dataresource://catalog, which is described as the same payload."""
+    return {"sources": _SOURCES, "semantic_rank_available": embeddings_mod.is_configured()}
+
+
 async def _read_resource(
     ctx: ServerRequestContext, params: types.ReadResourceRequestParams
 ) -> types.ReadResourceResult:
@@ -197,13 +208,19 @@ async def _read_resource(
     if _SKILLS.owns(str(uri)):
         return _SKILLS.read(str(uri))
     if resources_mod.is_catalog(uri):
-        payload = json.dumps({"sources": _SOURCES})
+        payload = json.dumps(_catalog_payload())
     else:
+        # mcp 2.x blanks any exception that is not an MCPError to "Internal server error"
+        # (mcp/server/runner.py::modern_error_data), so each refusal here is raised as one,
+        # as prompts/get and skill:// reads already are, to keep its text on the wire.
         rid = resources_mod.parse_record_id(uri)
         if rid is None:
-            raise ValueError(f"not a readable data-aggregator resource: {uri}")
-        async with _http_client() as client:
-            resource = await router.resolve(client, rid)
+            raise MCPError(INVALID_PARAMS, f"not a readable data-aggregator resource: {uri}")
+        try:
+            async with _http_client() as client:
+                resource = await router.resolve(client, rid)
+        except DataAggregatorError as exc:
+            raise MCPError(INTERNAL_ERROR, str(exc)) from exc
         payload = resource.model_dump_json()
     return types.ReadResourceResult(
         contents=[
@@ -228,14 +245,14 @@ async def _dispatch(
     """Run one tool. ``ctx`` is the MCP request context (session, request id, meta)
     when called from the wire; None from unit tests and the search CLI."""
     if name == "list_sources":
-        semantic_available = embeddings_mod.is_configured()
+        catalog = _catalog_payload()
         if not args.get("check_health"):
-            return {"sources": _SOURCES, "semantic_rank_available": semantic_available}
+            return catalog
         async with _http_client() as client:
             probed = {h["name"]: h for h in await health_mod.probe_sources(client)}
         return {
+            **catalog,
             "sources": [{**s, "health": probed.get(s["name"])} for s in _SOURCES],
-            "semantic_rank_available": semantic_available,
         }
     async with _http_client() as client:
         match name:
