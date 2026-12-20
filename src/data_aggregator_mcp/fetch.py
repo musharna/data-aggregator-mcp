@@ -309,8 +309,8 @@ class _Budget:
     force: bool
     cap: int  # original max_bytes (used as the per-archive extraction ceiling)
     lock: asyncio.Lock = field(default_factory=asyncio.Lock)
-    #: One extraction at a time, force or not: each places its members around its own
-    #: copy of the plan, which is right only while no other moves members beside them.
+    #: One extraction at a time, force or not: each claims its members' names in the
+    #: fetch's ``_Taken`` from a worker thread, and moves them in beside the others'.
     extracting: asyncio.Lock = field(default_factory=asyncio.Lock)
 
     async def debit(self, n: int, name: str) -> None:
@@ -358,27 +358,26 @@ class _Outcome:
 
 
 def _extract_beside(
-    out: Path, target: Path, basis: str, plan: _Taken, max_bytes: int
+    out: Path, target: Path, basis: str, taken: _Taken, max_bytes: int
 ) -> tuple[list[str], int]:
     """Extract ``out`` into ``target`` without replacing a file of the record's own.
 
     The members are unpacked into a fresh directory inside ``target`` (same filesystem,
     so the moves are atomic renames) and then moved beside the downloads, each placed by
-    ``_place`` around the plan and the members placed before it: a member named like a
-    planned download (the archive itself, a sibling README) or like an earlier member
-    up to case (``File.txt`` then ``file.txt``, one file on a case-insensitive
-    filesystem) is renamed, as a colliding download is, instead of replacing it. The
-    claims go to this archive's own copy of the plan, so a member's name never depends
-    on another archive's extraction order; the copy is right only because no other
-    archive's members are moved in meanwhile (``_Budget.extracting``). The temporary
-    directory goes, however this ends.
+    ``_place`` around ``taken``, the fetch's plan and every member placed before it: a
+    member named like a planned download (the archive itself, a sibling README) or like
+    an earlier member of this or an earlier archive, up to case (``File.txt`` then
+    ``file.txt``, one file on a case-insensitive filesystem), is renamed, as a colliding
+    download is, instead of replacing it. Each placement is claimed in ``taken``, which
+    is safe from a worker thread because a fetch's archives extract one at a time, in
+    manifest order (``_extract``), so a member's name never depends on which download
+    finished first. The temporary directory goes, however this ends.
 
     Runs in a worker thread (see ``_extract``). Returns the members' paths and bytes."""
     staging = Path(tempfile.mkdtemp(prefix=".extract-", dir=target))
     try:
         members = archive.extract_archive(out, staging, max_bytes=max_bytes)
         root, home = staging.resolve(), target.resolve()
-        taken = _Taken(set(plan.files), set(plan.dirs))
         next_n: dict[_Memo, int] = {}
         placed: list[str] = []
         total = 0
@@ -395,7 +394,12 @@ def _extract_beside(
 
 
 async def _extract(
-    out: Path, target: Path, f: FileEntry, taken: _Taken, budget: _Budget
+    out: Path,
+    target: Path,
+    f: FileEntry,
+    taken: _Taken,
+    budget: _Budget,
+    after: asyncio.Event | None,
 ) -> list[str]:
     """Extract the verified archive ``out`` into ``target``; return the written paths.
 
@@ -406,12 +410,24 @@ async def _extract(
     archives in the same fetch share the ceiling (``_Budget.spend_extracting``).
 
     The unpacking runs in a worker thread: on the event loop it stalled every other tool
-    call until the archive was written."""
+    call until the archive was written.
+
+    ``after`` is set once the archive before this one in the manifest has been extracted
+    (None for the first): the members claim names in ``taken`` in manifest order, so two
+    archives shipping a ``LICENSE`` name theirs the same way whichever downloads first."""
 
     def extract(ceiling: int) -> tuple[list[str], int]:
         return _extract_beside(out, target, str(f.url), taken, ceiling)
 
+    if after is not None:
+        await after.wait()
     return await budget.spend_extracting(extract)
+
+
+def _extracts(rel: PurePosixPath | None, extract: bool) -> bool:
+    """Whether a file planned at ``rel`` is extracted once it is on disk (a file with
+    no url is skipped before that)."""
+    return extract and rel is not None and archive.is_archive(rel.name)
 
 
 async def _download_one(
@@ -421,17 +437,15 @@ async def _download_one(
     rel: PurePosixPath | None,
     *,
     verified: bool,
-    taken: _Taken,
     budget: _Budget,
     force: bool,
-    extract: bool,
 ) -> _Outcome:
     """Download a single file into ``target``, verifying checksum / sniffing for
-    HTML decoys, cleaning up its partial on failure, and optionally extracting an
-    archive. Returns an ``_Outcome`` describing what happened.
+    HTML decoys and cleaning up its partial on failure. Returns an ``_Outcome``
+    describing what happened; ``fetch_files`` extracts an archive afterwards.
 
     ``verified`` is ``fetch_files``' verdict that the copy on disk is complete (see
-    ``_already_complete``); ``taken`` is the whole plan, which extraction places around."""
+    ``_already_complete``)."""
     if not f.url:
         return _Outcome(f.name, state="skipped")
     # Fix 3: reject non-http/https schemes before any I/O (poisoned metadata guard).
@@ -448,20 +462,10 @@ async def _download_one(
     # uploader-controlled); None = nothing usable survived the scrub.
     if rel is None:
         return _Outcome(f.name, state="skipped")
-    safe_name = rel.name
     out = target / rel
     _makedirs(out.parent)
     if verified:
-        # A verified archive on disk says the DOWNLOAD finished, not the extraction: it
-        # may have been fetched without extract, or its extraction failed or was killed
-        # after the replace below. So a resume still extracts when asked; extraction
-        # overwrites its members, so redoing a finished one is safe.
-        members = (
-            await _extract(out, target, f, taken, budget)
-            if extract and archive.is_archive(safe_name)
-            else []
-        )
-        return _Outcome(f.name, path=str(out), extracted=members, state="resumed")
+        return _Outcome(f.name, path=str(out), state="resumed")
     h = _hasher(f.checksum)
     # A declared checksum we cannot compute is NOT the same as no checksum, and the two
     # completed identically before this — so a caller could not tell an honoured integrity
@@ -540,13 +544,9 @@ async def _download_one(
         part.unlink(missing_ok=True)  # pragma: no mutate
         raise
     # From here ``out`` is a verified download, so a failed extraction leaves it in place.
-    extracted: list[str] = []
-    if extract and archive.is_archive(safe_name):
-        extracted = await _extract(out, target, f, taken, budget)
     return _Outcome(
         f.name,
         path=str(out),
-        extracted=extracted,
         bytes=written,
         checksum_unverifiable=checksum_unverifiable,
     )
@@ -637,20 +637,30 @@ async def fetch_files(
     progress_lock = asyncio.Lock()
     done = 0
 
-    async def _guarded(f: FileEntry, rel: PurePosixPath | None, ok: bool) -> _Outcome:
+    async def _guarded(
+        f: FileEntry,
+        rel: PurePosixPath | None,
+        ok: bool,
+        turn: tuple[asyncio.Event | None, asyncio.Event] | None,
+    ) -> _Outcome:
         nonlocal done
         async with sem:
             outcome = await _download_one(
-                client,
-                f,
-                target,
-                rel,
-                verified=ok,
-                taken=taken,
-                budget=budget,
-                force=force,
-                extract=extract,
+                client, f, target, rel, verified=ok, budget=budget, force=force
             )
+        # A resumed archive is extracted too: a verified archive on disk says the
+        # DOWNLOAD finished, not the extraction (it may have been fetched without
+        # extract, or its extraction failed or was killed). Redoing a finished one claims
+        # the same names in the same order, so it overwrites its own members. Outside the
+        # semaphore: the wait for the earlier archives must not hold a download's slot.
+        if turn is not None:
+            after, mine = turn
+            if outcome.path is not None:
+                outcome.extracted = await _extract(
+                    Path(outcome.path), target, f, taken, budget, after
+                )
+            # Not on a failure: then every task is cancelled, the waiters too.
+            mine.set()
         if on_progress is not None:
             # Serialize the counter bump AND the emit so callbacks fire in
             # counter order — otherwise a slow callback for file N can be
@@ -660,7 +670,20 @@ async def fetch_files(
                 await on_progress(done, total, outcome.name)
         return outcome
 
-    tasks = [asyncio.create_task(_guarded(f, rel, ok)) for f, rel, ok in checked]
+    # Archives extract in manifest order, each after the one before it (see _extract).
+    turns: list[tuple[asyncio.Event | None, asyncio.Event] | None] = []
+    last: asyncio.Event | None = None
+    for _f, rel, _ok in checked:
+        if not _extracts(rel, extract):
+            turns.append(None)
+            continue
+        mine = asyncio.Event()
+        turns.append((last, mine))
+        last = mine
+    tasks = [
+        asyncio.create_task(_guarded(f, rel, ok, turn))
+        for (f, rel, ok), turn in zip(checked, turns, strict=True)
+    ]
     try:
         outcomes: list[_Outcome] = list(await asyncio.gather(*tasks))
     except BaseException:

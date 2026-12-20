@@ -357,29 +357,96 @@ async def test_a_sibling_download_cannot_spend_the_bytes_an_extraction_is_using(
     assert isinstance(out, fetch_mod.FetchResult), out
 
 
-@pytest.mark.parametrize("first", ["a.zip", "b.zip"])
-async def test_a_members_name_does_not_depend_on_which_archive_extracted_first(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, first: str
-) -> None:
-    """Each archive places its members around the plan and its own earlier members, never
-    around another archive's: a name that turned on extraction order would change from
-    one run to the next (the order is a race), leaving the last run's copy behind.
-    Twins across two archives are not renamed yet (one file on a case-insensitive
-    filesystem); a rule for them must not depend on that order either."""
-    monkeypatch.setattr(fetch_mod, "_MAX_CONCURRENCY", 1)  # manifest order = extract order
-    a = _zip({"a.txt": b"from a", "x.txt": b"ax"})
-    b = _zip({"A.TXT": b"from b", "y.txt": b"by"})
-    entries = {"a.zip": _entry("a.zip", a), "b.zip": _entry("b.zip", b)}
-    order = [first, *(n for n in entries if n != first)]
-    target = tmp_path / "zenodo" / "1"
-    async with _serving({"https://h/a.zip": a, "https://h/b.zip": b}) as client:
+def _rels(target: Path, out: fetch_mod.FetchResult) -> dict[str, bytes]:
+    """Each extracted member's path under ``target``, with what it holds."""
+    found = (Path(p) for p in out.paths if not p.endswith(".zip"))
+    return {p.relative_to(target).as_posix(): p.read_bytes() for p in found}
+
+
+async def test_a_member_twinned_in_two_archives_keeps_both_copies(tmp_path: Path) -> None:
+    """Two archives of one fetch that both ship a member the plan does not hold
+    (``LICENSE``; ``a.txt`` and ``A.TXT``, one file on a case-insensitive filesystem):
+    each archive placed its members around its own copy of the plan, so the later one's
+    twin replaced the earlier one's, and ``paths`` listed the survivor twice. The claims
+    are now the fetch's: the later archive in the manifest gets the usual renamed path,
+    as a member clashing with a download does."""
+    a = _zip({"LICENSE": b"license a", "a.txt": b"from a", "only-a.txt": b"oa"})
+    b = _zip({"LICENSE": b"license b", "A.TXT": b"from b", "only-b.txt": b"ob"})
+    bodies = {"https://h/a.zip": a, "https://h/b.zip": b}
+
+    # Positive control: an archive alone places every member under its own name.
+    one = tmp_path / "one" / "zenodo" / "1"
+    async with _serving(bodies) as client:
         out = await fetch_mod.fetch_files(
-            client, _record(*(entries[n] for n in order)), dest=str(tmp_path), extract=True
+            client, _record(_entry("a.zip", a)), dest=str(tmp_path / "one"), extract=True
         )
-    rels = sorted(Path(p).relative_to(target).as_posix() for p in out.paths)
-    assert rels == ["A.TXT", "a.txt", "a.zip", "b.zip", "x.txt", "y.txt"]
-    assert (target / "a.txt").read_bytes() == b"from a"
-    assert (target / "A.TXT").read_bytes() == b"from b"
+    assert sorted(out.paths) == sorted(
+        str(one / n) for n in ("a.zip", "LICENSE", "a.txt", "only-a.txt")
+    )
+    assert _rels(one, out) == {"LICENSE": b"license a", "a.txt": b"from a", "only-a.txt": b"oa"}
+
+    two = tmp_path / "two" / "zenodo" / "1"
+    async with _serving(bodies) as client:
+        out = await fetch_mod.fetch_files(
+            client,
+            _record(_entry("a.zip", a), _entry("b.zip", b)),
+            dest=str(tmp_path / "two"),
+            extract=True,
+        )
+    license_b = fetch_mod._renamed("LICENSE", "https://h/b.zip!LICENSE", 1)
+    txt_b = fetch_mod._renamed("A.TXT", "https://h/b.zip!A.TXT", 1)
+    assert len(set(out.paths)) == len(out.paths) == 8, out.paths  # none listed twice
+    assert _rels(two, out) == {
+        "LICENSE": b"license a",
+        license_b: b"license b",
+        "a.txt": b"from a",
+        txt_b: b"from b",
+        "only-a.txt": b"oa",
+        "only-b.txt": b"ob",
+    }
+
+
+@pytest.mark.parametrize("late", ["a.zip", "b.zip"])
+async def test_twins_are_named_by_manifest_order_not_by_which_download_finished_first(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, late: str
+) -> None:
+    """Which twin keeps its name must not turn on which download finished first, a race:
+    the names would swap from run to run, and a resume would leave the last run's renamed
+    copy behind. Archives extract in manifest order, so the first archive listed keeps
+    ``LICENSE`` whichever arrives first.
+
+    The ``late`` archive's body is held until the other has reached its extraction (its
+    ``_extract`` call), so the other always finishes downloading first."""
+    a, b = _zip({"LICENSE": b"license a"}), _zip({"LICENSE": b"license b"})
+    bodies = {"a.zip": a, "b.zip": b}
+    early = "b.zip" if late == "a.zip" else "a.zip"
+    reached = asyncio.Event()
+    real_extract = fetch_mod._extract
+
+    async def extract(out, target, f, *rest):  # type: ignore[no-untyped-def]
+        if f.name == early:
+            reached.set()
+        return await real_extract(out, target, f, *rest)
+
+    async def held(body: bytes) -> AsyncIterator[bytes]:
+        await reached.wait()
+        yield body
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        name = request.url.path.lstrip("/")
+        body = held(bodies[name]) if name == late else bodies[name]
+        return httpx.Response(200, content=body)
+
+    monkeypatch.setattr(fetch_mod, "_extract", extract)
+    record = _record(_entry("a.zip", a), _entry("b.zip", b))
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        out = await fetch_mod.fetch_files(client, record, dest=str(tmp_path), extract=True)
+    license_b = fetch_mod._renamed("LICENSE", "https://h/b.zip!LICENSE", 1)
+    assert reached.is_set()
+    assert _rels(tmp_path / "zenodo" / "1", out) == {
+        "LICENSE": b"license a",
+        license_b: b"license b",
+    }
 
 
 def _staging_dir(path: str | os.PathLike[str]) -> str | None:
@@ -395,7 +462,8 @@ async def test_extractions_take_turns_placing_their_members_even_with_force(
     force the budget lock was skipped, so two archives extracted at once, and each moved
     the members both ship (``LICENSE``, ``NOTICE``) over the other's: the record dir
     ended with one archive's LICENSE beside the other's NOTICE, which no extraction
-    order produces. Extractions of one fetch now take turns, force or not.
+    order produces. Extractions of one fetch now take turns, force or not, and the later
+    archive's twins take renamed paths.
 
     A rendezvous drives the overlap, with no timing. The first archive to move a member
     into place moves ``LICENSE``, then waits until the other archive's extraction has
@@ -406,25 +474,23 @@ async def test_extractions_take_turns_placing_their_members_even_with_force(
     b = _zip({"LICENSE": b"license b", "NOTICE": b"notice b", "b.txt": b"b"})
     record = _record(_entry("a.zip", a), _entry("b.zip", b))
     bodies = {"https://h/a.zip": a, "https://h/b.zip": b}
-    expected = ["LICENSE", "LICENSE", "NOTICE", "NOTICE", "a.txt", "a.zip", "b.txt", "b.zip"]
+    expected = {
+        "LICENSE": b"license a",
+        "NOTICE": b"notice a",
+        fetch_mod._renamed("LICENSE", "https://h/b.zip!LICENSE", 1): b"license b",
+        fetch_mod._renamed("NOTICE", "https://h/b.zip!NOTICE", 1): b"notice b",
+        "a.txt": b"a",
+        "b.txt": b"b",
+    }
 
-    def placed(dest: Path, out: fetch_mod.FetchResult) -> tuple[list[str], dict[str, bytes]]:
-        target = dest / "zenodo" / "1"
-        rels = sorted(Path(p).relative_to(target).as_posix() for p in out.paths)
-        return rels, {n: (target / n).read_bytes() for n in ("LICENSE", "NOTICE", "a.txt", "b.txt")}
-
-    # Positive control: one archive at a time (manifest order), the placement as before.
-    # Each archive reports the twins it moved; the later one's copies are what remain.
+    # Positive control: one archive at a time (manifest order), the same placement.
     with monkeypatch.context() as m:
         m.setattr(fetch_mod, "_MAX_CONCURRENCY", 1)
         async with _serving(bodies) as client:
             out = await fetch_mod.fetch_files(
                 client, record, dest=str(tmp_path / "seq"), extract=True, force=True
             )
-    assert placed(tmp_path / "seq", out) == (
-        expected,
-        {"LICENSE": b"license b", "NOTICE": b"notice b", "a.txt": b"a", "b.txt": b"b"},
-    )
+    assert _rels(tmp_path / "seq" / "zenodo" / "1", out) == expected
 
     cond = threading.Condition()
     order: list[str] = []  # staging dirs, in the order they first moved a member
@@ -482,12 +548,5 @@ async def test_extractions_take_turns_placing_their_members_even_with_force(
         out = await fetch_mod.fetch_files(
             client, record, dest=str(tmp_path / "par"), extract=True, force=True
         )
-    rels, content = placed(tmp_path / "par", out)
     assert seen["stepped"] == 2 and len(order) == 2  # both archives extracted
-    assert rels == expected
-    assert (content["a.txt"], content["b.txt"]) == (b"a", b"b")
-    # The twins left behind are one archive's pair: whichever extracted last.
-    assert (content["LICENSE"], content["NOTICE"]) in {
-        (b"license a", b"notice a"),
-        (b"license b", b"notice b"),
-    }, content
+    assert _rels(tmp_path / "par" / "zenodo" / "1", out) == expected
