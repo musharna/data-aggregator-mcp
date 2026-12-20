@@ -198,6 +198,19 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   under a name shortened to fit, keeping its extension. A record declaring a
   `shake_128` / `shake_256` checksum failed with a bare `TypeError`; the file is now
   listed in `unverified`, like any algorithm the server cannot compute.
+- **A failed `fetch(extract=True)` no longer deletes files already on disk.** An
+  extraction refused part way (over `max_bytes`, a hostile member) or interrupted
+  unlinked every member it had opened, including the files an earlier fetch had
+  extracted and a downloaded file sharing a member's name. Members are now unpacked
+  into a private `.extract-*` directory and moved into place only once the whole
+  archive has been read, so a failed extraction leaves the record's directory as it
+  was.
+- **An archive member that cannot be written is refused as the archive's error.** A
+  member under another member's file (`a/b` then `a/b/c`), a file where a directory
+  must go, a name too long for the filesystem, or a member blocked by a directory or
+  file already in the record's directory escaped as a bare `OSError`; it is now an
+  `UpstreamUnavailableError` naming the member and the archive. A member 1,200
+  directories deep raised `RecursionError`; it now extracts.
 - **`fetch` no longer overwrites a deposit's `.dataresource.json` with its own.** A
   file of that name was downloaded to the path the provenance sidecar is then written
   to, so `paths` returned the sidecar as the file. Such a file is now saved as

@@ -198,12 +198,6 @@ async def test_resume_verification_leaves_the_event_loop_free(
 # --- fetch: a retry must not destroy an earlier run's output -------------------------
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="a re-extraction that fails (here: a retry with a smaller max_bytes) unlinks every "
-    "member it rewrote, so the members a previous successful fetch extracted are deleted "
-    "(archive.py extract_archive's except BaseException cleanup)",
-)
 async def test_a_failed_reextraction_keeps_the_members_an_earlier_run_extracted(
     tmp_path: Path,
 ) -> None:

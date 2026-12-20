@@ -434,13 +434,6 @@ def _zip(members: dict[str, bytes]) -> bytes:
     return buf.getvalue()
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="archive.extract_archive unlinks every member it opened when it fails, "
-    "including members a previous fetch extracted, so a refused re-extraction on "
-    "resume deletes files the earlier run produced",
-)
 async def test_a_refused_re_extraction_leaves_the_earlier_runs_files(tmp_path: Path) -> None:
     """Run 1 fetches and extracts an archive. A re-run resumes the verified archive and
     re-extracts it (positive control: the members come back byte-identical, nothing is
