@@ -6,8 +6,8 @@ NO network, NO file I/O, NO executed joins — it names a shared value and stops
 HINTS-only boundary). The handler (`router.relate`) does the resolve fan-out.
 
 Matching is exact-string on `_norm`-canonicalized ids. `_norm` folds DOI resolver/
-scheme forms (``https://doi.org/10.x``, ``doi:10.x``, bare ``10.x``) together, so a
-DOI matches across representations. A `superseded_by` cycle (contradictory upstream
+scheme forms (``https://doi.org/10.x``, ``doi:10.x``, ``info:doi/10.x``, bare ``10.x``)
+together, so a DOI matches across representations. A `superseded_by` cycle (contradictory upstream
 metadata) is detected and reported as a contradiction rather than an asserted order.
 
 A target id given only as a source-specific *record* URL (e.g.
@@ -35,6 +35,7 @@ _DOI_PREFIXES = (
     "doi.org/",
     "dx.doi.org/",
     "doi:",
+    "info:doi/",  # the RFC 4452 URI form, which router.resolve also accepts
 )
 
 

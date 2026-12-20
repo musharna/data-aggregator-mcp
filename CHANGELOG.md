@@ -51,6 +51,10 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **`relate` joins a link written as `info:doi/10.x`.** `resolve` accepts that
+  spelling of a DOI, but `relate` kept it as written, so a record linking to a DOI
+  in that form got no `explicit_link` hint to the record holding that DOI. `relate`
+  now reads it as the bare DOI, as it already read `doi:` and `https://doi.org/`.
 - **`CACHE_TTL_SECONDS=0` also turns off Zenodo's search-to-resolve shortcut.** A
   Zenodo search keeps each full record for 600 s so a resolve right after it can skip
   the GET, and that stash ignored the setting: with caching off, a resolve after a
