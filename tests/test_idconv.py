@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 import os
 
 import httpx
@@ -81,6 +82,41 @@ async def test_identifiers_for_off_contract_body_fails_soft(httpx_mock, monkeypa
         ids, err = await idconv.identifiers_for(client, "10.2/x")
     assert ids == {}
     assert err is not None and "NCBI idconv" in err
+
+
+async def test_an_idconv_http_error_echoing_the_email_is_reported_without_it(
+    httpx_mock, monkeypatch, caplog
+) -> None:
+    # idconv echoes the query, contact email included; _http quotes an error answer's body.
+    email = "idconv.person@example.org"
+    monkeypatch.setenv("NCBI_EMAIL", email)
+    url = f"{_URL}?ids=10.3/x&format=json&tool=data-aggregator-mcp&email={email}"
+    echo = f"ids=10.3/x;format=json;tool=data-aggregator-mcp;email={email}"
+    # Positive control: a good answer echoing the email converts.
+    httpx_mock.add_response(
+        url=url, json={"request": echo, "records": [{"doi": "10.3/x", "pmid": 3}]}
+    )
+    async with httpx.AsyncClient() as client:
+        assert await idconv.identifiers_for(client, "10.3/x") == (
+            {"doi": "10.3/x", "pmid": "3"},
+            None,
+        )
+
+    httpx_mock.add_response(url=url, status_code=400, json={"request": echo, "status": "error"})
+    with caplog.at_level(logging.WARNING, logger=idconv.logger.name):
+        async with httpx.AsyncClient() as client:
+            ids, err = await idconv.identifiers_for(client, "10.3/x")
+    assert ids == {}
+    assert err is not None
+    assert err.startswith(
+        "NCBI idconv lookup failed: UpstreamUnavailableError: [UpstreamUnavailableError] "
+        "NCBI idconv → HTTP 400: "
+    ), err
+    assert "email=<contact email>" in err
+    (logged,) = [r.getMessage() for r in caplog.records]
+    assert "email=<contact email>" in logged
+    assert email not in err
+    assert email not in logged
 
 
 @live_only

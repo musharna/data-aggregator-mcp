@@ -62,7 +62,8 @@ def _config() -> tuple[str, str | None, str] | None:
     return (
         base.rstrip("/"),
         os.environ.get("EMBEDDING_API_KEY"),
-        os.environ.get("EMBEDDING_MODEL", "text-embedding-3-small"),
+        # Set but empty (an `EMBEDDING_MODEL=` line) is unset, as for the base: the default.
+        os.environ.get("EMBEDDING_MODEL") or "text-embedding-3-small",
     )
 
 

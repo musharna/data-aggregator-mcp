@@ -5,7 +5,13 @@ from __future__ import annotations
 import re
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field, SerializerFunctionWrapHandler, field_serializer
+from pydantic import (
+    BaseModel,
+    Field,
+    PrivateAttr,
+    SerializerFunctionWrapHandler,
+    field_serializer,
+)
 
 # ASCII digits only: ``\d`` also matches other scripts' digits, which no iD holds.
 _ORCID_RE = re.compile(r"^[0-9]{4}-[0-9]{4}-[0-9]{4}-[0-9]{3}[0-9X]\Z")
@@ -189,6 +195,11 @@ class DataResource(BaseModel):
     # copy of a Dryad deposit has no description, and topped "transcriptome" in Orobanche
     # aegyptiaca on its DataCite twin's species list with nothing to say so (2026-10-12).
     ranked_by_copy: str | None = None
+    # On a search hit: the file manifest ``compact`` took off the page. A private
+    # attribute, so it is never serialized and the page stays the size it was; it is
+    # there so an assessment made from the hit (the search provenance crate's FAIR
+    # score) reads the files resolve reads. Read it through ``file_manifest``.
+    _dropped_files: tuple[FileEntry, ...] = PrivateAttr(default=())
 
 
 class TaxonAlternative(BaseModel):
@@ -443,7 +454,16 @@ def compact(r: DataResource) -> DataResource:
             truncated[field] = f"{note} ({truncated[field]})" if field in truncated else note
     if truncated != r.truncated:
         update["truncated"] = truncated
-    return r.model_copy(update=update)
+    hit = r.model_copy(update=update)
+    if r.files:
+        hit._dropped_files = tuple(r.files)
+    return hit
+
+
+def file_manifest(r: DataResource) -> list[FileEntry]:
+    """The record's file manifest: ``files[]``, or on a search hit the manifest
+    ``compact`` dropped from the page (kept off the wire, see ``DataResource``)."""
+    return list(r.files or r._dropped_files)
 
 
 _ACCESS_ALIASES = {
@@ -482,9 +502,11 @@ def year_from(*vals: str | None) -> int | None:
     """First 4-digit leading year among a series of date-ish strings, or None. Shared by
     adapters whose upstreams return ISO-ish date strings (dataone/gbif/datagov/nasacmr).
     ``isdecimal``, not ``isdigit``: the digits ``int`` reads (``isdigit`` also holds for
-    superscripts, which ``int`` refuses)."""
+    superscripts, which ``int`` refuses). Year ``0000`` is the JDBC/MySQL zero date
+    ("0000-00-00"), a placeholder for "no date", not a year: it yields no year, and the
+    next value is consulted."""
     for v in vals:
-        if v and isinstance(v, str) and len(v) >= 4 and v[:4].isdecimal():
+        if v and isinstance(v, str) and len(v) >= 4 and v[:4].isdecimal() and int(v[:4]):
             return int(v[:4])
     return None
 

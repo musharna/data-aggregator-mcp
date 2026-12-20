@@ -397,14 +397,6 @@ def test_cursor_refuses_json_nested_past_the_parser_stack():
     assert _cursor.decode(_cursor.encode(_VALID_CURSOR))["size"] == 10
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=pytest.fail.Exception,
-    reason=(
-        "_cursor.decode bounds 'size' only below: a crafted cursor with size=100000 is "
-        "accepted, bypassing the search tool's maximum of 50"
-    ),
-)
 def test_cursor_refuses_a_page_size_no_search_can_mint():
     assert _cursor.decode(_token({**_VALID_CURSOR, "size": 50}))["size"] == 50
     with pytest.raises(ValidationError, match="size"):
@@ -900,15 +892,6 @@ def test_operate_sql_accepts_one_select_only(query, message):
 # ------------------------------------------------------------------ tabular preview
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason=(
-        "tabular._preview_csv reads with csv.DictReader and no restkey: a row with more "
-        "cells than the header gains a key None (sent as 'null' in the text content and "
-        "'None' in structuredContent) holding the extra cells as a list"
-    ),
-)
 async def test_csv_preview_rows_hold_only_the_declared_columns(tmp_path):
     pytest.importorskip("pyarrow")
     from data_aggregator_mcp import tabular

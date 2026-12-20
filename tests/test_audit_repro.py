@@ -5,8 +5,8 @@ concurrent upstream calls finish, across the time zone the clock is read in, and
 the history of the process (what an in-process cache already holds). No live network:
 upstreams are fake adapters or an ``httpx.MockTransport``.
 
-Each test pins exact values and carries a positive control. The ``xfail(strict=True)``
-tests reproduce bugs found by this audit; each fails today for the reason in its marker.
+Each test pins exact values and carries a positive control. Section 8 holds the bugs
+this audit found; each was pinned as a strict xfail until its fix landed.
 """
 
 from __future__ import annotations
@@ -21,7 +21,6 @@ from datetime import UTC, datetime, timedelta, timezone
 from pathlib import Path, PurePosixPath
 
 import httpx
-import pytest
 
 from data_aggregator_mcp import (
     _cursor,
@@ -455,15 +454,9 @@ async def test_the_llm_request_is_byte_identical_and_pinned_to_temperature_zero(
     assert sent[2] != sent[0]
 
 
-# --- 8. Bugs found by this audit (strict xfail) ---------------------------------------
+# --- 8. Bugs found by this audit (now fixed) -------------------------------------------
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="router._select keeps the caller's list order, not the registry's dedup "
-    "precedence: the same set of sources listed in another order returns another page "
-    "and keeps another copy of a shared-DOI deposit",
-)
 async def test_the_order_sources_are_listed_in_does_not_change_the_page(monkeypatch) -> None:
     """router.py:154-161. A Zenodo deposit and DataONE's copy of it share the DOI and
     tie on ``_mirror._rank`` (both native, both own DOI), so the first seen wins, and
@@ -530,12 +523,6 @@ def _zenodo_hit(title: str) -> dict:
     }
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="CACHE_TTL_SECONDS=0 does not turn off zenodo._SEARCH_CACHE (fixed 600 s), "
-    "so with caching off a Zenodo resolve after a search serves the search's copy "
-    "without asking Zenodo",
-)
 async def test_with_caching_off_a_zenodo_resolve_does_not_depend_on_an_earlier_search(
     monkeypatch,
 ) -> None:

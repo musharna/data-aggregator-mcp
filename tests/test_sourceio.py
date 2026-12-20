@@ -262,9 +262,11 @@ def test_a_missing_local_file_is_not_found_rather_than_another_file(tmp_path):
     (tmp_path / "s1.csv").write_bytes(BODY)
     for name in ("s*.csv", "x*.csv", "nope.csv"):
         url = (tmp_path / name).as_uri()
-        with pytest.raises(FileNotFoundError):
+        # typed as an http 404 is, and naming the path asked for, not a glob's match
+        missing = re.escape(f"[NotFoundError] operate source → no such file ({tmp_path / name})")
+        with pytest.raises(NotFoundError, match=f"^{missing}\\Z"):
             sourceio.size(url)
-        with pytest.raises(FileNotFoundError), sourceio.open_source(url):
+        with pytest.raises(NotFoundError, match=f"^{missing}\\Z"), sourceio.open_source(url):
             pass
     assert sourceio.size((tmp_path / "s1.csv").as_uri()) == len(BODY)  # positive control
 

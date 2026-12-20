@@ -66,11 +66,14 @@ def dedup_by_doi(resources: list[DataResource]) -> list[DataResource]:
 # its concept DOI. (An "IsVersionOf" that points at the previous version instead only
 # collapses less, never two deposits into one.)
 _SAME_DEPOSIT_RELS = ("is_identical_to", "is_version_of")
-_DOI_PREFIX = re.compile(r"^(?:https?://(?:dx\.)?doi\.org/|doi:)", re.IGNORECASE)
+# Every spelling relate._norm or router.resolve reads as the bare DOI: the resolver with
+# or without a scheme, ``doi:`` and ``info:doi/``. A spelling folded there and not here
+# made one deposit two search hits.
+_DOI_PREFIX = re.compile(r"^(?:(?:https?://)?(?:dx\.)?doi\.org/|doi:|info:doi/)", re.IGNORECASE)
 
 
 def _doi_key(doi: str | None) -> str | None:
-    """``"doi:<doi>"`` with the resolver or ``doi:`` prefix and surrounding blanks taken
+    """``"doi:<doi>"`` with the resolver, ``doi:`` or ``info:doi/`` prefix and blanks taken
     off and the case folded, so one DOI written two ways is one key; None when nothing
     is left. A blank ``relatedIdentifier`` (DataCite keeps any non-empty one) or a bare
     resolver URL names no deposit: keyed as ``"doi:"`` it made every such record on a

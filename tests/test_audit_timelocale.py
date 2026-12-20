@@ -140,11 +140,6 @@ def test_a_date_in_superscript_digits_does_not_crash_normalize() -> None:
     assert dataone._normalize(odd).year == 2015
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="year_from reads the zero date '0000-00-00' as year 0, so a published_before "
-    "filter keeps an undated record it is documented to drop",
-)
 def test_a_zero_date_is_no_year_and_fails_a_year_filter() -> None:
     dated = massive._normalize(
         {"dataset": "MSV000000001", "title": "t", "create_time": "2015-04-01 11:50:09.0"}

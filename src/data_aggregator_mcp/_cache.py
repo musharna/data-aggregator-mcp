@@ -37,10 +37,13 @@ class TTLCache:
         self._data.move_to_end(key)
         return value
 
-    def set(self, key: Any, value: Any) -> None:
-        if self.ttl <= 0:
+    def set(self, key: Any, value: Any, ttl: float | None = None) -> None:
+        """Keep ``value`` for ``ttl`` seconds, the cache's own ``ttl`` when None."""
+        if ttl is None:
+            ttl = self.ttl
+        if ttl <= 0:
             return
-        self._data[key] = (self._now() + self.ttl, value)
+        self._data[key] = (self._now() + ttl, value)
         self._data.move_to_end(key)
         while len(self._data) > self.maxsize:
             del self._data[next(iter(self._data))]  # the least recently used

@@ -198,7 +198,14 @@ _plain_queries = st.lists(st.text(alphabet="abcdefsAZ", min_size=1, max_size=6),
 
 
 @_FUZZ
-@given(st.lists(st.sampled_from(["wolf", "bees", "OR", "of", "ab", "(", ")", "x1", "fox"])))
+@given(
+    st.lists(
+        st.sampled_from(
+            ["wolf", "bees", "OR", "of", "ab", "(", ")", "x1", "fox", "\\", "wolf\\", "\\\\"]
+        )
+    )
+)
+@example(["wolf\\", "fox"])  # a backslash before a space does not join two words
 def test_with_plurals_keeps_every_term_and_the_balance_of_a_query(tokens: list[str]) -> None:
     query = " ".join(tokens)
     sent = with_plurals(query)

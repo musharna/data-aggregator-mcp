@@ -42,6 +42,7 @@ from __future__ import annotations
 
 import logging
 import os
+import re
 from collections.abc import Mapping
 from pathlib import PurePosixPath
 from urllib.parse import quote
@@ -49,7 +50,7 @@ from urllib.parse import quote
 import httpx
 
 from data_aggregator_mcp import _http
-from data_aggregator_mcp.errors import NotFoundError
+from data_aggregator_mcp.errors import AuthRequiredError, NotFoundError
 from data_aggregator_mcp.license_compat import normalize_spdx
 from data_aggregator_mcp.models import (
     Creator,
@@ -72,6 +73,8 @@ _WALK_PAGE = MAX_SIZE  # rows per request, the same for every request (module do
 _GET = "GET"
 _ACCEPT_JSON = {"Accept": "application/json"}
 _KEY_HEADER = "X-Api-Key"
+# What a header value can carry of a key: visible ASCII, no space or control character.
+_KEY_CHARS = re.compile(r"[!-~]+")
 # A slug or UUID is one path segment: quote() escapes "/" too.
 _SEGMENT_SAFE = ""
 # ...but not "." or "..", which the URL layer resolves as dot segments (RFC 3986 5.2.4),
@@ -147,7 +150,16 @@ def _check_results(body: dict) -> None:
 def _api() -> tuple[str, str, dict[str, str]]:
     """Base URL, dataset path and headers: the keyed api.data.gov gateway when
     ``DATA_GOV_API_KEY`` is set, else the keyless catalog API."""
-    key = os.environ.get("DATA_GOV_API_KEY")
+    # A key copied from a .env or secrets file often keeps its line ending ("\r", "\n")
+    # or a trailing space, none of which is part of a key. Anything else a header cannot
+    # carry is refused here: sent, h11 raises an error quoting the key (retried as an
+    # outage), or httpx a bare UnicodeEncodeError. The key itself is never quoted.
+    key = (os.environ.get("DATA_GOV_API_KEY") or "").strip()
+    if key and not _KEY_CHARS.fullmatch(key):
+        raise AuthRequiredError(
+            "DATA_GOV_API_KEY holds a character an HTTP header cannot carry "
+            "(only visible ASCII is allowed); fix or unset it"
+        )
     if key:
         return GATEWAY, "/dataset/", {**_ACCEPT_JSON, _KEY_HEADER: key}
     return CATALOG, "/api/dataset/", dict(_ACCEPT_JSON)
@@ -265,13 +277,15 @@ async def search(
             expect=dict,
             check=_check_results,
         )
-        page = body["results"]
-        for hit in page:  # the pages of one walk can be different snapshots (module doc)
+        before = len(hits)
+        for hit in body["results"]:  # the pages of one walk can be different snapshots
             if hit["slug"] not in seen:
                 seen.add(hit["slug"])
                 hits.append(hit)
-        # An empty page ends the walk even if it carries a cursor.
-        more = bool(page) and bool(body.get("after"))
+        # A page that adds no record (an empty page, or one repeating records already
+        # read) ends the walk even if it carries a cursor: an upstream that serves the
+        # same records under fresh cursors would otherwise be walked forever.
+        more = len(hits) > before and bool(body.get("after"))
         if more and body["after"] in sent:
             # A cursor already sent can only return a page already read: the walk would
             # repeat forever. No further record is reachable, so none is promised.

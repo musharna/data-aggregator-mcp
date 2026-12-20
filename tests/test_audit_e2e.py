@@ -361,11 +361,6 @@ async def test_a_deposited_file_named_like_the_sidecar_keeps_its_bytes(
 # --- search provenance --------------------------------------------------------------
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="search(provenance=true) scores FAIR on the compacted hit, whose files[] were "
-    "dropped, so the crate disagrees with resolve(fair=true) for the same record",
-)
 async def test_search_crate_fair_score_matches_resolve_for_the_same_record(httpx_mock) -> None:
     sent: list[tuple[str, int, int]] = []
     rec = _record(7, [("data.csv", CSV)], **CC_BY)
@@ -483,11 +478,6 @@ async def test_operate_schema_and_preview_read_the_record_file(httpx_mock) -> No
 
 
 @pytest.mark.skipif(not operate.OPERATE_AVAILABLE, reason="needs the [operate] extra")
-@pytest.mark.xfail(
-    strict=True,
-    reason="operate head/sql/peek run INSTALL httpfs before reading a local copy, so they "
-    "fail on a host that cannot download DuckDB extensions",
-)
 async def test_operate_head_and_sql_work_without_the_duckdb_extension_repository(
     httpx_mock, monkeypatch, tmp_path
 ) -> None:

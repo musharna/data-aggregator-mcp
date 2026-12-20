@@ -147,6 +147,9 @@ def _select(
     results come from the whole source, not only from that archive."""
     if sources is None:
         return dict(_ADAPTERS)
+    if isinstance(sources, str):
+        # A str is a sequence of letters: iterated, "zenodo" named the source 'z'.
+        raise ValidationError(f"sources must be a list of source names, not a string: {sources!r}")
     if not sources:
         # An explicit empty list used to fan out to nothing and return a successful,
         # empty page — "no data" rather than "you selected nothing".
@@ -169,7 +172,9 @@ def _select(
             + "; ".join(f"{a} -> {' + '.join(ns)}" for a, ns in aliased.items())
             + ". Results come from the whole source, not only that archive."
         )
-    return selected
+    # In registry order, whatever order the caller listed them in: dedup keeps the first
+    # copy of a shared-DOI deposit seen, so the order is a precedence, not a preference.
+    return {n: a for n, a in _ADAPTERS.items() if n in selected}
 
 
 # Cross-source record identity (exact-DOI dedup + mirror collapse) lives in _mirror;
@@ -1221,6 +1226,17 @@ async def search_page(
         # emitted) or emits none. A cursor's size is checked by `_cursor.decode`.
         if not isinstance(size, int) or isinstance(size, bool) or size < 1:
             raise ValidationError(f"size must be a positive integer; got {size!r}")
+        # Both bounds are inclusive, so an inverted range admits no year: every source
+        # would be searched and every hit dropped, read by the caller as "no data".
+        if (
+            published_after is not None
+            and published_before is not None
+            and published_after > published_before
+        ):
+            raise ValidationError(
+                f"published_after ({published_after}) is later than published_before "
+                f"({published_before}): the range admits no year"
+            )
         errors = {}
         query_understanding = None
         # Capture the ORIGINAL user query BEFORE understand/expansion mutate `query`. This
@@ -1349,15 +1365,15 @@ async def search_page(
                 repaired = (balance_query(v)[0] for v in variants_raw)
                 raw_variants = _dedup_ci([query, *repaired])[:MAX_QUERY_VARIANTS]
                 # Effective (ontology-expanded) string per variant. Variant 0 reuses the
-                # already-computed `effective_query`; the rest run the SAME expansion chain
-                # (resolver lookups are cached → cheap). Echoes were captured once above.
+                # already-computed `effective_query`; the rest are ANDed with the facets the
+                # lookups above resolved, in the same order. Re-running the lookups per
+                # variant re-asked a failing resolver once per variant (failures are not
+                # cached) and could expand one variant and not the next.
                 eff_variants = [effective_query]
                 for raw in raw_variants[1:]:
-                    eff, _ = await _expand_organism(client, raw, organism, errors)
-                    eff, _ = await _expand_disease(client, eff, disease, errors)
-                    eff, _ = await _expand_tissue(client, eff, tissue, errors)
-                    eff, _ = await _expand_chemical(client, eff, chemical, errors)
-                    eff, _ = await _expand_assay(client, eff, assay, errors)
+                    eff = raw
+                    for group in groups:
+                        eff = _ontology.and_group(eff, group.terms)
                     eff_variants.append(eff)
                 return await _multi_query_page(
                     client,
@@ -1536,7 +1552,9 @@ async def resolve(client: httpx.AsyncClient, resource_id: str) -> DataResource:
     rid = _strip_doi_scheme(resource_id.strip())
     cached = _RESOLVE_CACHE.get(rid)
     if cached is not MISS:
-        return cached
+        # A copy: the caller owns what it is handed, and an edit to it must not change
+        # what every later resolve of this id returns for the TTL.
+        return cached.model_copy(deep=True)
     prefix = rid.partition(":")[0]
     module = sources.resolver_for(prefix)
     if module is not None:
@@ -1577,7 +1595,7 @@ async def resolve(client: httpx.AsyncClient, resource_id: str) -> DataResource:
     # A record an enrichment step failed on is not cached: the failure is usually
     # transient (a rate limit), and a cached copy would serve it degraded for the TTL.
     if not resource.errors:
-        _RESOLVE_CACHE.set(rid, resource)
+        _RESOLVE_CACHE.set(rid, resource.model_copy(deep=True))
     return resource
 
 
@@ -1591,6 +1609,13 @@ async def relate(client: httpx.AsyncClient, ids: list[str]) -> RelateResult:
         raise ValidationError("relate needs at least 2 ids")
     if len(ids) > RELATE_MAX_IDS:
         raise ValidationError(f"relate accepts at most {RELATE_MAX_IDS} ids; got {len(ids)}")
+    # Counted as resolve routes them: one resource given twice is not two resources.
+    seen: set[str] = set()
+    for i in ids:
+        key = _strip_doi_scheme(i.strip()) if isinstance(i, str) else repr(i)
+        if key in seen:
+            raise ValidationError(f"relate needs distinct ids; {i!r} is given more than once")
+        seen.add(key)
 
     settled = await asyncio.gather(*(resolve(client, i) for i in ids), return_exceptions=True)
     resolved: list[DataResource] = []

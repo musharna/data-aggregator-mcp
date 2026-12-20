@@ -17,12 +17,14 @@ import re
 from datetime import UTC, datetime, timedelta, timezone
 from importlib import resources
 from typing import Any
+from urllib.parse import unquote
 
 import pytest
 from hypothesis import HealthCheck, example, given, settings
 from hypothesis import strategies as st
 
 from data_aggregator_mcp import ro_crate
+from data_aggregator_mcp.croissant import _file_id
 from data_aggregator_mcp.license_compat import normalize_spdx
 from data_aggregator_mcp.models import Creator, DataResource, FileEntry
 
@@ -56,9 +58,10 @@ def test_the_validator_pattern_is_the_one_read() -> None:
 
 _text = st.text(max_size=16)
 _blankish = st.sampled_from(["", " ", "\t\n", " ", "　 "])
-# The ids render reserves for its own entities: a URL-less file named one of these
-# collides with that entity (see the PR's "Needs owner decision"), so the uniqueness
-# property draws file names apart from them; the collision itself is pinned below.
+# The ids render reserves for its own entities. A URL-less file's id is its name
+# percent-encoded, so only one named "ro-crate-metadata.json" still collides with that
+# entity (see the PR's "Needs owner decision"); the uniqueness property draws file names
+# apart from all of them, and both outcomes are pinned below.
 _RESERVED = ("./", "ro-crate-metadata.json", "#license")
 _ORCIDS = ["0000-0002-1825-0097", "0000-0001-8499-824X", "0000-0003-1415-9269"]
 _creators = st.lists(
@@ -219,9 +222,12 @@ def test_authors_and_files_are_one_entity_each_in_listed_order(r: DataResource) 
     for pid, (_, c) in persons.items():
         assert by_id[pid] == {"@id": pid, "@type": "Person", "name": c.name}
 
-    files = _first_by(r.files, lambda f: f.url or f.name)
+    # A URL-less file's @id is its name as a percent-encoded relative path (RO-Crate 1.1).
+    files = _first_by(r.files, lambda f: f.url or _file_id(f.name))
     assert root["hasPart"] == [{"@id": fid} for fid in files]
     for fid, f in files.items():
+        if not f.url:
+            assert "#" not in fid and unquote(fid) == f.name, fid
         expected: dict[str, Any] = {"@id": fid, "@type": "File", "name": f.name}
         if f.mime:
             expected["encodingFormat"] = f.mime
@@ -296,12 +302,35 @@ def test_the_context_maps_every_term_to_its_vocab_iri() -> None:
 # --- the known collision, pinned until the owner decides (see the PR) ----------------
 
 
-@pytest.mark.parametrize("name", [*_RESERVED, "#author-0"])
+@pytest.mark.parametrize("name", ["./", "#license", "#author-0"])
+def test_a_url_less_file_named_like_a_crate_entity_gets_its_own_id(name: str) -> None:
+    """A file with no URL is identified by its percent-encoded name, so a name spelled
+    like an id the crate gives its own entities ("./", "#...") is another id."""
+    r = DataResource(
+        id="zenodo:1",
+        source="zenodo",
+        kind="dataset",
+        title="t",
+        creators=[Creator(name="A")],
+        files=[FileEntry(name=name)],
+    )
+    graph = ro_crate.render(r, created=_NOW)["@graph"]
+    ids = [e["@id"] for e in graph]
+    assert ids.count(name) == 1
+    (file_id,) = (e["@id"] for e in graph if e["@type"] == "File")
+    assert file_id != name and unquote(file_id) == name, file_id
+    # control: any other name is its own id
+    r = r.model_copy(update={"files": [FileEntry(name="data.csv")]})
+    ids = [e["@id"] for e in ro_crate.render(r, created=_NOW)["@graph"]]
+    assert ids.count("data.csv") == 1
+
+
+@pytest.mark.parametrize("name", ["ro-crate-metadata.json"])
 def test_a_url_less_file_named_like_a_crate_entity_shares_its_id(name: str) -> None:
     """Pins today's behaviour, not a wanted one: a file with no URL is identified by its
-    name, so a name equal to an id the crate gives its own entities shares that id. The
-    property above draws names apart from these; this test fails, and should be
-    revisited, when the id scheme for URL-less files changes."""
+    percent-encoded name, and the descriptor's id needs no encoding, so a file named
+    like it shares that id. The property above draws names apart from it; this test
+    fails, and should be revisited, when the id scheme for URL-less files changes."""
     r = DataResource(
         id="zenodo:1",
         source="zenodo",

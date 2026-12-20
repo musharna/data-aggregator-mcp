@@ -124,11 +124,6 @@ def test_balance_query_work_is_linear_in_quotes(monkeypatch) -> None:
 # --- _cursor.decode: a continuation cannot ask for more than a search can ------------
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="_cursor.decode accepts any positive size, so a crafted cursor pages past "
-    "the search tool's 50-hit maximum (a size=10**6 cursor returned 586 hits on one page)",
-)
 def test_cursor_size_is_capped_at_the_search_maximum() -> None:
     def token(size: int) -> str:
         return _cursor.encode({"q": "x", "size": size, "offsets": {}})
@@ -193,11 +188,6 @@ async def test_datagov_walk_reads_each_page_once(monkeypatch) -> None:
     assert [r.url.params.get("after") for r in seen] == [None, "cursor-1"]
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="datagov.search keeps walking while a page carries an 'after' cursor even "
-    "when the page adds no new record, so a repeating upstream is requested forever",
-)
 async def test_datagov_walk_stops_when_a_page_adds_nothing(monkeypatch) -> None:
     monkeypatch.setattr(_ratelimit, "acquire", _no_pacing)
     first = [f"s{i}" for i in range(50)]
@@ -408,11 +398,6 @@ def _nested_section(depth: int) -> dict:
     return node
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="biostudies._iter_subsections recurses once per list and per subsection, so "
-    "a study nested 1,500 subsections deep raises RecursionError instead of its files",
-)
 def test_biostudies_collects_files_at_any_depth() -> None:
     # Positive control: 100 subsections deep, the file is found.
     [f] = biostudies._collect_files(_nested_section(100), "S-BSST1")

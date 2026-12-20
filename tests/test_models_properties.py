@@ -313,4 +313,6 @@ def test_a_dense_search_hit_reads_back_as_the_hit(r: DataResource) -> None:
     hit = compact(r)
     sent = SearchResult(query="q", total=1, count=1, results=[hit]).model_dump(mode="json")
     assert sent["results"] == [dense(hit.model_dump(mode="json"))]
-    assert DataResource.model_validate(sent["results"][0]) == hit
+    # Field by field: the hit also holds the manifest compact() dropped, kept off the wire
+    # (a private attribute, which pydantic's == compares).
+    assert DataResource.model_validate(sent["results"][0]).model_dump() == hit.model_dump()

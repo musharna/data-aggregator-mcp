@@ -100,6 +100,33 @@ async def test_resolve_after_search_skips_the_redundant_get(httpx_mock: HTTPXMoc
     assert len(httpx_mock.get_requests()) == 1  # only the search hit the network
 
 
+@pytest.mark.parametrize(("resolve_ttl", "stash_ttl"), [(3600.0, 600.0), (30.0, 30.0)])
+async def test_the_search_stash_never_outlives_the_resolve_cache(
+    httpx_mock: HTTPXMock, monkeypatch, resolve_ttl: float, stash_ttl: float
+) -> None:
+    """The stash is a resolve shortcut: it lives 600 s, or the configured
+    CACHE_TTL_SECONDS if that is shorter (0 turns it off; test_audit_repro)."""
+    from data_aggregator_mcp import router
+
+    monkeypatch.setattr(router._RESOLVE_CACHE, "ttl", resolve_ttl)
+    clock = [1000.0]
+    monkeypatch.setattr(zenodo._SEARCH_CACHE, "_now", lambda: clock[0])
+    httpx_mock.add_response(
+        url="https://zenodo.org/api/records?q=%28phelipanche+OR+phelipanches%29&size=10",
+        json={"hits": {"total": 1, "hits": [_record()]}},
+    )
+    async with httpx.AsyncClient() as client:
+        await zenodo.search(client, "phelipanche")
+    # The cap goes with each entry, not onto the shared cache: a write there outlives
+    # this test (monkeypatch cannot undo it) and leaks into the next one.
+    assert zenodo._SEARCH_CACHE.ttl == zenodo._SEARCH_TTL
+    clock[0] += stash_ttl - 1
+    # Positive control: inside its TTL the stash still serves the record.
+    assert zenodo._SEARCH_CACHE.get("zenodo:7654321") is not zenodo.MISS
+    clock[0] += 1
+    assert zenodo._SEARCH_CACHE.get("zenodo:7654321") is zenodo.MISS
+
+
 async def test_resolve_404_raises_not_found(httpx_mock: HTTPXMock) -> None:
     httpx_mock.add_response(url="https://zenodo.org/api/records/99", status_code=404)
     async with httpx.AsyncClient() as client:

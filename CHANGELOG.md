@@ -51,6 +51,138 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **`search(provenance=true)` scores each hit's FAIRness on its files.** A search hit
+  leaves its file manifest off the page, and the provenance crate scored FAIR on the
+  hit as sent, so every indicator that reads files (retrievable, free protocol, file
+  format, community-standard format) failed: a Zenodo record that `resolve(fair=true)`
+  scores 64 (reusable 80) was 56 (reusable 50) in the crate. The hit now keeps the
+  manifest its source returned off the wire, and the crate scores on it. A source whose
+  search returns no files at all still scores without them.
+- **A missing local `operate` source is `NotFoundError`, as an HTTP 404 is.** With
+  `DATA_AGGREGATOR_MCP_ALLOW_FILE_URLS=1`, a record whose `file://` source was gone
+  raised the OS's raw `FileNotFoundError` from every op, not one of the server's
+  typed errors. It now reads `[NotFoundError] operate source → no such file (<path>)`.
+- **A zero date (`0000-00-00`) is no year.** MassIVE's `create_time` (and any
+  upstream date read through the shared year parser) can hold the JDBC/MySQL zero
+  date, which was read as year 0. Such a record then passed `published_before`, and
+  failed `published_after`, as if it were dated 1 BC. It is now undated: it fails any
+  year bound, as an undated record is documented to, and a later date the adapter
+  offers is used instead.
+- **`relate` joins a link written as `info:doi/10.x`.** `resolve` accepts that
+  spelling of a DOI, but `relate` kept it as written, so a record linking to a DOI
+  in that form got no `explicit_link` hint to the record holding that DOI. `relate`
+  now reads it as the bare DOI, as it already read `doi:` and `https://doi.org/`.
+- **`CACHE_TTL_SECONDS=0` also turns off Zenodo's search-to-resolve shortcut.** A
+  Zenodo search keeps each full record for 600 s so a resolve right after it can skip
+  the GET, and that stash ignored the setting: with caching off, a resolve after a
+  search still served the search's copy without asking Zenodo, so an edit made since
+  was missed. The stash now lives 600 s or the configured TTL, whichever is shorter.
+- **A CELLxGENE collection whose `published_year` is `true` keeps its real year.**
+  The year was read as `1`, because a JSON boolean passed the integer check; it now
+  falls back to the collection's `published_at` date, as any other non-integer does.
+- **A quoted phrase holding an escaped quote is sent as written.** The plural
+  rewrite for DataCite, Zenodo, UniProt, BioStudies, OmicsDI and NGDC ended a phrase
+  at the first quote, even a backslash-escaped one, so `"snow \" leopard"` went
+  upstream as `"snow \" (leopard OR leopards)"`: a phrase broken by syntax inside it.
+  A backslash now makes the next character text there, as it already did when the
+  router balanced the query's quotes.
+- **A version linked to its deposit as `doi.org/…` or `info:doi/…` is one search hit.**
+  Search dedup read a copy's or version's link target as a DOI only when it was
+  written bare, as `doi:…` or as `http(s)://(dx.)doi.org/…`, so a target written
+  `doi.org/…`, `dx.doi.org/…` or `info:doi/…` (spellings `relate` and `resolve`
+  already read as the bare DOI) kept the version as a second hit beside its deposit.
+- **A deep NCBI queue keeps every request in its own slot.** The machine-wide NCBI
+  schedule took a queue more than 30 s deep for a clock that jumped back and reset it
+  to now. At the keyless pace of 2 requests a second that is only 61 waiting
+  requests, so two sessions enriching pages of 35 organisms each sent the 62nd
+  request beside the 1st: 4 requests in the first second, over NCBI's 3. The horizon
+  is now 90 waiting requests at any pace (45 s keyless, 13.5 s with an API key).
+- **The server imports from a checkout with CRLF line endings.** Git for Windows
+  checks text out with CRLF by default (`core.autocrlf=true`), and the skills loader
+  looked for `---` lines ending in a bare `\n`, so an editable install from such a
+  checkout raised `SkillError` on `import data_aggregator_mcp.server`. A `SKILL.md`
+  with CRLF endings now reads to the same frontmatter as the LF one; its served bytes
+  and digest are still the file's own.
+- **`operate` refuses `columns` given as a bare string.** `columns="id"` was
+  projected one character at a time, so a file with columns `i` and `d` answered
+  with those instead of `id`. A `columns` that is not a list of names now raises a
+  `ValidationError` before the record is resolved.
+- **A MassIVE search cut off by the search deadline no longer breaks or logs from
+  another.** Two searches asking MassIVE the same word's count shared one request,
+  run on the first search's HTTP client: when that search was cut off and its client
+  closed (the search CLI, a call with no serve session), the other search's retry
+  failed with "client has been closed". A shared request is now shared only by
+  searches on its client. On Python 3.14 a cut-off search also made asyncio log
+  "exception in shielded future" with a traceback on stderr when the shared request
+  later failed, though the search still waiting was told; that log is gone.
+- **A BioStudies study nested deeply in subsections resolves with its files.** The
+  walk over a study's subsections took one Python frame per level, so a study nested
+  about 1,500 subsections deep failed `resolve` with a bare `RecursionError`. It is
+  now walked with an explicit stack, at any depth and in the same order.
+- **A BioStudies search answer with no hit list is an outage, not an empty page.** A
+  200 whose body named a `totalHits` but carried no `hits` list (absent or null) came
+  back as that total beside no rows. It now raises `UpstreamUnavailableError` naming
+  BioStudies search, as UniProt, DANDI and OpenAIRE do; an empty page is `"hits": []`.
+- **RO-Crate and run-crate exports name the right DOI and the right file.** The
+  crates wrote a record's DOI into its `https://doi.org/` identifier raw, so a DOI
+  holding `#` or `?` (SICI DOIs do) published an IRI naming a shorter DOI; the DOI is
+  now percent-encoded as in every DOI request (`(`, `)`, `;` and `:` too, so such a
+  DOI's identifier is spelled `%28SICI%29...`; it resolves to the same DOI). A file
+  with no download URL had its raw name as its `@id`, so `my data#1.csv` read as the
+  file `my data` with a fragment; its `@id` is now the percent-encoded name
+  (`my%20data%231.csv`), the relative path RO-Crate 1.1 asks for. A DOI or file name
+  of letters, digits, `.`, `-`, `_` and `/` is written as before.
+- **`dataresource://` reads say why they were refused.** A read of a URI the server
+  does not serve, or of a record the upstream does not hold, reached the client as
+  JSON-RPC `-32603` "Internal server error": mcp 2.x blanks every handler exception
+  that is not an `MCPError`. The first is now refused as invalid params naming the
+  URI (as `skill://` reads and `prompts/get` already were), the second with the
+  upstream's text, e.g. `[NotFoundError] RCSB PDB has no entry 9999`.
+- **`dataresource://catalog` is the `list_sources` payload, as described.** It lacked
+  the tool's `semantic_rank_available` key; both are now built by one function.
+- **`operate` head/sql/peek work on a host that cannot download DuckDB extensions.**
+  The engine still ran `INSTALL httpfs; LOAD httpfs;` before reading the source,
+  although every source now reaches DuckDB as a local copy and httpfs reads nothing.
+  Offline, air-gapped or behind a proxy that blocks extensions.duckdb.org, with no
+  cached copy of the extension, head/sql/peek failed on every file with an untyped
+  `IO Error: Failed to download extension "httpfs"`. The extension is no longer
+  installed or loaded.
+- **A timed-out `operate` query is interrupted even when the server exits right
+  after.** The interrupts that stop a query past the wall-clock limit came from a
+  task on the event loop; when the loop shut down (stdin closed) before the query
+  started, that task was cancelled and the query ran to its end with nothing to stop
+  it, holding up the process exit. They now come from a thread of their own, which
+  runs until the query's thread has ended.
+- **A `DATA_GOV_API_KEY` with a line ending works, and a malformed one is refused
+  without being quoted.** A key copied from a `.env` or secrets file with a trailing
+  `\r`, `\n` or space made every data.gov call fail after three tries as "unreachable",
+  with the key in the error text and the server log; a non-ASCII key raised a bare
+  `UnicodeEncodeError`. Surrounding whitespace is now dropped, and a key holding any
+  other character an HTTP header cannot carry fails at once with `AuthRequiredError`,
+  which names the variable but not the key.
+- **A data.gov search stops when a page adds no new record.** The cursor walk went on
+  while each page carried an `after` cursor, so a catalog that kept serving the same
+  records under fresh cursors was asked again and again for a page past its end. A
+  page that adds nothing now ends the walk, as an empty page did.
+- **`search` refuses an inverted year range.** `published_after` later than
+  `published_before` admits no year, yet every source was searched and every hit
+  dropped, and the caller read an empty page with no error. It is now a
+  `ValidationError` naming both years, raised before any request.
+- **The order `sources` are listed in no longer changes the page.** When two sources
+  held copies of one deposit, the copy kept was the first source the caller listed;
+  it is now the registry's precedence, the same as when `sources` is omitted.
+- **`sources` given as a string is refused by name.** `sources="zenodo"` was read
+  letter by letter and failed with "unknown source 'z'"; it now says sources must be a
+  list and names `'zenodo'`.
+- **`relate` refuses the same id given twice.** `["zenodo:1", "zenodo:1"]` was
+  resolved twice and reported as two resources with no relationships.
+- **Editing a resolved record no longer changes the next `resolve`.** The resolve
+  cache handed out the record it kept, so a library caller that narrowed `files` or
+  edited a field changed what every later resolve of that id returned for the TTL.
+- **`multi_query` asks each facet lookup once.** Every query variant re-ran the
+  organism, disease, tissue, chemical and assay lookups, and a failed lookup is not
+  cached: an NCBI outage cost one failing taxonomy lookup per variant (with retries on
+  a 5xx). The variants now reuse the facets the first lookup resolved.
 - **A whole number sent as a float is taken as the integer.** JSON Schema's
   `integer` accepts `2.0`, and a client that writes numbers as floats sends exactly
   that, but `search(size=2.0)` was refused ("size must be a positive integer") and
@@ -178,6 +310,10 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   the base's path, the query is kept and the fragment dropped. An empty `LLM_MODEL`
   now means the documented default, `gpt-4o-mini`, as an empty `LLM_API_BASE`
   already meant unset; `"model": ""` was sent before.
+- **An empty `EMBEDDING_MODEL` means the default, `text-embedding-3-small`.** An
+  `EMBEDDING_MODEL=` line with no value sent `"model": ""` to the embeddings
+  endpoint for `rank=semantic` and semantic re-rank, instead of the documented
+  default; it is now read as unset, as an empty `EMBEDDING_API_BASE` already was.
 - **The egress guard's approval cache no longer grows for the life of the server.**
   It remembers a host it judged public for 30 seconds, but a lapsed approval was
   only ever replaced by a new check of the same host, never removed, so every
@@ -197,6 +333,18 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   or a nanosecond TIMESTAMP as DuckDB's exact text for it, inside lists, structs and
   maps too; `columns` still names the DuckDB type. Numbers, text,
   booleans, lists and structs of them are unchanged.
+- **`operate` preview keeps every column of a file whose header repeats a name.** A
+  CSV or Parquet file with two columns named `v` answered rows holding only the last
+  one's value. Each row now keys a repeated name as head and sql do (`v`, `v_1`);
+  `columns` still lists the file's own names. A CSV row with more cells than the
+  header no longer gains a `null` key holding the extra cells: it holds the declared
+  columns only.
+- **`operate` preview of a Parquet file is held to the operate ceiling.** Preview was
+  exempt from the ceiling as "range reads only", but it reads the row groups of a
+  Parquet file's first rows whole, and its footer at whatever length the footer
+  claims. A preview whose footer and row groups together pass the ceiling is now
+  refused before the read that would pass it ("use fetch instead"); smaller files are
+  previewed as before.
 - **`operate` peek profiles a file with an infinity in a numeric column.** DuckDB
   fails a whole `SUMMARIZE` when one column's standard deviation is out of range,
   as it is for any DOUBLE column holding `inf` or values whose squares overflow, so
@@ -659,6 +807,13 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   cancel. Two live tests pinned to old answers were updated: the resource listing
   now includes the `find-datasets` skill, and PRIDE's PXD002179 is checked against
   PRIDE's own file count (307 since 2026-11-17, pinned at 306).
+- **A nightly stopped at its deadline keeps the outage streak of a test it never
+  reached.** `scripts/live_verdict.py` saw only the down-host file, which lists the
+  tests that ran and found their host down, so a test the deadline stopped before
+  lost its streak: a host down on nights 1, 2 and 4, with night 3 stopped early,
+  counted as down 1 night and stayed green. The suite now also writes the live tests
+  it never ran (`<down file>.not-run.json`); their streaks are carried unchanged and
+  listed as "not run this run", not counted as down.
 - **A malformed UniProt answer is an outage, not a bare Python error.** A 200 whose
   entry had no accession, or a field at a type the adapter does not read, escaped
   as `KeyError: 'primaryAccession'`, `TypeError` or `AttributeError`: a search
@@ -976,6 +1131,18 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Security
 
+- **A failed NCBI ID Converter lookup no longer quotes the contact email.** idconv
+  echoes the query it was asked, `NCBI_EMAIL` (or `UNPAYWALL_EMAIL`) included, in its
+  answer; when that answer held no record, the `idconv failed` warning and the reason
+  returned beside the empty identifiers quoted it unredacted. Every quote of an idconv
+  answer now shows `<contact email>` in its place.
+- **A cursor cannot ask for a page larger than a search can.** `search` takes a
+  `size` of 1 to 50, but a continuation read its size from the cursor, which is not
+  signed and was checked only to be positive: an edited cursor with `size` 1,000,000
+  returned 586 hits on one page, past the per-page bound the router's enrichment
+  fan-out is built for. A cursor whose size is above 50 is now refused as a corrupt
+  cursor (`'size' must be at most 50`), before any request. Every cursor the
+  `search` tool mints is unaffected.
 - **An LLM or embedding answer in no declared charset is no longer quoted whole.**
   A 200 answer that was not UTF-8 and named no charset was reported with the
   decoder's own error, which carries every byte of the answer: the warning logged
@@ -1014,6 +1181,11 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `<NCBI_API_KEY>` before the answer is cut. The full-record fetch (`efetch`, used for
   PubMed abstracts and taxonomy) still quotes an error answer unredacted; it runs only
   after a search or summary has accepted the same key.
+- **An error answer that JSON-escapes `/` no longer quotes the API key.** JSON may
+  write `/` as `\/`, and PHP's `json_encode` and MassIVE do, so a key holding `/` (a
+  bearer token may) was echoed as `sk-live\/abc…`, which the redaction did not
+  recognise: the error and the log quoted it whole. Both spellings of a key are now
+  replaced with its label.
 
 ## [0.76.0] - 2026-11-13
 

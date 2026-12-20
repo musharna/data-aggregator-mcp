@@ -153,6 +153,11 @@ async def run(
     # not an empty page (head n=-3 reached duckdb's LIMIT; preview n=0 crashed pyarrow).
     if isinstance(n, bool) or not isinstance(n, int) or n < 1:
         raise ValidationError(f"n must be a positive integer; got {n!r}")
+    # The projection iterates columns, so a bare str would name one column per character.
+    if columns is not None and (
+        not isinstance(columns, list | tuple) or not all(isinstance(c, str) for c in columns)
+    ):
+        raise ValidationError(f"columns must be a list of column names; got {columns!r}")
 
     from data_aggregator_mcp import duckquery, tabular
 
@@ -192,8 +197,9 @@ async def run(
 
     # head/sql/peek eager-load the whole remote file into memory (DuckDB materializes it
     # before locking down the local FS; peek's SUMMARIZE scans the materialized table), so
-    # guard the source size. schema/preview use the footer/CSV-sniff (range reads only) and
-    # are intentionally NOT gated.
+    # guard the source size. schema/preview read only the footer, a CSV sniff or a Parquet
+    # file's first row group, so are intentionally NOT gated by the file's size; tabular
+    # holds what a Parquet preview reads to the ceiling itself.
     if op in ("head", "sql", "peek"):
         size = await asyncio.to_thread(_source_size, url)
         if size is not None and size > SOURCE_BYTE_CEILING:

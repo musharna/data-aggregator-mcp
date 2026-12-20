@@ -381,11 +381,6 @@ async def test_tsv_preview_and_head_read_utf16_alike(operate_on, codec):
     assert [c["name"] for c in preview["columns"]] == [c["name"] for c in head["columns"]]
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="CSV preview keeps only the last value of duplicate header names; the row "
-    "has fewer keys than the columns list",
-)
 @pytest.mark.asyncio
 async def test_csv_preview_keeps_every_value_under_duplicate_header_names(operate_on):
     operate_on("dup.csv", "a,a,b\n1,2,3\n")

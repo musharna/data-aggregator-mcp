@@ -8,8 +8,10 @@ empty result, so it is never indistinguishable from "this DOI is not in PMC".
 
 from __future__ import annotations
 
+import functools
 import logging
 import os
+from collections.abc import Mapping
 
 import httpx
 
@@ -21,14 +23,19 @@ logger = logging.getLogger(__name__)
 BASE_URL = "https://www.ncbi.nlm.nih.gov/pmc/utils/idconv/v1.0/"
 TOOL = "data-aggregator-mcp"
 _GET = "GET"
+_EMAIL_LABEL = "<contact email>"
 
 
-def _check_records(body: dict) -> None:
+def _check_records(body: dict, redact: Mapping[str, str] | None = None) -> None:
     """idconv answers every id with a record, a DOI it cannot convert included
-    (``status: "error"``), so a body without one is not an answer."""
+    (``status: "error"``), so a body without one is not an answer. Its quote of the
+    answer has ``redact`` applied before the cut: idconv echoes the query it was asked,
+    contact email included, in a top-level ``request`` field."""
     records = body.get("records")
     if not (isinstance(records, list) and records and isinstance(records[0], dict)):
-        raise _http.UpstreamEnvelopeError(f"no records list of objects in {body!r:.200}")
+        raise _http.UpstreamEnvelopeError(
+            f"no records list of objects in {_http.excerpt(repr(body), redact)}"
+        )
 
 
 async def identifiers_for(
@@ -43,6 +50,8 @@ async def identifiers_for(
     email = os.environ.get("NCBI_EMAIL") or os.environ.get("UNPAYWALL_EMAIL")
     if email:
         params["email"] = email
+    # What an error must not quote: the email sent, which idconv echoes in its answer.
+    redact = {email: _EMAIL_LABEL} if email else None
     try:
         body = await _http.request_json(
             client,
@@ -51,7 +60,8 @@ async def identifiers_for(
             service="NCBI idconv",
             params=params,
             expect=dict,
-            check=_check_records,
+            check=functools.partial(_check_records, redact=redact),
+            redact=redact,
         )
     except DataAggregatorError as exc:  # enrichment: degrade with the reason (spec §8)
         logger.warning("idconv failed for %r: %r", doi, exc)

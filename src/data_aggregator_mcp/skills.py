@@ -126,7 +126,10 @@ def _utf8(path: Path, data: bytes) -> str:
 
 
 def _parse_frontmatter(path: Path, data: bytes) -> dict[str, Any]:
-    text = _utf8(path, data)
+    # YAML reads "\r\n" as one line break, and a Windows checkout (core.autocrlf=true)
+    # writes every line that way; the bytes served and hashed stay the file's own.
+    # A lone "\r" is left as it is: no line pattern below accepts it.
+    text = _utf8(path, data).replace("\r\n", "\n")
     if not text.startswith("---\n"):
         raise SkillError(f"{path}: SKILL.md must start with a '---' frontmatter line")
     # The first "\n---\n" is the closing line, and its "\n" can be the opening
