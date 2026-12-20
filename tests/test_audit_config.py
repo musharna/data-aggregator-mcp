@@ -654,12 +654,6 @@ async def test_an_empty_llm_model_falls_back_to_the_default(monkeypatch) -> None
     assert [json.loads(r.content)["model"] for r in seen] == ["gpt-4o-mini", "gpt-4o-mini"]
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="embeddings._config: EMBEDDING_MODEL set but empty sends model '' instead of "
-    "the text-embedding-3-small default (an empty EMBEDDING_API_BASE is treated as unset)",
-)
 async def test_an_empty_embedding_model_falls_back_to_the_default(monkeypatch) -> None:
     seen, handler = _model_server()
     monkeypatch.setenv("EMBEDDING_API_BASE", "http://models.example/v1")

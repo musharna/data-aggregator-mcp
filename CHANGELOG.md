@@ -255,6 +255,10 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   the base's path, the query is kept and the fragment dropped. An empty `LLM_MODEL`
   now means the documented default, `gpt-4o-mini`, as an empty `LLM_API_BASE`
   already meant unset; `"model": ""` was sent before.
+- **An empty `EMBEDDING_MODEL` means the default, `text-embedding-3-small`.** An
+  `EMBEDDING_MODEL=` line with no value sent `"model": ""` to the embeddings
+  endpoint for `rank=semantic` and semantic re-rank, instead of the documented
+  default; it is now read as unset, as an empty `EMBEDDING_API_BASE` already was.
 - **The egress guard's approval cache no longer grows for the life of the server.**
   It remembers a host it judged public for 30 seconds, but a lapsed approval was
   only ever replaced by a new check of the same host, never removed, so every
