@@ -147,12 +147,6 @@ def test_a_record_without_a_year_fails_any_year_bound_and_passes_none() -> None:
     assert router._passes_filters(_rec(3, year=-1), {"published_after": 0}) is False
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="published_after > published_before fans out, drops every hit and returns an "
-    "empty page with errors={} (query_understanding sorts its own years for this reason)",
-)
 async def test_an_inverted_year_range_is_not_a_silent_empty_success(monkeypatch) -> None:
     calls = _fake_zenodo(monkeypatch, [_rec(i, year=2015 + i) for i in range(10)])
     # Positive control: the same bounds in order.
@@ -209,16 +203,16 @@ async def test_relate_refuses_an_id_count_outside_two_to_ten(monkeypatch, count)
     assert resolved == []
 
 
-async def test_relate_with_one_id_given_twice_reports_both_slots(monkeypatch) -> None:
+async def test_relate_refuses_one_id_given_twice_and_reports_a_failed_slot(monkeypatch) -> None:
     async def resolve(client, rid):
         if rid == "zenodo:bad":
             raise ValueError("no such record")
         return _rec(1)
 
     monkeypatch.setattr(router, "resolve", resolve)
-    ok = await router.relate(None, ["zenodo:1", "zenodo:1"])
-    assert ok.resolved == ["zenodo:1", "zenodo:1"]
-    assert ok.input_ids == ["zenodo:1", "zenodo:1"]
+    # One resource given twice is not two resources to relate.
+    with pytest.raises(ValidationError, match=r"'zenodo:1' is given more than once"):
+        await router.relate(None, ["zenodo:1", "zenodo:1"])
     bad = await router.relate(None, ["zenodo:1", "zenodo:bad"])
     assert bad.resolved == ["zenodo:1"]
     assert bad.errors == {"zenodo:bad": "ValueError: no such record"}
@@ -521,7 +515,8 @@ def test_dense_drops_only_null_and_empty_containers() -> None:
     ("vals", "year"),
     [
         (("2020-01-02",), 2020),
-        (("0000",), 0),
+        (("0000",), None),  # the zero date's year: no year
+        (("0001",), 1),
         (("202",), None),
         (("",), None),
         ((None, "abcd", "1999-12"), 1999),

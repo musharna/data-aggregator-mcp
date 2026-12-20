@@ -14,7 +14,8 @@ import re
 import sys
 
 import pytest
-from mcp import types
+from mcp import MCPError, types
+from mcp_types.jsonrpc import INVALID_PARAMS
 
 from data_aggregator_mcp import fetch as fetch_mod
 from data_aggregator_mcp import fetch_gate, http_transport, server, tool_specs, zenodo
@@ -241,9 +242,11 @@ def test_search_help_documents_every_flag(capsys, monkeypatch) -> None:
 
 async def test_serve_runs_the_server_on_the_stdio_streams_inside_a_session(monkeypatch) -> None:
     ran: list[tuple] = []
+    given: list[object] = []
 
     @contextlib.asynccontextmanager
-    async def fake_stdio():
+    async def fake_stdio(stdin=None):
+        given.append(stdin)
         yield ("read-stream", "write-stream")
 
     async def fake_run(read, write, options):
@@ -255,6 +258,8 @@ async def test_serve_runs_the_server_on_the_stdio_streams_inside_a_session(monke
     await server._serve()
     assert ran == [("read-stream", "write-stream", "init-options", True)]
     assert server._SHARED_CLIENT is None
+    # stdin is the server's own cancellable reader, not the SDK's thread-bound one.
+    assert len(given) == 1 and isinstance(given[0], server._StdinLines)
 
 
 # --- _dispatch: which client and which arguments reach each handler -----------------
@@ -685,9 +690,12 @@ async def test_a_raised_refusal_reaches_the_caller_verbatim_and_is_logged(caplog
 
 async def test_reading_an_unknown_uri_names_it() -> None:
     uri = "dataresource://nope/x"
-    with pytest.raises(ValueError) as exc:
+    with pytest.raises(MCPError) as exc:
         await server._read_resource(None, types.ReadResourceRequestParams(uri=uri))
-    assert str(exc.value) == f"not a readable data-aggregator resource: {uri}"
+    assert (exc.value.error.code, exc.value.error.message) == (
+        INVALID_PARAMS,
+        f"not a readable data-aggregator resource: {uri}",
+    )
 
 
 async def test_reading_a_record_resolves_it_with_the_session_client(monkeypatch) -> None:

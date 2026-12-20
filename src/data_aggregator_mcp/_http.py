@@ -67,10 +67,15 @@ def excerpt(text: str, redact: Mapping[str, str] | None = None) -> str:
     """The first 200 characters of ``text`` for an error message, each secret in
     ``redact`` replaced by its label (``{secret: label}``) BEFORE the cut. Redacting the
     cut excerpt instead finds nothing when a secret straddles the cut, and its prefix
-    stays in the message: an endpoint that echoes a long key after some text did that."""
+    stays in the message: an endpoint that echoes a long key after some text did that.
+
+    A secret is replaced in each spelling an error body echoes it in: its own, and JSON's
+    escaped ``\\/`` for ``/`` (PHP's ``json_encode`` and MassIVE write it), which a bearer
+    token may hold (RFC 6750 b64token)."""
     for secret, label in (redact or {}).items():
         if secret:
-            text = text.replace(secret, label)
+            for spelling in (secret, secret.replace("/", "\\/")):
+                text = text.replace(spelling, label)
     return text[:_EXCERPT_CHARS]
 
 

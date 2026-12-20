@@ -119,7 +119,9 @@ def test_a_compacted_hit_survives_the_wire_and_the_search_schema(hits: list[Data
     result = SearchResult(query="q", total=len(page), count=len(page), results=page)
     wire = result.model_dump()
     jsonschema.validate(instance=wire, schema=_SEARCH_SCHEMA)
-    assert SearchResult.model_validate(wire) == result
+    # Field by field: each hit also holds the manifest compact() dropped, kept off the wire
+    # (a private attribute, which pydantic's == compares).
+    assert SearchResult.model_validate(wire).model_dump() == wire
     # Control: the schema is not vacuous — a hit missing its title is refused.
     broken = {**wire, "results": [{"id": "zenodo:1", "source": "zenodo", "kind": "dataset"}]}
     with pytest.raises(jsonschema.ValidationError, match="'title' is a required property"):
@@ -424,11 +426,6 @@ def test_dedup_and_relate_agree_on_the_common_doi_spellings(spelling: str) -> No
     assert _mirror.dedup_by_deposit([_CONCEPT, other]) == [_CONCEPT, other]
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="_mirror.deposit_key leaves 'doi.org/' (folded by relate._norm) and 'info:doi/' "
-    "(folded by router.resolve) on a link target, so one deposit is two search hits",
-)
 @pytest.mark.parametrize("spelling", ["doi.org/", "info:doi/"])
 def test_dedup_folds_every_doi_spelling_the_other_modules_fold(spelling: str) -> None:
     assert router._strip_doi_scheme("info:doi/" + _DOI) == _DOI  # router: same DOI
@@ -439,11 +436,6 @@ def test_dedup_folds_every_doi_spelling_the_other_modules_fold(spelling: str) ->
     assert _mirror.dedup_by_deposit([_CONCEPT, _linked(spelling + _DOI)]) == [_CONCEPT]
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="relate._norm leaves the 'info:doi/' spelling router.resolve accepts, so relate "
-    "misses a link between a record and that DOI",
-)
 def test_relate_folds_the_info_doi_spelling_resolve_accepts() -> None:
     assert router._strip_doi_scheme("info:doi/" + _DOI) == _DOI
     assert relate._norm("https://doi.org/" + _DOI) == _DOI  # control
@@ -492,16 +484,11 @@ def _run_crate_identifier(doi: str) -> str:
     return next(e for e in graph if e["@id"] == "#hit-0")["identifier"]
 
 
-_RAW_DOI_IRI = pytest.mark.xfail(
-    strict=True,
-    reason="exports build https://doi.org/{doi} raw (not via _http.doi_path), so a DOI "
-    "holding '#' or '?' names a different DOI in the published IRI",
-)
 _EXPORTS = [
     pytest.param(_croissant_identifier, id="croissant.identifier"),
     pytest.param(_croissant_derived, id="croissant.wasDerivedFrom"),
-    pytest.param(_ro_crate_identifier, id="ro_crate.identifier", marks=_RAW_DOI_IRI),
-    pytest.param(_run_crate_identifier, id="run_crate.identifier", marks=_RAW_DOI_IRI),
+    pytest.param(_ro_crate_identifier, id="ro_crate.identifier"),
+    pytest.param(_run_crate_identifier, id="run_crate.identifier"),
 ]
 
 
@@ -554,11 +541,6 @@ def test_balance_query_output_needs_no_second_pass(query: str) -> None:
     assert _relevance.balance_query(once) == (once, [])
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="with_plurals ignores the backslash-escaped quote balance_query honours, so it "
-    "rewrites words inside a quoted phrase into '(w OR ws)'",
-)
 def test_with_plurals_leaves_a_balanced_phrase_with_an_escaped_quote_as_written() -> None:
     plain = '"snow leopard" cat'
     assert _relevance.with_plurals(plain) == '"snow leopard" (cat OR cats)'  # control

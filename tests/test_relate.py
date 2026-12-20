@@ -146,6 +146,20 @@ def test_explicit_link_matches_url_form_doi_target() -> None:
     assert set(hints[0].resources) == {"c:3", "a:1"}
 
 
+def test_explicit_link_matches_info_doi_target() -> None:
+    from data_aggregator_mcp.models import Link
+
+    # `info:doi/10.x` is a spelling router.resolve accepts; a link in it must match the
+    # resource's bare doi, as the resolver-URL spelling does (control).
+    for target in ("https://doi.org/10.1/d", "info:doi/10.1/d", "INFO:DOI/10.1/D"):
+        rs = [
+            _res("c:3", links=[Link(rel="describes", target_id=target)]),
+            _res("a:1", doi="10.1/d"),
+        ]
+        hints = [h for h in relate_mod.detect(rs) if h.kind == "explicit_link"]
+        assert [h.resources for h in hints] == [["c:3", "a:1"]], target
+
+
 def test_version_lineage_mutual_cycle_reports_contradiction() -> None:
     # L2: a mutual superseded_by cycle is contradictory metadata — report it as a
     # contradiction, never as an asserted [newer, older] direction.

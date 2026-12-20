@@ -220,13 +220,6 @@ async def test_relate_refuses_a_comma_joined_string_without_resolving(fake_resol
     assert calls == ["zenodo:1", "zenodo:2"]  # the refused call resolved nothing
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="router.relate counts a repeated id as a second resource: ['zenodo:1', 'zenodo:1'] "
-    "(valid on the wire, the schema has no uniqueItems) resolves it twice and answers "
-    "'no structural relationships detected among 2 resources' instead of refusing",
-)
 async def test_relate_refuses_the_same_id_given_twice(fake_resolve):
     calls, _ = fake_resolve
     async with httpx.AsyncClient() as client:
@@ -265,13 +258,6 @@ def _zenodo_record() -> dict:
     }
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="router.resolve returns the very DataResource its TTL cache holds (a mutable "
-    "pydantic model), so a caller that edits its result (r.files = [...]) changes what "
-    "every later resolve of that id returns for the next hour",
-)
 async def test_editing_a_resolved_record_does_not_change_the_next_resolve():
     sent: list[str] = []
 
@@ -295,13 +281,6 @@ async def test_editing_a_resolved_record_does_not_change_the_next_resolve():
 # --- search: a string where the list of sources goes ----------------------------------
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason='router._select iterates sources="zenodo" (a str, not a list) by character '
-    "and raises a bare ValueError \"unknown source 'z'\", naming a letter the caller "
-    "never sent instead of saying sources must be a list",
-)
 async def test_search_sources_given_as_a_string_is_refused_by_name():
     assert list(router._select(["zenodo"])) == ["zenodo"]
     async with httpx.AsyncClient() as client:
@@ -411,13 +390,6 @@ async def test_sql_with_two_statements_is_refused_before_the_source_is_read(
 
 
 @needs_operate
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason='operate.run type-checks n but not columns: columns="id" (a str) is '
-    "projected one character at a time, so a file with columns i and d silently "
-    "answers with those instead of refusing",
-)
 async def test_operate_head_columns_given_as_a_string_is_refused(
     fake_resolve, tmp_path, offline_duckdb
 ):
@@ -449,13 +421,6 @@ async def test_sql_result_with_a_repeated_column_name_keeps_every_value(csv_file
 
 
 @needs_operate
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="tabular.preview builds each row as a dict keyed by column name (csv.DictReader, "
-    "pyarrow to_pylist), so a file with a repeated header loses all but the last such "
-    "column's values while 'columns' still lists both; operate head keeps both (value_1)",
-)
 @pytest.mark.parametrize("fmt", ["csv", "parquet"])
 async def test_preview_of_a_repeated_header_keeps_every_value(tmp_path, fmt):
     good = tmp_path / f"good.{fmt}"

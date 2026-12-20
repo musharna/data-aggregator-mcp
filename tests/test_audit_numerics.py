@@ -400,8 +400,9 @@ def test_ncbi_rate_is_two_thirds_of_the_documented_ceiling(monkeypatch):
     [
         (None, 0.0, 100.5),  # first use: the slot is now
         ("100.25", 0.25, 100.75),  # queued 0.25 s ahead
-        ("130.0", 30.0, 130.5),  # exactly _MAX_AHEAD ahead is still a queue
-        ("130.5", 0.0, 100.5),  # past it: a clock jump or corrupt file, reset
+        ("130.5", 30.5, 131.0),  # 61 requests queued at 2/s: a queue, not a jump
+        ("145.0", 45.0, 145.5),  # exactly _MAX_QUEUE requests ahead is still a queue
+        ("145.5", 0.0, 100.5),  # past it: a clock jump or corrupt file, reset
         ("99.0", 0.0, 100.5),  # a slot in the past is now
         ("nan", 0.0, 100.5),  # corrupt: never a NaN wait
         ("inf", 0.0, 100.5),

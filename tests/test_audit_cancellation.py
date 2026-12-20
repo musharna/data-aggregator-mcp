@@ -126,14 +126,6 @@ def _bundle() -> bytes:
     return buf.getvalue()
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "archive.extract_archive writes members over the files a previous fetch "
-        "extracted and unlinks them when it is interrupted, so a failed re-fetch "
-        "deletes a finished extraction"
-    ),
-)
 async def test_an_interrupted_re_extraction_keeps_the_previous_extraction(
     tmp_path: Path,
 ) -> None:
@@ -329,14 +321,6 @@ def _cancel_then(release: threading.Event, outcome: dict[str, str], *, shutdown:
     asyncio.run(main())
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "duckquery._stop runs as an ordinary task: when the event loop shuts down after "
-        "an operate timeout, asyncio.run cancels it and the timed-out query runs to its end "
-        "uninterrupted, holding process exit until it does"
-    ),
-)
 def test_a_timed_out_query_is_still_interrupted_when_the_loop_shuts_down() -> None:
     """operate's wall clock cancels the await; ``_interruptible`` then interrupts the
     connection every 50 ms until its thread ends. That interrupter is a task on the
@@ -460,13 +444,6 @@ server.main(["search", "rna"])
 """
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "server._run_search_cli writes its JSON with no BrokenPipeError handling: piped "
-        "into a reader that has exited (`| head`), the CLI dies with a Python traceback"
-    ),
-)
 def test_the_search_cli_into_a_closed_pipe_exits_without_a_traceback() -> None:
     """``data-aggregator-mcp search q | head -c1``: the reader leaves before the writer
     is done. Real process, real pipe; only the upstream answer is stubbed (no network)."""
@@ -534,14 +511,6 @@ def _exit_code(proc: subprocess.Popen, within: float) -> int | None:
         return None
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "the stdio server ignores SIGINT while the client is idle: the cancelled serve "
-        "loop waits on the SDK's stdin reader thread, so it exits only when another line "
-        "or EOF arrives on stdin"
-    ),
-)
 def test_the_stdio_server_stops_on_sigint_while_its_client_is_idle() -> None:
     """Ctrl-C on ``data-aggregator-mcp`` run from a terminal, or SIGINT from a client.
     ``asyncio.run`` turns the signal into a cancellation of the serve task, but the

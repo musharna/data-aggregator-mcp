@@ -152,7 +152,11 @@ publishes a checksum.
 
 - `files` — restrict to a subset of the resolved manifest.
 - `extract` — unpack downloaded zip / tar archives in place, guarded against
-  path traversal and runaway extracted size. Off by default.
+  path traversal and runaway extracted size. Off by default. A member named like
+  one of the record's own files (or the archive itself) is written as
+  `name~<hash8>.ext` beside it, never over it.
+- `dest` — the directory to fetch into (`~` is the home directory); each record
+  gets its own `<source>/<id>` directory under it.
 - Sources without a checksum are downloaded unverified. The one content check
   there is an HTML sniff on files declared as PDF or XML (literature full text,
   some data.gov distributions): it fails loud if the body is actually an HTML page.
@@ -215,7 +219,7 @@ there are several. A split HF converted only in part (its first 5 GB) is named
 
 ### `relate(ids)`
 
-Cross-resource join/harmonization **hints**. Given 2–10 resource ids, `relate` resolves
+Cross-resource join/harmonization **hints**. Given 2–10 resource ids, no id twice, `relate` resolves
 each (TTL-cached) and reports how they relate and on what key they could be joined:
 
 - **`shared_accession`** — same BioProject/SRA/GEO accession on ≥2 records → joinable key.

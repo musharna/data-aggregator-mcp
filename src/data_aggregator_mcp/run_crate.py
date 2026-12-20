@@ -43,7 +43,7 @@ from datetime import datetime
 from typing import Any
 
 from data_aggregator_mcp import __version__, dossier, fair, ro_crate, sources
-from data_aggregator_mcp.models import DataResource, SearchResult
+from data_aggregator_mcp.models import DataResource, SearchResult, file_manifest
 
 _LICENSE_ID = "#license"
 
@@ -125,7 +125,7 @@ def _hit_identifier(hit: DataResource) -> str:
     """Best available stable identifier for a hit: DOI, else first file URL, else the
     canonical source-prefixed id (always present)."""
     if hit.doi:
-        return f"https://doi.org/{hit.doi}"
+        return ro_crate.doi_url(hit.doi)
     for f in hit.files:
         if f.url:
             return f.url
@@ -210,7 +210,10 @@ def render(result: SearchResult, *, now: datetime) -> dict[str, Any]:
 
     for i, hit in enumerate(result.results):
         # Compute FAIR per hit (pure); NO per-hit trust/Crossref → retraction omitted.
-        hit_with_fair = hit.model_copy(update={"fair": fair.assess(hit)})
+        # Scored on the manifest compact() took off the hit: FAIR reads files[] (A1,
+        # A1.1, I1, R1.3), and the crate must agree with resolve(fair=true).
+        scored = hit.model_copy(update={"files": file_manifest(hit)})
+        hit_with_fair = hit.model_copy(update={"fair": fair.assess(scored)})
         assessments, pieces = dossier.assessment_entities(hit_with_fair, id_prefix=f"hit-{i}-")
         hit_entity: dict[str, Any] = {
             "@id": f"#hit-{i}",

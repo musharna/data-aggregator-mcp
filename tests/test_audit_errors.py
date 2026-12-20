@@ -275,11 +275,6 @@ def _resolve_pdb(monkeypatch) -> None:
     monkeypatch.setattr(router, "resolve", resolve)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="server.py:_read_resource raises a plain ValueError for an unreadable URI; mcp 2.x "
-    "sends it as -32603 'Internal server error', so the client never sees the URI refused",
-)
 async def test_an_unreadable_resource_uri_is_named_to_the_client(monkeypatch) -> None:
     """mcp 2.x maps any exception that is not an MCPError to a generic INTERNAL_ERROR
     (mcp/server/runner.py::modern_error_data); prompts/get and skill:// reads (above)
@@ -295,11 +290,6 @@ async def test_an_unreadable_resource_uri_is_named_to_the_client(monkeypatch) ->
     assert caught.value.error.message == f"not a readable data-aggregator resource: {bad_uri}"
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="server.py:_read_resource lets router.resolve's NotFoundError out; the client "
-    "gets -32603 'Internal server error' instead of which record does not exist",
-)
 async def test_a_resource_read_of_a_missing_record_says_which_record(monkeypatch) -> None:
     """The same mapping as above, for a well-formed URI whose record the upstream does not
     hold: the tools/call path (resolve) tells the model "[NotFoundError] ...", the
@@ -393,11 +383,6 @@ def test_the_search_cli_refuses_a_non_positive_size_naming_it(monkeypatch, capsy
     assert "size" in err
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="search with published_after > published_before fans out to every source and "
-    "answers an empty page with no error, instead of refusing the inverted range",
-)
 async def test_an_inverted_year_range_is_refused_before_any_request(monkeypatch) -> None:
     """published_after=2021, published_before=2019 admits no year: every hit is fetched
     and dropped by the post-filter, and the caller reads "no data" (no entry in errors).
@@ -428,3 +413,19 @@ async def test_an_inverted_year_range_is_refused_before_any_request(monkeypatch)
             )
     assert "2021" in str(caught.value) and "2019" in str(caught.value)
     assert up.calls == []
+
+
+async def test_a_one_year_range_is_not_refused_as_inverted(monkeypatch) -> None:
+    """Both bounds are inclusive, so equal bounds are one year, not an inverted range.
+    Seen to fail with the refusal's ``>`` changed to ``>=``."""
+    _serve(monkeypatch, "zenodo", total=3)
+    async with _client() as client:
+        page = await router.search_page(
+            client,
+            query="rna",
+            size=3,
+            sources=["zenodo"],
+            published_after=2020,
+            published_before=2020,
+        )
+    assert [r.year for r in page.results] == [2020, 2020, 2020]

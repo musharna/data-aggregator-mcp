@@ -164,6 +164,8 @@ def test_json_safe_leaves_what_json_already_holds_as_it_is(value):
         (True, True),
         (None, None),
         (1.5, 1.5),
+        # A container only pydantic can encode, holding a NaN: the wire form is null.
+        (frozenset({float("nan")}), [None]),
     ],
     ids=[
         "date",
@@ -179,6 +181,7 @@ def test_json_safe_leaves_what_json_already_holds_as_it_is(value):
         "bool",
         "none",
         "float",
+        "nan-in-a-set",
     ],
 )
 def test_json_safe_gives_each_odd_value_its_wire_form(value, expected):

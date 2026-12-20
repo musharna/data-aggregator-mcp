@@ -124,11 +124,6 @@ def test_balance_query_work_is_linear_in_quotes(monkeypatch) -> None:
 # --- _cursor.decode: a continuation cannot ask for more than a search can ------------
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="_cursor.decode accepts any positive size, so a crafted cursor pages past "
-    "the search tool's 50-hit maximum (a size=10**6 cursor returned 586 hits on one page)",
-)
 def test_cursor_size_is_capped_at_the_search_maximum() -> None:
     def token(size: int) -> str:
         return _cursor.encode({"q": "x", "size": size, "offsets": {}})
@@ -193,11 +188,6 @@ async def test_datagov_walk_reads_each_page_once(monkeypatch) -> None:
     assert [r.url.params.get("after") for r in seen] == [None, "cursor-1"]
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="datagov.search keeps walking while a page carries an 'after' cursor even "
-    "when the page adds no new record, so a repeating upstream is requested forever",
-)
 async def test_datagov_walk_stops_when_a_page_adds_nothing(monkeypatch) -> None:
     monkeypatch.setattr(_ratelimit, "acquire", _no_pacing)
     first = [f"s{i}" for i in range(50)]
@@ -247,11 +237,6 @@ def test_plan_paths_gives_many_same_named_files_one_rename_each(monkeypatch) -> 
     assert calls[0] == 299
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="fetch._plan_paths re-derives a repeated entry's name from n=1 each time, so "
-    "k identical manifest entries (same name and URL) cost k*(k-1)/2 renames",
-)
 def test_plan_paths_renames_repeated_entries_linearly(monkeypatch) -> None:
     calls = _count_renames(monkeypatch, budget=10_000)
     # Positive control: two identical entries cost one rename and plan two paths.
@@ -301,11 +286,6 @@ def test_extract_archive_budget_over_many_small_members_removes_every_member(
     assert len(archive.extract_archive(z, tmp_path / "ok", max_bytes=20_000)) == 2000
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="archive.extract_archive creates a member's directories with the recursive "
-    "Path.mkdir, so a member 1,200 directories deep raises a bare RecursionError",
-)
 def test_extract_archive_member_deep_in_directories(tmp_path: Path) -> None:
     shallow = "a/" * 100 + "f.txt"
     deep = "a/" * 1200 + "f.txt"  # 2,405 characters: a legal path on Linux
@@ -323,13 +303,16 @@ def test_extract_archive_member_deep_in_directories(tmp_path: Path) -> None:
     else:
         assert [p.read_bytes() for p in out] == [b"hi"]
         assert out == [(tmp_path / "d").resolve() / deep]
+        # Taken down level by level: before Python 3.13, shutil.rmtree recurses once per
+        # level, so pytest's cleanup of this tmp_path in a later session would raise
+        # RecursionError on 3.11 and 3.12.
+        out[0].unlink()
+        for level in out[0].parents:
+            if level == (tmp_path / "d").resolve():
+                break
+            level.rmdir()
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="fetch._download_one creates a file's directories with the recursive "
-    "Path.mkdir, so a manifest name 1,200 directories deep raises a bare RecursionError",
-)
 async def test_fetch_file_deep_in_directories(tmp_path: Path) -> None:
     served: list[str] = []
 
@@ -415,11 +398,6 @@ def _nested_section(depth: int) -> dict:
     return node
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="biostudies._iter_subsections recurses once per list and per subsection, so "
-    "a study nested 1,500 subsections deep raises RecursionError instead of its files",
-)
 def test_biostudies_collects_files_at_any_depth() -> None:
     # Positive control: 100 subsections deep, the file is found.
     [f] = biostudies._collect_files(_nested_section(100), "S-BSST1")

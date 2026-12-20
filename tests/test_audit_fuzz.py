@@ -119,8 +119,9 @@ def _run_search(module: Any, body: Any, query: str = "coral reef", **headers: st
 @_FUZZ
 @given(st.from_regex(r"[0-9]{4}[\s\S]{0,12}", fullmatch=True))
 def test_year_from_reads_the_leading_ascii_year(value: str) -> None:
-    assert models.year_from(value) == int(value[:4])
-    assert models.year_from(None, "", value) == int(value[:4])  # the first that has one
+    year = int(value[:4]) or None  # 0000, the zero date's year, is no year
+    assert models.year_from(value) == year
+    assert models.year_from(None, "", value) == year  # the first that has one
     assert omics._year_from(value) == int(value[:4])
 
 
@@ -841,13 +842,6 @@ def test_an_archive_past_its_budget_is_refused_and_nothing_stays(tmp_path: Path)
     ids=["file-then-dir", "dir-then-file", "name-too-long"],
 )
 @pytest.mark.parametrize("kind", ["a.zip", "a.tar"])
-@pytest.mark.xfail(
-    strict=True,
-    raises=OSError,
-    reason="archive.extract_archive writes members outside its _reading guard, so a member "
-    "that cannot be written (a file where a directory must go, a name too long) raises a "
-    "bare OSError naming a local path instead of refusing the archive",
-)
 def test_an_unwritable_member_is_refused_as_the_archives(
     tmp_path: Path, members: list[str], kind: str
 ) -> None:

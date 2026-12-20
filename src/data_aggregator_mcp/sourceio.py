@@ -139,6 +139,18 @@ def _raise_for_status(resp: httpx.Response, url: str) -> None:
         )
 
 
+@contextlib.contextmanager
+def _local_errors(path: str) -> Iterator[None]:
+    """A local source that is not there is ``NotFoundError``, as a 404 is for a remote
+    one: the OS's ``FileNotFoundError`` is no ``DataAggregatorError``, so it left operate
+    as none of the server's typed refusals. Wrap only the call that opens or stats the
+    path, so a ``FileNotFoundError`` from the caller's own code is not renamed."""
+    try:
+        yield
+    except FileNotFoundError as exc:
+        raise NotFoundError(f"operate source → no such file ({path})") from exc
+
+
 def _declared_length(resp: httpx.Response) -> int | None:
     value = resp.headers.get(_CONTENT_LENGTH)
     return int(value) if value is not None and value.isdigit() else None
@@ -159,7 +171,9 @@ def _remote_size(client: httpx.Client, url: str) -> int | None:
 def size(url: str) -> int | None:
     """The source's byte size, or None when the server declares none."""
     if not _is_remote(url):
-        return Path(_local_path(url)).stat().st_size
+        path = _local_path(url)
+        with _local_errors(path):
+            return Path(path).stat().st_size
     with _client() as client:
         return _remote_size(client, url)
 
@@ -242,7 +256,10 @@ class _RangeFile(io.RawIOBase):
 def open_source(url: str) -> Iterator[IO[bytes]]:
     """The source as a seekable binary file (local, or remote through the guard)."""
     if not _is_remote(url):
-        with Path(_local_path(url)).open("rb") as local:
+        path = _local_path(url)
+        with _local_errors(path):
+            local = Path(path).open("rb")  # noqa: SIM115 - closed by the with below
+        with local:
             yield local
         return
     with _client() as client, _RangeFile(client, url) as remote:

@@ -397,14 +397,6 @@ def test_cursor_refuses_json_nested_past_the_parser_stack():
     assert _cursor.decode(_cursor.encode(_VALID_CURSOR))["size"] == 10
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=pytest.fail.Exception,
-    reason=(
-        "_cursor.decode bounds 'size' only below: a crafted cursor with size=100000 is "
-        "accepted, bypassing the search tool's maximum of 50"
-    ),
-)
 def test_cursor_refuses_a_page_size_no_search_can_mint():
     assert _cursor.decode(_token({**_VALID_CURSOR, "size": 50}))["size"] == 50
     with pytest.raises(ValidationError, match="size"):
@@ -660,14 +652,6 @@ def test_extract_refuses_a_truncated_archive_as_the_archives_error(tmp_path):
     ]
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=FileExistsError,
-    reason=(
-        "archive.extract_archive does not handle a member whose path runs through another "
-        "member's file ('a/b' then 'a/b/c'): it escapes as a bare FileExistsError"
-    ),
-)
 def test_extract_refuses_a_member_nested_under_a_file_member(tmp_path):
     ok = tmp_path / "ok.zip"
     ok.write_bytes(_zip({"a/b": b"x", "a/c": b"y"}))
@@ -679,14 +663,6 @@ def test_extract_refuses_a_member_nested_under_a_file_member(tmp_path):
     assert _files_under(tmp_path / "bad") == []
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason=(
-        "fetch(extract=True) extracts into the dir holding the archive: a member named like "
-        "the archive overwrites the md5-verified download, and paths lists it twice"
-    ),
-)
 async def test_extract_cannot_overwrite_the_verified_archive_it_came_from(tmp_path):
     good = _zip({"inner.txt": b"inner"})
     bad = _zip({"data.zip": b"not the archive"})
@@ -916,15 +892,6 @@ def test_operate_sql_accepts_one_select_only(query, message):
 # ------------------------------------------------------------------ tabular preview
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason=(
-        "tabular._preview_csv reads with csv.DictReader and no restkey: a row with more "
-        "cells than the header gains a key None (sent as 'null' in the text content and "
-        "'None' in structuredContent) holding the extra cells as a list"
-    ),
-)
 async def test_csv_preview_rows_hold_only_the_declared_columns(tmp_path):
     pytest.importorskip("pyarrow")
     from data_aggregator_mcp import tabular

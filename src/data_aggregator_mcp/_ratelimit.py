@@ -48,9 +48,15 @@ _EPS = 1e-9
 # Where the shared schedules live; tests point it at a temporary directory so they
 # never wait on, or delay, a live server on the same machine.
 STATE_DIR_ENV = "DATA_AGGREGATOR_MCP_STATE_DIR"
-# A next slot further ahead than this is a clock that jumped back or a corrupt file,
-# not a queue: 30 s at 3/s is 90 requests waiting, more than all sessions send.
+# A next slot further ahead than both of these is a clock that jumped back or a corrupt
+# file, not a queue: 30 s is the longest a jump may stall the next request, and 90
+# requests is more than all sessions queue. Resetting a real queue re-issues slots it
+# already granted (a burst over NCBI's ceiling), so a slot within either is honoured.
+# The 30 s alone, set when NCBI was paced at 3/s, held only 60 requests at 2/s: two
+# sessions' pages of 35 organisms (70 claims) were reset and the 62nd went out beside
+# the 1st (2026-12-19).
 _MAX_AHEAD = 30.0
+_MAX_QUEUE = 90
 
 
 # Rate is sampled once at bucket-creation time (first request); a key added
@@ -216,7 +222,7 @@ class SharedSchedule:
                     free = float(f.read())
                 except ValueError:  # first use, or a file that is not ours
                     free = now
-                if free - now > _MAX_AHEAD:
+                if free - now > max(_MAX_AHEAD, _MAX_QUEUE / self.rate):
                     free = now
                 slot = max(now, free)
                 f.seek(0)

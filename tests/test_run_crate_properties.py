@@ -21,7 +21,7 @@ from typing import Any
 from hypothesis import HealthCheck, example, given, settings
 from hypothesis import strategies as st
 
-from data_aggregator_mcp import router, run_crate, sources
+from data_aggregator_mcp import _http, router, run_crate, sources
 from data_aggregator_mcp.models import (
     AssayExpansion,
     ChemicalExpansion,
@@ -242,9 +242,11 @@ def test_one_hit_entity_per_hit_in_page_order(sr: SearchResult) -> None:
         ent = g[f"#hit-{i}"]
         assert ent["@type"] == "Dataset"
         assert ent["name"] == hit.title
-        # a DOI, else the first file URL there is, else the canonical id
+        # a DOI (its path encoded as every DOI request's is), else the first file URL
+        # there is, else the canonical id
         urls = [f.url for f in hit.files if f.url]
-        expected = "https://doi.org/" + hit.doi if hit.doi else (urls[0] if urls else hit.id)
+        doi_iri = "https://doi.org/" + _http.doi_path(hit.doi) if hit.doi else None
+        expected = doi_iri or (urls[0] if urls else hit.id)
         assert ent["identifier"] == expected
         assert ent.get("license") == (hit.license or None)
         # every assessment it mentions is its own, and in the graph

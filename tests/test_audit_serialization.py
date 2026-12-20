@@ -381,11 +381,6 @@ async def test_tsv_preview_and_head_read_utf16_alike(operate_on, codec):
     assert [c["name"] for c in preview["columns"]] == [c["name"] for c in head["columns"]]
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="CSV preview keeps only the last value of duplicate header names; the row "
-    "has fewer keys than the columns list",
-)
 @pytest.mark.asyncio
 async def test_csv_preview_keeps_every_value_under_duplicate_header_names(operate_on):
     operate_on("dup.csv", "a,a,b\n1,2,3\n")
@@ -528,11 +523,6 @@ async def test_sql_value_types_reach_the_caller(operate_on, literal, accepted):
     assert doc["rows"][0]["v"] in accepted
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="a NaN/Infinity value is sent as bare NaN/Infinity in the text content (not "
-    "JSON) while structured content sends null; the two disagree",
-)
 @pytest.mark.asyncio
 async def test_sql_non_finite_floats_are_valid_json_and_agree_across_channels(operate_on):
     operate_on("one.csv", "a\n1\n")

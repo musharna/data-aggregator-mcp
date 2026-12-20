@@ -151,12 +151,6 @@ async def test_llm_never_logs_the_key_from_a_message_that_is_not_text(monkeypatc
     _assert_not_quoted(KEY, why)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=SecretQuoted,
-    reason="_http.excerpt redacts the key's literal spelling only, so an error body that "
-    'JSON-escapes "/" (as PHP and MassIVE do) quotes the key as sk-live\\/abc...',
-)
 async def test_an_error_echoing_the_key_json_escaped_is_redacted() -> None:
     plain = json.dumps({"error": f"bad key {KEY}"})
     escaped = plain.replace("/", "\\/")
@@ -251,12 +245,6 @@ def _token(state: object) -> str:
     return base64.urlsafe_b64encode(json.dumps(state).encode()).decode()
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=pytest.fail.Exception,
-    reason="_cursor.decode accepts any positive size, so a crafted cursor bypasses the "
-    "search tool's 1..50 size schema (tool_specs.SEARCH_MAX_SIZE) that no search can exceed",
-)
 def test_a_cursor_cannot_carry_a_page_size_no_search_can_mint() -> None:
     from data_aggregator_mcp.tool_specs import SEARCH_MAX_SIZE
 
@@ -372,7 +360,7 @@ def test_a_record_id_cannot_place_the_fetch_dir_outside_dest(tmp_path: Path) -> 
         assert target.resolve().is_relative_to(base.resolve()), rid
         assert ".." not in target.parts, rid
     assert fetch._target_dir(_resource("zenodo:../../../etc"), str(base)) == (
-        base / "zenodo" / "_" / "_" / "_" / "etc"
+        base / "zenodo" / "%2E%2E" / "%2E%2E" / "%2E%2E" / "etc"
     )
 
 

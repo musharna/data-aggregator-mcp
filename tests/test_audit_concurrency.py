@@ -98,12 +98,6 @@ def test_threads_of_one_process_claim_distinct_evenly_spaced_slots(tmp_path: Pat
     assert float((tmp_path / "ncbi.schedule").read_text()) == _FROZEN + n / rate
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="a queue of NCBI claims past _MAX_AHEAD (30 s, 61 claims at the keyless 2/s) is "
-    "taken for a corrupt file and reset to now: claim 62 gets claim 1's slot, claim 63 "
-    "claim 2's, so requests go out in pairs at twice the paced rate",
-)
 def test_a_backlog_past_the_horizon_keeps_every_slot_distinct(tmp_path: Path) -> None:
     """The horizon exists to recover from a clock that jumped back or a file that is not
     ours. A real backlog that reaches it (stream deadlines cancel waiters but never give
@@ -122,12 +116,6 @@ def test_a_backlog_past_the_horizon_keeps_every_slot_distinct(tmp_path: Path) ->
 # --- fetch: work on the event loop while other calls wait --------------------------
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="fetch(extract=true) unpacks the archive synchronously on the event-loop thread "
-    "(fetch.py _extract -> archive.extract_archive): every other download in the fetch and "
-    "every other tool call on the server stalls until the archive is fully written",
-)
 async def test_archive_extraction_leaves_the_event_loop_free(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -157,12 +145,6 @@ async def test_archive_extraction_leaves_the_event_loop_free(
     assert on_loop == [False]
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="a resumed fetch hashes the whole file already on disk synchronously on the "
-    "event-loop thread (fetch.py _download_one -> _already_complete -> hashlib.file_digest): "
-    "re-fetching a multi-GB record freezes every other tool call for the length of the hash",
-)
 async def test_resume_verification_leaves_the_event_loop_free(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -198,12 +180,6 @@ async def test_resume_verification_leaves_the_event_loop_free(
 # --- fetch: a retry must not destroy an earlier run's output -------------------------
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="a re-extraction that fails (here: a retry with a smaller max_bytes) unlinks every "
-    "member it rewrote, so the members a previous successful fetch extracted are deleted "
-    "(archive.py extract_archive's except BaseException cleanup)",
-)
 async def test_a_failed_reextraction_keeps_the_members_an_earlier_run_extracted(
     tmp_path: Path,
 ) -> None:
