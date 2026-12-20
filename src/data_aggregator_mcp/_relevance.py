@@ -107,7 +107,10 @@ def query_phrase(query: str) -> str:
 
 
 # A parenthesis, a double-quoted phrase, or a run of anything else; no nested quantifier.
-_QUERY_TOKEN = re.compile(r'[()]|"[^"]*"|[^\s"()]+')
+# A backslash escapes what balance_query reads as syntax: an escaped quote does not end a
+# phrase, and an escaped quote, parenthesis or backslash stays in its word. Any other
+# backslash is a character of its word, and whitespace after it still ends the word.
+_QUERY_TOKEN = re.compile(r'[()]|"(?:[^"\\]|\\.)*"|(?:[^\s"()\\]|\\["()\\]|\\)+', re.DOTALL)
 
 
 def with_plurals(query: str) -> str:

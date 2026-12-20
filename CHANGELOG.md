@@ -51,6 +51,12 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **A quoted phrase holding an escaped quote is sent as written.** The plural
+  rewrite for DataCite, Zenodo, UniProt, BioStudies, OmicsDI and NGDC ended a phrase
+  at the first quote, even a backslash-escaped one, so `"snow \" leopard"` went
+  upstream as `"snow \" (leopard OR leopards)"`: a phrase broken by syntax inside it.
+  A backslash now makes the next character text there, as it already did when the
+  router balanced the query's quotes.
 - **A version linked to its deposit as `doi.org/…` or `info:doi/…` is one search hit.**
   Search dedup read a copy's or version's link target as a DOI only when it was
   written bare, as `doi:…` or as `http(s)://(dx.)doi.org/…`, so a target written
