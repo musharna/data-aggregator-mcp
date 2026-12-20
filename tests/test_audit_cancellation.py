@@ -321,14 +321,6 @@ def _cancel_then(release: threading.Event, outcome: dict[str, str], *, shutdown:
     asyncio.run(main())
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "duckquery._stop runs as an ordinary task: when the event loop shuts down after "
-        "an operate timeout, asyncio.run cancels it and the timed-out query runs to its end "
-        "uninterrupted, holding process exit until it does"
-    ),
-)
 def test_a_timed_out_query_is_still_interrupted_when_the_loop_shuts_down() -> None:
     """operate's wall clock cancels the await; ``_interruptible`` then interrupts the
     connection every 50 ms until its thread ends. That interrupter is a task on the
