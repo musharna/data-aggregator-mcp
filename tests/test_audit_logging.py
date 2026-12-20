@@ -208,11 +208,6 @@ async def _local_http(status: int, body: bytes) -> AsyncIterator[tuple[str, list
         await srv.wait_closed()
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="a DATA_GOV_API_KEY ending in a newline makes h11 raise a LocalProtocolError "
-    "quoting the header value, which _http puts in the error text and the server logs",
-)
 async def test_a_data_gov_key_with_a_trailing_newline_is_not_logged(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, no_backoff: None
 ) -> None:

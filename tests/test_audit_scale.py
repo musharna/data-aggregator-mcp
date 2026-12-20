@@ -193,11 +193,6 @@ async def test_datagov_walk_reads_each_page_once(monkeypatch) -> None:
     assert [r.url.params.get("after") for r in seen] == [None, "cursor-1"]
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="datagov.search keeps walking while a page carries an 'after' cursor even "
-    "when the page adds no new record, so a repeating upstream is requested forever",
-)
 async def test_datagov_walk_stops_when_a_page_adds_nothing(monkeypatch) -> None:
     monkeypatch.setattr(_ratelimit, "acquire", _no_pacing)
     first = [f"s{i}" for i in range(50)]
