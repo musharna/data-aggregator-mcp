@@ -671,14 +671,6 @@ def test_extract_refuses_a_member_nested_under_a_file_member(tmp_path):
     assert _files_under(tmp_path / "bad") == []
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason=(
-        "fetch(extract=True) extracts into the dir holding the archive: a member named like "
-        "the archive overwrites the md5-verified download, and paths lists it twice"
-    ),
-)
 async def test_extract_cannot_overwrite_the_verified_archive_it_came_from(tmp_path):
     good = _zip({"inner.txt": b"inner"})
     bad = _zip({"data.zip": b"not the archive"})

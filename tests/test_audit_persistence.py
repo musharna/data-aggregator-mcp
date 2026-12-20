@@ -66,11 +66,6 @@ def _entry(name: str, body: bytes) -> FileEntry:
 # --- fetch: an extracted archive and the downloads beside it ---------------------------
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="fetch extract=True overwrites a verified sibling download with a same-named "
-    "archive member, so a resumed fetch re-downloads that file on every run",
-)
 async def test_an_extracted_member_does_not_replace_a_verified_sibling_download(
     tmp_path: Path, monkeypatch
 ) -> None:

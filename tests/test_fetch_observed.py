@@ -130,11 +130,11 @@ def test_no_dest_means_the_default_cache_dir(dest: str | None, tmp_path: Path) -
     ``Path(None)``). ``_target_dir`` only computes the path; nothing is written."""
     record = _record(id_="dataone:doi:10.5063/F1")
     assert fetch_mod._target_dir(record, dest) == (
-        fetch_mod.DEFAULT_CACHE_DIR / "dataone" / "doi" / "10.5063" / "F1"
+        fetch_mod.DEFAULT_CACHE_DIR / "dataone" / "doi%3A10.5063" / "F1"
     )
     # Positive control: a dest given is the base instead.
     assert fetch_mod._target_dir(record, str(tmp_path)) == (
-        tmp_path / "dataone" / "doi" / "10.5063" / "F1"
+        tmp_path / "dataone" / "doi%3A10.5063" / "F1"
     )
 
 
@@ -146,7 +146,7 @@ async def test_a_resource_id_cannot_climb_out_of_the_cache_dir(tmp_path: Path) -
             client, _record(_entry("d.csv"), id_="dataone:../../escape"), dest=str(cache)
         )
         plain = await fetch_mod.fetch_files(client, _record(_entry("d.csv")), dest=str(cache))
-    assert climbing.paths == [str(cache / "dataone" / "_" / "_" / "escape" / "d.csv")]
+    assert climbing.paths == [str(cache / "dataone" / "%2E%2E" / "%2E%2E" / "escape" / "d.csv")]
     assert plain.paths == [str(cache / "zenodo" / "1" / "d.csv")]
     assert not (tmp_path / "escape").exists()
 
@@ -276,7 +276,8 @@ async def test_the_declared_size_limit_is_inclusive_and_unknown_sizes_count_as_z
         at_limit = await fetch_mod.fetch_files(client, exact, dest=str(tmp_path), max_bytes=10)
         empty = await fetch_mod.fetch_files(client, unknown, dest=str(tmp_path), max_bytes=1)
         with pytest.raises(FetchTooLargeError) as over:
-            await fetch_mod.fetch_files(client, exact, dest=str(tmp_path), max_bytes=9)
+            # A dest of its own: d.bin, verified in tmp_path above, would resume for free.
+            await fetch_mod.fetch_files(client, exact, dest=str(tmp_path / "over"), max_bytes=9)
     assert (at_limit.bytes, empty.bytes) == (10, 0)
     assert str(over.value) == (
         "[FetchTooLargeError] selected files total 10 bytes exceed max_bytes=9; "

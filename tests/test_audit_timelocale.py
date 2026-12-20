@@ -164,11 +164,6 @@ def test_a_zero_date_is_no_year_and_fails_a_year_filter() -> None:
 # --- Windows vs POSIX paths ---------------------------------------------------------------
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="fetch._relative_path keeps a drive-letter component ('C:'), so on Windows "
-    "target / rel replaces the cache dir and an uploader's file name writes anywhere on C:",
-)
 def test_a_windows_drive_in_a_file_name_cannot_leave_the_target_dir() -> None:
     """``_download_one`` writes to ``target / rel``. On Windows ``target`` is a
     WindowsPath, and joining a path that names a drive discards ``target``. The join
@@ -192,11 +187,6 @@ def test_a_windows_drive_in_a_file_name_cannot_leave_the_target_dir() -> None:
     assert escaped == [], f"written outside {target}: {escaped}"
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="fetch._target_dir does not expand '~': dest='~/datasets' writes under a "
-    "directory literally named '~' in the server's working directory, not the home dir",
-)
 async def test_fetch_dest_with_a_tilde_means_the_home_directory(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

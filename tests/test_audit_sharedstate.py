@@ -178,11 +178,6 @@ async def _fetch(client: httpx.AsyncClient, record: DataResource, dest: Path):
         pytest.param("datacite:10.1002/ab:cd", "datacite:10.1002/ab/cd", id="colon"),
     ],
 )
-@pytest.mark.xfail(
-    strict=True,
-    reason="fetch._target_dir maps distinct record ids to one directory ('..'->'_', "
-    "':'->'/'), so a later record's fetch 'resumes' with the earlier record's bytes",
-)
 async def test_two_records_never_share_a_fetch_directory(
     tmp_path: Path, first_id: str, second_id: str
 ) -> None:
