@@ -900,15 +900,6 @@ def test_operate_sql_accepts_one_select_only(query, message):
 # ------------------------------------------------------------------ tabular preview
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason=(
-        "tabular._preview_csv reads with csv.DictReader and no restkey: a row with more "
-        "cells than the header gains a key None (sent as 'null' in the text content and "
-        "'None' in structuredContent) holding the extra cells as a list"
-    ),
-)
 async def test_csv_preview_rows_hold_only_the_declared_columns(tmp_path):
     pytest.importorskip("pyarrow")
     from data_aggregator_mcp import tabular

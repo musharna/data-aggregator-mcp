@@ -428,13 +428,6 @@ async def test_sql_result_with_a_repeated_column_name_keeps_every_value(csv_file
 
 
 @needs_operate
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="tabular.preview builds each row as a dict keyed by column name (csv.DictReader, "
-    "pyarrow to_pylist), so a file with a repeated header loses all but the last such "
-    "column's values while 'columns' still lists both; operate head keeps both (value_1)",
-)
 @pytest.mark.parametrize("fmt", ["csv", "parquet"])
 async def test_preview_of_a_repeated_header_keeps_every_value(tmp_path, fmt):
     good = tmp_path / f"good.{fmt}"
