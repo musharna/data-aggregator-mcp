@@ -3,4 +3,4 @@
 # the guardrails security job audits it.
 #
 # hypothesis: tests/test_fuzz_properties.py (property-based fuzz of the entry points).
-hypothesis==6.173.3
+hypothesis==6.177.1
