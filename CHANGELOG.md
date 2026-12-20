@@ -51,6 +51,14 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **A BioStudies study nested deeply in subsections resolves with its files.** The
+  walk over a study's subsections took one Python frame per level, so a study nested
+  about 1,500 subsections deep failed `resolve` with a bare `RecursionError`. It is
+  now walked with an explicit stack, at any depth and in the same order.
+- **A BioStudies search answer with no hit list is an outage, not an empty page.** A
+  200 whose body named a `totalHits` but carried no `hits` list (absent or null) came
+  back as that total beside no rows. It now raises `UpstreamUnavailableError` naming
+  BioStudies search, as UniProt, DANDI and OpenAIRE do; an empty page is `"hits": []`.
 - **RO-Crate and run-crate exports name the right DOI and the right file.** The
   crates wrote a record's DOI into its `https://doi.org/` identifier raw, so a DOI
   holding `#` or `?` (SICI DOIs do) published an IRI naming a shorter DOI; the DOI is

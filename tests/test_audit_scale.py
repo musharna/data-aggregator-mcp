@@ -398,11 +398,6 @@ def _nested_section(depth: int) -> dict:
     return node
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="biostudies._iter_subsections recurses once per list and per subsection, so "
-    "a study nested 1,500 subsections deep raises RecursionError instead of its files",
-)
 def test_biostudies_collects_files_at_any_depth() -> None:
     # Positive control: 100 subsections deep, the file is found.
     [f] = biostudies._collect_files(_nested_section(100), "S-BSST1")
