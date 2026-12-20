@@ -51,6 +51,11 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **`CACHE_TTL_SECONDS=0` also turns off Zenodo's search-to-resolve shortcut.** A
+  Zenodo search keeps each full record for 600 s so a resolve right after it can skip
+  the GET, and that stash ignored the setting: with caching off, a resolve after a
+  search still served the search's copy without asking Zenodo, so an edit made since
+  was missed. The stash now lives 600 s or the configured TTL, whichever is shorter.
 - **A CELLxGENE collection whose `published_year` is `true` keeps its real year.**
   The year was read as `1`, because a JSON boolean passed the integer check; it now
   falls back to the collection's `published_at` date, as any other non-integer does.

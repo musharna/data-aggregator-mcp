@@ -524,12 +524,6 @@ def _zenodo_hit(title: str) -> dict:
     }
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="CACHE_TTL_SECONDS=0 does not turn off zenodo._SEARCH_CACHE (fixed 600 s), "
-    "so with caching off a Zenodo resolve after a search serves the search's copy "
-    "without asking Zenodo",
-)
 async def test_with_caching_off_a_zenodo_resolve_does_not_depend_on_an_earlier_search(
     monkeypatch,
 ) -> None:
