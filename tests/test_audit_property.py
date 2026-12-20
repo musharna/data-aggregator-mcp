@@ -119,7 +119,9 @@ def test_a_compacted_hit_survives_the_wire_and_the_search_schema(hits: list[Data
     result = SearchResult(query="q", total=len(page), count=len(page), results=page)
     wire = result.model_dump()
     jsonschema.validate(instance=wire, schema=_SEARCH_SCHEMA)
-    assert SearchResult.model_validate(wire) == result
+    # Field by field: each hit also holds the manifest compact() dropped, kept off the wire
+    # (a private attribute, which pydantic's == compares).
+    assert SearchResult.model_validate(wire).model_dump() == wire
     # Control: the schema is not vacuous — a hit missing its title is refused.
     broken = {**wire, "results": [{"id": "zenodo:1", "source": "zenodo", "kind": "dataset"}]}
     with pytest.raises(jsonschema.ValidationError, match="'title' is a required property"):
