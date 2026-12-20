@@ -424,10 +424,10 @@ async def _extract(
     return await budget.spend_extracting(extract)
 
 
-def _extracts(rel: PurePosixPath | None, extract: bool) -> bool:
-    """Whether a file planned at ``rel`` is extracted once it is on disk (a file with
-    no url is skipped before that)."""
-    return extract and rel is not None and archive.is_archive(rel.name)
+def _extracts(rel: PurePosixPath | None) -> bool:
+    """Whether a file planned at ``rel`` is extracted once it is on disk, in a fetch that
+    extracts (a file with no url is skipped before that)."""
+    return rel is not None and archive.is_archive(rel.name)
 
 
 async def _download_one(
@@ -671,15 +671,14 @@ async def fetch_files(
         return outcome
 
     # Archives extract in manifest order, each after the one before it (see _extract).
-    turns: list[tuple[asyncio.Event | None, asyncio.Event] | None] = []
+    # Without extract nothing is extracted, so no file is asked whether it would be.
+    turns: list[tuple[asyncio.Event | None, asyncio.Event] | None] = [None] * len(checked)
     last: asyncio.Event | None = None
-    for _f, rel, _ok in checked:
-        if not _extracts(rel, extract):
-            turns.append(None)
-            continue
-        mine = asyncio.Event()
-        turns.append((last, mine))
-        last = mine
+    for i, (_f, rel, _ok) in enumerate(checked if extract else ()):
+        if _extracts(rel):
+            mine = asyncio.Event()
+            turns[i] = (last, mine)
+            last = mine
     tasks = [
         asyncio.create_task(_guarded(f, rel, ok, turn))
         for (f, rel, ok), turn in zip(checked, turns, strict=True)
