@@ -1817,7 +1817,8 @@ async def test_resolve_is_cached_by_id(monkeypatch):
     first = await router.resolve(None, "zenodo:1")
     second = await router.resolve(None, "zenodo:1")
     assert calls["n"] == 1  # second served from cache
-    assert first is second
+    # Equal, but not the cached object itself: an edit by the caller must not reach it.
+    assert first == second and first is not second
 
 
 @pytest.mark.asyncio

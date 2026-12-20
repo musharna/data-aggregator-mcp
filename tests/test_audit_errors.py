@@ -393,11 +393,6 @@ def test_the_search_cli_refuses_a_non_positive_size_naming_it(monkeypatch, capsy
     assert "size" in err
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="search with published_after > published_before fans out to every source and "
-    "answers an empty page with no error, instead of refusing the inverted range",
-)
 async def test_an_inverted_year_range_is_refused_before_any_request(monkeypatch) -> None:
     """published_after=2021, published_before=2019 admits no year: every hit is fetched
     and dropped by the post-filter, and the caller reads "no data" (no entry in errors).
@@ -428,3 +423,19 @@ async def test_an_inverted_year_range_is_refused_before_any_request(monkeypatch)
             )
     assert "2021" in str(caught.value) and "2019" in str(caught.value)
     assert up.calls == []
+
+
+async def test_a_one_year_range_is_not_refused_as_inverted(monkeypatch) -> None:
+    """Both bounds are inclusive, so equal bounds are one year, not an inverted range.
+    Seen to fail with the refusal's ``>`` changed to ``>=``."""
+    _serve(monkeypatch, "zenodo", total=3)
+    async with _client() as client:
+        page = await router.search_page(
+            client,
+            query="rna",
+            size=3,
+            sources=["zenodo"],
+            published_after=2020,
+            published_before=2020,
+        )
+    assert [r.year for r in page.results] == [2020, 2020, 2020]
