@@ -1028,6 +1028,13 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Security
 
+- **A cursor cannot ask for a page larger than a search can.** `search` takes a
+  `size` of 1 to 50, but a continuation read its size from the cursor, which is not
+  signed and was checked only to be positive: an edited cursor with `size` 1,000,000
+  returned 586 hits on one page, past the per-page bound the router's enrichment
+  fan-out is built for. A cursor whose size is above 50 is now refused as a corrupt
+  cursor (`'size' must be at most 50`), before any request. Every cursor the
+  `search` tool mints is unaffected.
 - **An LLM or embedding answer in no declared charset is no longer quoted whole.**
   A 200 answer that was not UTF-8 and named no charset was reported with the
   decoder's own error, which carries every byte of the answer: the warning logged
