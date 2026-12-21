@@ -26,6 +26,10 @@ _PARQUET_MAGIC = b"PAR1"
 # The tail a Parquet preview reads first: the footer of a file of a few dozen columns
 # fits, and it is the most read before the footer says what the rest will cost.
 _FOOTER_GUESS = 16_384
+# The widest gap between two column chunks that Arrow reads through to join them into one
+# read (``hole_size_limit`` of its default ``CacheOptions``, which pyarrow's
+# ``ParquetFile`` does not expose).
+_ARROW_JOINED_GAP = 8192
 _CSV_SNIFF_BYTES = 64_000
 _CUT_MARK = "_"  # see _preview_csv; any character but a quote, delimiter or line break
 
@@ -202,31 +206,56 @@ def _read_footer(f: IO[bytes]) -> tuple[pq.FileMetaData, int]:
     return pq.read_metadata(pa.BufferReader(tail)), len(tail)
 
 
-def _first_rows_bytes(meta: pq.FileMetaData, n: int) -> int:
-    """The bytes of the row groups the first ``n`` rows lie in: what reading them costs,
-    since the first batch is filled across row groups and a column chunk is read whole."""
-    total = rows = 0
+def _first_row_groups(meta: pq.FileMetaData, n: int) -> list[int]:
+    """The row groups the first ``n`` rows lie in: the ones a preview reads, since the
+    first batch is filled across row groups."""
+    groups: list[int] = []
+    rows = 0
     for i in range(meta.num_row_groups):
         if rows >= n:
             break
+        groups.append(i)
+        rows += meta.row_group(i).num_rows
+    return groups
+
+
+def _row_groups_bytes(meta: pq.FileMetaData, groups: list[int]) -> int:
+    """The bytes reading ``groups`` costs, at most: every column chunk whole, plus each
+    gap between two chunks that is short enough for Arrow to read them as one."""
+    chunks: list[tuple[int, int]] = []
+    for i in groups:
         group = meta.row_group(i)
-        total += sum(group.column(j).total_compressed_size for j in range(group.num_columns))
-        rows += group.num_rows
-    return total
+        for j in range(group.num_columns):
+            column = group.column(j)
+            size = column.total_compressed_size
+            # A dictionary page, when there is one, comes before the data pages.
+            start = min(
+                column.dictionary_page_offset or column.data_page_offset, column.data_page_offset
+            )
+            chunks.append((start, start + size))
+    chunks.sort()
+    gaps = (after - end for (_, end), (after, _) in itertools.pairwise(chunks))
+    return sum(end - start for start, end in chunks) + sum(
+        gap for gap in gaps if 0 < gap <= _ARROW_JOINED_GAP
+    )
 
 
 def _preview_parquet(url: str, n: int) -> dict:
     with sourceio.open_source(url) as f:
         meta, footer_bytes = _read_footer(f)
+        groups = _first_row_groups(meta, n)
         # One total: the footer already read and the row groups still to read.
         _within_ceiling(
-            footer_bytes + _first_rows_bytes(meta, n),
+            footer_bytes + _row_groups_bytes(meta, groups),
             "its footer and the row groups of its first rows",
         )
-        pf = pq.ParquetFile(f, metadata=meta)
+        # ``pre_buffer`` joins neighbouring column chunks into one read. Without it each
+        # chunk is a read, so a remote file cost one request per column. It buffers every
+        # row group it is given, so it is given only the ones the first rows lie in.
+        pf = pq.ParquetFile(f, metadata=meta, pre_buffer=True)
         # An empty Parquet (zero row groups) yields no batches; next() must not raise
         # StopIteration here — asyncio rejects it as a thread-result exception.
-        batch = next(pf.iter_batches(batch_size=n), None)
+        batch = next(pf.iter_batches(batch_size=n, row_groups=groups), None)
         rows = _json_rows(batch) if batch is not None else []
         return {
             "format": "parquet",

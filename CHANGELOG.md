@@ -345,6 +345,12 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   claims. A preview whose footer and row groups together pass the ceiling is now
   refused before the read that would pass it ("use fetch instead"); smaller files are
   previewed as before.
+- **`operate` preview of a wide Parquet file takes a few requests, not one per
+  column.** Each column of the first row group was fetched by its own HTTP request, so
+  5 rows of a 300-column file cost 302 range requests against operate's 30-second
+  limit. Neighbouring columns are now read together: 3 for the same file, and still
+  only the row groups the rows lie in. The short gaps some writers leave between
+  columns are read too, and count toward the operate ceiling.
 - **`operate` peek profiles a file with an infinity in a numeric column.** DuckDB
   fails a whole `SUMMARIZE` when one column's standard deviation is out of range,
   as it is for any DOUBLE column holding `inf` or values whose squares overflow, so

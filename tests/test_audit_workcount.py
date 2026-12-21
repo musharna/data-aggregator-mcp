@@ -2,15 +2,13 @@
 adapter calls, counted and bounded. Never milliseconds; no live network (MockTransport,
 or real listeners on 127.0.0.1 where the boundary is a real HTTP read by pyarrow).
 
-Each ``xfail(strict=True)`` test reproduces a defect found in this audit and stays red
-until the source is fixed. Its positive control raises ``ControlFailed`` (not an
-``AssertionError``), and the marks take ``raises=AssertionError``, so a broken control
-fails the test instead of passing as the expected failure.
+The defects this audit found were strict xfails until their fixes; none is left here. A
+positive control raises ``ControlFailed`` (not an ``AssertionError``), so a control that
+broke is told apart from the bound the test is about.
 
-Seen to fail: every xfail below was run with ``--runxfail`` on the unfixed code and
-failed on its bound, with the counts in its reason. The passing guards were each seen
-to fail against a local, uncommitted mutation of the line they guard (named in each
-docstring), then the source was restored.
+Seen to fail: each former xfail was run on the unfixed code and failed on its bound.
+The other guards were each seen to fail against a local, uncommitted mutation of the
+line they guard (named in each docstring), then the source was restored.
 """
 
 from __future__ import annotations
@@ -248,16 +246,10 @@ def _bytes_served(hits: list[tuple[str, str, str | None]], size: int) -> int:
     return total
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason=(
-        "tabular._preview_parquet reads each column chunk with its own Range request "
-        "(ParquetFile over an unbuffered _RangeFile, no pre_buffer): preview n=5 of a "
-        "300-column file makes 303 HTTP requests, against operate's 30 s wall clock"
-    ),
-)
 async def test_a_parquet_preview_costs_a_few_requests_however_wide_the_file() -> None:
+    """The column chunks of the first rows' row groups are read together, not one request
+    each. Seen to fail with ``pre_buffer`` left out of ``tabular._preview_parquet`` (302
+    Range GETs for the wide file, and 5 requests instead of 3 for the narrow one)."""
     from data_aggregator_mcp import tabular
     from tests._listeners import listener, serve
 
@@ -268,9 +260,9 @@ async def test_a_parquet_preview_costs_a_few_requests_however_wide_the_file() ->
         host.routes["/wide.parquet"] = serve(wide)
         out = await tabular.preview(host.url("/narrow.parquet"), "narrow.parquet", n=5)
         control([r["c0"] for r in out["rows"]] == [0, 1, 2, 3, 4], f"narrow rows: {out['rows']}")
-        # Already per column: the footer read takes the whole 3-column file, then each
-        # column chunk is fetched again, one GET each.
-        control(len(host.hits) == 1 + 1 + 3, f"narrow preview hits: {host.hits}")
+        # A HEAD, the footer read (here the whole 3-column file) and one GET for the row
+        # group's three column chunks together.
+        control(len(host.hits) == 1 + 1 + 1, f"narrow preview hits: {host.hits}")
         host.hits.clear()
         out = await tabular.preview(host.url("/wide.parquet"), "wide.parquet", n=5)
         control(len(out["columns"]) == 300, f"{len(out['columns'])} columns, not 300")
@@ -278,6 +270,64 @@ async def test_a_parquet_preview_costs_a_few_requests_however_wide_the_file() ->
         gets = [h for h in host.hits if h[0] == "GET"]
     # Footer (one or two reads, as the schema op costs) plus the row group's data in one.
     assert len(gets) <= 3, f"{len(gets)} Range GETs for 5 rows"
+
+
+async def test_a_parquet_preview_reads_no_row_group_past_its_first_rows() -> None:
+    """Joining the column chunks' reads must not widen them: of four row groups, a
+    preview of 5 rows reads the first and the footer. Seen to fail with ``row_groups``
+    left out of ``iter_batches`` in ``tabular._preview_parquet`` (every row group was
+    buffered: 3,370,511 bytes against 958,811)."""
+    pq = pytest.importorskip("pyarrow.parquet")
+    from data_aggregator_mcp import tabular
+    from tests._listeners import listener, serve
+
+    wide = _parquet(columns=300, rows=2000, row_group=500)
+    meta = pq.ParquetFile(io.BytesIO(wide)).metadata
+    control(meta.num_row_groups == 4, f"{meta.num_row_groups} row groups, not 4")
+    footer = int.from_bytes(wide[-8:-4], "little") + 8
+    start = meta.row_group(1).column(0)
+    second = min(o for o in (start.dictionary_page_offset, start.data_page_offset) if o)
+    with listener() as host:
+        host.routes["/wide.parquet"] = serve(wide)
+        out = await tabular.preview(host.url("/wide.parquet"), "wide.parquet", n=5)
+        served = _bytes_served(host.hits, len(wide))
+        control([r["c299"] for r in out["rows"]] == [0, 1, 2, 3, 4], f"rows: {out['rows']}")
+        assert served <= footer + second, f"preview read {served} bytes for 5 rows"
+        host.hits.clear()
+        # Positive control: rows that lie in the second group are read from it.
+        out = await tabular.preview(host.url("/wide.parquet"), "wide.parquet", n=501)
+        assert [r["c299"] for r in out["rows"]] == list(range(501))
+        assert _bytes_served(host.hits, len(wide)) > footer + second
+
+
+async def test_a_parquet_preview_counts_the_gaps_it_reads_through(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """pyarrow 17 left ~94 bytes between one column chunk and the next, in no chunk's
+    size, and a read that joins two chunks takes the gap between them too: it counts
+    against the ceiling. The fixture is a file pyarrow 17.0.0 wrote (4 columns, 2 row
+    groups of 2 rows), since later writers leave no gap. Seen to fail with the gaps left
+    out of ``tabular._row_groups_bytes`` (one byte over the ceiling was read)."""
+    from data_aggregator_mcp import sourceio, tabular
+    from data_aggregator_mcp.errors import OperateNotSupportedError
+    from tests._listeners import listener, serve
+
+    body = (Path(__file__).parent / "fixtures" / "pyarrow17_gaps.parquet").read_bytes()
+    with listener() as host:
+        host.routes["/gaps.parquet"] = serve(body)
+        url = host.url("/gaps.parquet")
+        out = await tabular.preview(url, "gaps.parquet", n=4)
+        control([r["c3"] for r in out["rows"]] == [0, 1, 2, 3], f"rows: {out['rows']}")
+        cost = _bytes_served(host.hits, len(body))
+        # Positive control: a ceiling of exactly what the preview reads lets it through.
+        monkeypatch.setattr(sourceio, "SOURCE_BYTE_CEILING", cost)
+        assert await tabular.preview(url, "gaps.parquet", n=4) == out
+        host.hits.clear()
+        monkeypatch.setattr(sourceio, "SOURCE_BYTE_CEILING", cost - 1)
+        with pytest.raises(OperateNotSupportedError, match="over the operate ceiling"):
+            await tabular.preview(url, "gaps.parquet", n=4)
+        served = _bytes_served(host.hits, len(body))
+    assert served < cost, f"preview read {served} bytes before refusing"
 
 
 async def test_a_parquet_schema_reads_the_footer_only() -> None:

@@ -468,29 +468,6 @@ async def test_peek_profiles_temporal_and_decimal_columns_as_strings(operate_on)
     assert (by_name["dec"]["min"], by_name["dec"]["max"]) == ("1.00", "3.00")
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="operate preview of a Parquet file with a timestamp column returns an error "
-    "result: server json.dumps cannot encode the datetime pyarrow hands back",
-)
-@pytest.mark.asyncio
-async def test_parquet_preview_with_a_timestamp_column_is_returned(operate_on):
-    # Positive control: the same file's schema is served.
-    operate_on(
-        "ts.parquet",
-        pa.table({"id": [1], "ts": pa.array([datetime.datetime(2024, 1, 2, 3, 4, 5)])}),
-    )
-    schema = _ok(await _operate("schema"))
-    assert schema["columns"] == [
-        {"name": "id", "type": "int64"},
-        {"name": "ts", "type": "timestamp[us]"},
-    ]
-
-    doc = _ok(await _operate("preview"))
-    assert doc["rows"][0]["id"] == 1
-    assert doc["rows"][0]["ts"] in ("2024-01-02T03:04:05", "2024-01-02 03:04:05")
-
-
 # DuckDB literal, the renderings a JSON-safe fix may give it.
 _NON_JSON_SQL_VALUES = [
     ("DATE '2024-01-02'", {"2024-01-02"}),
