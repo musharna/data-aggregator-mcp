@@ -250,11 +250,12 @@ async def request_with_retry(
     max_retries: int = 3,
     not_found_returns: Any = _RAISE,
     follow_redirects: bool = True,
+    redact: Mapping[str, str] | None = None,
 ) -> httpx.Response | Any:
     """Return the 2xx ``Response``; transport / 429 / 5xx retried; terminal → typed error.
     Pass ``not_found_returns=<sentinel>`` to return the sentinel on 404. Pass
     ``follow_redirects=False`` to return a 3xx ``Response`` unfollowed (read its
-    ``Location`` header) instead of chasing it."""
+    ``Location`` header) instead of chasing it. ``redact`` is ``request_json``'s."""
     return await _retrying(
         client,
         method,
@@ -267,6 +268,7 @@ async def request_with_retry(
         max_retries=max_retries,
         not_found_returns=not_found_returns,
         follow_redirects=follow_redirects,
+        redact=redact,
     )
 
 
@@ -287,9 +289,11 @@ async def request_xml(
     timeout: float = 30.0,
     max_retries: int = 3,
     not_found_returns: Any = _RAISE,
+    redact: Mapping[str, str] | None = None,
 ) -> httpx.Response | Any:
     """Return the Response after confirming its body parses as XML (``ET.ParseError``
-    retried, then ``UpstreamUnavailableError``). Callers read ``.text``."""
+    retried, then ``UpstreamUnavailableError``). Callers read ``.text``. ``redact`` is
+    ``request_json``'s."""
     return await _retrying(
         client,
         method,
@@ -302,6 +306,7 @@ async def request_xml(
         max_retries=max_retries,
         not_found_returns=not_found_returns,
         parse=_validate_xml,
+        redact=redact,
     )
 
 

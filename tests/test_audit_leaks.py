@@ -23,12 +23,13 @@ import tarfile
 import tempfile
 import threading
 import zipfile
-from collections.abc import Iterator
+from collections.abc import AsyncIterator, Iterator
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import httpx
 import pytest
+import pytest_asyncio
 
 from data_aggregator_mcp import _ratelimit, archive, egress, fetch, server, sourceio
 from data_aggregator_mcp.errors import (
@@ -733,22 +734,16 @@ def test_the_sync_egress_hook_leaves_no_resolver_thread_behind(monkeypatch) -> N
     assert sorted(t.name for t in threading.enumerate()) == before
 
 
-@pytest.fixture
-def frozen_loop_clock(monkeypatch) -> Iterator[list[float]]:
+@pytest_asyncio.fixture
+async def frozen_loop_clock(monkeypatch) -> AsyncIterator[list[float]]:
     """The running loop's clock, offset by a value the test moves."""
-    loop = asyncio.get_event_loop()
+    loop = asyncio.get_running_loop()
     real = loop.time
     offset = [0.0]
     monkeypatch.setattr(loop, "time", lambda: real() + offset[0])
     yield offset
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="egress._approved never drops an expired approval: each host the guard ever "
-    "approved stays in the module-level dict for the life of the process, so it grows "
-    "by one entry per distinct public host",
-)
 async def test_an_expired_approval_is_not_kept(monkeypatch, frozen_loop_clock) -> None:
     monkeypatch.delenv(egress.ALLOW_PRIVATE_ENV, raising=False)
     egress._clear_cache()

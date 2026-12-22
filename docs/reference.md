@@ -188,8 +188,8 @@ fetchability, `operable` flag, id examples, auth, and rate limits.
 ### `operate(op, id, file?, query?, n?, columns?)`
 
 Inspect or query a remote tabular file (Parquet / CSV / TSV) **without
-downloading it**. Addresses a file by catalog `id` + `file` name (defaults to the
-first tabular file on the resolved record). Ops:
+downloading it**. Addresses a file by catalog `id` + `file` name (optional when the
+resolved record has one tabular file; with several, the error lists them). Ops:
 
 - `schema` — column names + types (reads the Parquet footer / sniffs the CSV
   header; no full load).
@@ -317,8 +317,9 @@ All optional, set via environment variables:
   retrieval (the EuropePMC leg works without it).
 - `NCBI_EMAIL` — contact address sent to NCBI's ID converter; falls back to
   `UNPAYWALL_EMAIL` when unset.
-- `DATAVERSE_BASE_URL` — resolve Dataverse DOIs against a different installation
-  (default `https://dataverse.harvard.edu`).
+- `DATAVERSE_BASE_URL` — the installation to ask for a Dataverse DOI whose record
+  has no landing URL (default: `https://dataverse.harvard.edu` for Harvard's own DOIs,
+  none for any other).
 - `CACHE_TTL_SECONDS` — resolve-cache lifetime in seconds (default `3600`; `0` or
   less turns the cache off, `inf` keeps entries for the life of the process; anything
   that is not a number, `nan` included, falls back to the default with a warning).

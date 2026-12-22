@@ -51,6 +51,14 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **A refused PubMed or taxonomy fetch no longer shows your NCBI API key.** NCBI
+  repeats the key when it rejects it, and `efetch` errors carried that text into the
+  log, a PubMed record's `errors` and the tool's reply. The key is now
+  replaced by `<NCBI_API_KEY>`, as for the other NCBI calls.
+- **Three descriptions match what the server does.** `search(understand=true)` applies
+  the rewritten query and any years, and only echoes organism, tissue, kind and the
+  rest. `operate` needs `file` when a record has several tabular files.
+  `DATAVERSE_BASE_URL` is used only for a record with no landing URL.
 - **A record link with a raw tab or newline inside is refused.** The URL parser
   drops those characters, so `dataresource://record/zenodo:1<TAB>23` read
   `zenodo:123`, a record the caller did not name. Encoded as `%09` or `%0A`,

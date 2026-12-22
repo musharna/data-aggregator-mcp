@@ -22,9 +22,6 @@ from data_aggregator_mcp import _http, router
 from data_aggregator_mcp.errors import UpstreamUnavailableError
 from tests._well_formed_ids import WELL_FORMED
 
-# Parse JSON outside request_json; the same class of miss, not covered by `expect`.
-_OUTSIDE: dict[tuple[str, str], str] = {}
-
 _CASES = [
     (name, fn)
     for name in sorted(router._ADAPTERS)
@@ -51,19 +48,7 @@ async def _call(name: str, fn: str, body: object) -> object:
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize(
-    ("name", "fn"),
-    [
-        pytest.param(
-            n,
-            f,
-            marks=pytest.mark.xfail(strict=True, reason=_OUTSIDE[(n, f)]),
-        )
-        if (n, f) in _OUTSIDE
-        else (n, f)
-        for n, f in _CASES
-    ],
-)
+@pytest.mark.parametrize(("name", "fn"), _CASES)
 async def test_a_wrong_type_200_is_an_upstream_failure(name: str, fn: str) -> None:
     """The failure must be the declared-type check rejecting the string body ("got str"),
     retried and named, not a 404, an AttributeError or any other error the harness could
