@@ -63,27 +63,29 @@ def is_catalog(uri: str | AnyUrl) -> bool:
     )
 
 
-# What the URL standard's parser (pydantic's AnyUrl) does to its input before parsing: trim C0
-# controls and spaces from both ends and drop every tab and newline. Kept, as before.
+# What the URL standard's parser (pydantic's AnyUrl) trims from both ends of its input. It also
+# drops every tab and newline inside it, which parse_record_id refuses instead: without its tab,
+# "zenodo:1<TAB>23" is zenodo:123, a record the caller did not name.
 _C0_OR_SPACE = "".join(map(chr, range(0x21)))
-_TAB_OR_NEWLINE = dict.fromkeys(map(ord, "\t\n\r"))
+_TAB_OR_NEWLINE = frozenset("\t\n\r")
 
 
 def _sent_path(uri: str) -> str:
-    # The path as the caller sent it, after that input clean-up and without the separator
-    # slash, for a URI already checked to be scheme://record with nothing but a path after.
+    # The path as the caller sent it, trimmed as above and without the separator slash, for a URI already checked to be scheme://record with nothing but a path after.
     # Not the parsed path: the parser also resolves "." and ".." segments (and their "%2e"
     # spellings), which read the unencoded id 10.1/a/../b as 10.1/b and the id "." as none.
-    cleaned = uri.strip(_C0_OR_SPACE).translate(_TAB_OR_NEWLINE)
-    return cleaned.partition("://")[2].partition("/")[2]
+    return uri.strip(_C0_OR_SPACE).partition("://")[2].partition("/")[2]
 
 
 def parse_record_id(uri: str | AnyUrl) -> str | None:
     """Return the decoded resolve-id for a ``dataresource://record/<id>`` URI,
-    else None (not a record URI, an empty id, or a URI with more than host and path).
+    else None (not a record URI, an empty id, a URI with more than host and path, or one with
+    a raw tab or newline inside: encoded as %09 or %0A, either is part of the id).
 
     The id is the path as sent, minus the one slash after the host. An ``AnyUrl`` (mcp 1.x)
     arrives already parsed, dot segments resolved, so its parsed path is all there is."""
+    if isinstance(uri, str) and not _TAB_OR_NEWLINE.isdisjoint(uri.strip(_C0_OR_SPACE)):
+        return None
     url = _as_url(uri)
     if url.scheme != SCHEME or url.host != "record" or not _names_only_host_and_path(url):
         return None

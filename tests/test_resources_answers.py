@@ -140,12 +140,14 @@ def test_a_dot_id_round_trips_through_its_record_uri(rid: str) -> None:
     assert resources.parse_record_id(resources.record_uri("zenodo:1")) == "zenodo:1"  # control
 
 
-def test_the_url_standards_input_clean_up_is_still_applied_to_the_id() -> None:
-    """Leniency that was there before and stays: the parser trims C0 controls and spaces from
-    both ends of the URI and drops tabs and newlines inside it (a line-wrapped paste)."""
+def test_only_the_url_standards_trimming_is_still_applied_to_the_id() -> None:
+    """The parser trims C0 controls and spaces from both ends of the URI, and that stays. It
+    also drops tabs and newlines inside it, which let a line-wrapped paste through but read
+    ``zenodo:1<TAB>23`` as another record's id; those are refused."""
     assert resources.parse_record_id(" dataresource://record/zenodo%3A1 \x00") == "zenodo:1"
-    assert resources.parse_record_id("dataresource://record/zenodo:1\n2\t3\r") == "zenodo:123"
-    assert resources.parse_record_id("\tdataresource://rec\nord/x") == "x"
+    assert resources.parse_record_id("dataresource://record/zenodo:123\r\n") == "zenodo:123"
+    assert resources.parse_record_id("dataresource://record/zenodo:1\n2\t3\r") is None
+    assert resources.parse_record_id("\tdataresource://rec\nord/x") is None
     assert resources.parse_record_id("DATARESOURCE://record/x") == "x"
     # an id spelled with a space or a non-ASCII letter is read as sent, unencoded or not
     assert resources.parse_record_id("dataresource://record/a b") == "a b"
