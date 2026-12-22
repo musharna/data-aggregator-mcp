@@ -760,25 +760,17 @@ def test_resource_uri_refuses_anything_but_host_and_path(uri):
     ("uri", "as_written"),
     [
         ("dataresource://record/10.5061/dryad.x/../y", "10.5061/dryad.x/../y"),
-        pytest.param(
-            "dataresource://record/zenodo:1\t23",
-            "zenodo:1\t23",
-            marks=pytest.mark.xfail(
-                strict=True,
-                raises=AssertionError,
-                reason=(
-                    "resources.parse_record_id reads the id from a WHATWG-normalized URL: "
-                    "tabs are removed, so 'record/zenodo:1<TAB>23' resolves zenodo:123, a "
-                    "record the caller did not name"
-                ),
-            ),
-        ),
+        ("dataresource://record/zenodo:1\t23", "zenodo:1\t23"),
+        ("dataresource://record/zenodo:1\n23", "zenodo:1\n23"),
+        ("dataresource://record/zenodo:1\r23", "zenodo:1\r23"),
     ],
 )
 def test_resource_uri_never_names_a_record_other_than_the_one_written(uri, as_written):
     encoded = resources.record_uri(as_written)
     assert resources.parse_record_id(encoded) == as_written
     assert resources.parse_record_id(uri) in (None, as_written)
+    # Positive control: whitespace around the URI is not part of it, and is trimmed.
+    assert resources.parse_record_id(f" {encoded}\n") == as_written
 
 
 # ------------------------------------------------------------------ operate

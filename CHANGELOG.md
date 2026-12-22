@@ -51,6 +51,10 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **A record link with a raw tab or newline inside is refused.** The URL parser
+  drops those characters, so `dataresource://record/zenodo:1<TAB>23` read
+  `zenodo:123`, a record the caller did not name. Encoded as `%09` or `%0A`,
+  either is still part of the id, and whitespace around the link is still trimmed.
 - **`search(provenance=true)` scores each hit's FAIRness on its files.** A search hit
   leaves its file manifest off the page, and the provenance crate scored FAIR on the
   hit as sent, so every indicator that reads files (retrievable, free protocol, file
