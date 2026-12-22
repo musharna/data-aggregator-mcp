@@ -227,11 +227,11 @@ TOOLS: list[types.Tool] = [
                     "default": False,
                     "description": (
                         "Opt into LLM query understanding: a free-text query is rewritten into "
-                        "a keyword core + structured params (organism/disease/tissue/chemical/"
-                        "assay, kind, year) before fan-out; extracted entities are validated by "
-                        "the same ontology resolvers (a hallucinated entity that doesn't resolve "
-                        "is simply dropped), explicit params you pass always win, and the "
-                        "interpretation is echoed in query_understanding. Requires an LLM endpoint "
+                        "a keyword core before fan-out, and any years it names become "
+                        "published_after/published_before unless you pass those. Extracted "
+                        "organism/disease/tissue/chemical/assay and kind are echoed in "
+                        "query_understanding, not applied: pass them yourself to filter. "
+                        "Requires an LLM endpoint "
                         "(LLM_API_BASE); with none configured, or when the call fails, the search "
                         "runs unchanged and errors['understand'] says why."
                     ),

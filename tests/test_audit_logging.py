@@ -28,7 +28,7 @@ from mcp import types
 from pytest_httpx import HTTPXMock
 
 from data_aggregator_mcp import _eutils, _http, datagov, fulltext, idconv, pubmed, server
-from data_aggregator_mcp.errors import RateLimitError
+from data_aggregator_mcp.errors import RateLimitError, UpstreamUnavailableError
 
 # A real NCBI key is 36 hex characters; this one is shaped like it so a redaction keyed
 # on length or charset is exercised, and it is unique enough not to appear by accident.
@@ -104,11 +104,6 @@ async def test_an_ncbi_error_echoing_the_api_key_is_logged_without_it(
     assert NCBI_KEY not in out.content[0].text
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="NCBI_API_KEY echoed in an efetch 400 body reaches pubmed's "
-    "'abstract fetch failed' warning and the record's errors unredacted",
-)
 async def test_a_pubmed_abstract_failure_echoing_the_api_key_is_logged_without_it(
     httpx_mock: HTTPXMock, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
@@ -117,7 +112,8 @@ async def test_a_pubmed_abstract_failure_echoing_the_api_key_is_logged_without_i
     # Positive control: a good abstract is read, nothing logged.
     httpx_mock.add_response(
         url=url,
-        text="<PubmedArticleSet><AbstractText>Rice grows.</AbstractText></PubmedArticleSet>",
+        text="<PubmedArticleSet><Abstract><AbstractText>Rice grows.</AbstractText></Abstract>"
+        "</PubmedArticleSet>",
     )
     with caplog.at_level(logging.DEBUG, logger=PKG):
         async with httpx.AsyncClient() as client:
@@ -142,8 +138,21 @@ async def test_a_pubmed_abstract_failure_echoing_the_api_key_is_logged_without_i
     assert logged.startswith("pubmed abstract fetch failed for '7': UpstreamUnavailableError("), (
         logged
     )
-    assert NCBI_KEY not in logged
-    assert NCBI_KEY not in reason
+    assert NCBI_KEY not in logged and "<NCBI_API_KEY>" in logged
+    assert NCBI_KEY not in reason and "<NCBI_API_KEY>" in reason
+
+
+@pytest.mark.parametrize("retmode", ["xml", "text"])
+async def test_an_efetch_refusal_echoing_the_api_key_is_raised_without_it(
+    httpx_mock: HTTPXMock, monkeypatch: pytest.MonkeyPatch, retmode: str
+) -> None:
+    """Every caller of efetch (taxonomy too), in both of its request paths."""
+    monkeypatch.setenv("NCBI_API_KEY", NCBI_KEY)
+    httpx_mock.add_response(status_code=400, text=_ncbi_key_invalid(NCBI_KEY))
+    async with httpx.AsyncClient() as client:
+        with pytest.raises(UpstreamUnavailableError) as err:
+            await _eutils.efetch(client, "taxonomy", ["4577"], retmode=retmode)
+    assert NCBI_KEY not in str(err.value) and '"api-key":"<NCBI_API_KEY>"' in str(err.value)
 
 
 async def test_an_ncbi_rate_limit_answer_echoing_the_key_is_not_quoted(

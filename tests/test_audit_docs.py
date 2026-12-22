@@ -46,6 +46,7 @@ from data_aggregator_mcp import (
 )
 from data_aggregator_mcp.errors import (
     FetchNotSupportedError,
+    OperateNotSupportedError,
     UpstreamUnavailableError,
     ValidationError,
 )
@@ -271,14 +272,12 @@ def _two_csv(name: str) -> FileEntry:
     return FileEntry(name=name, url=f"https://data.example.org/{name}", source="zenodo")
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="docs/reference.md:182 says operate's `file` defaults to the first tabular file; "
-    "operate._select_file refuses a record with several",
-)
-def test_operate_file_defaults_to_the_first_tabular_file_as_documented() -> None:
+def test_operate_file_is_optional_only_with_one_tabular_file_as_documented() -> None:
     flat = _flat(_REFERENCE)
-    assert "(defaults to the first tabular file on the resolved record)" in flat
+    assert (
+        "(optional when the resolved record has one tabular file; with several, the error lists them)"
+        in flat
+    )
     readme_txt = FileEntry(
         name="README.txt", url="https://data.example.org/README.txt", source="zenodo"
     )
@@ -286,8 +285,9 @@ def test_operate_file_defaults_to_the_first_tabular_file_as_documented() -> None
     # Positive control: one operable file among others is chosen; an explicit name wins.
     assert operate._select_file([readme_txt, first], None) is first
     assert operate._select_file([first, second], "b.parquet") is second
-    # The documented default with two tabular files: the first one.
-    assert operate._select_file([readme_txt, first, second], None) is first
+    with pytest.raises(OperateNotSupportedError) as err:
+        operate._select_file([readme_txt, first, second], None)
+    assert str(err.value).endswith("options: a.csv, b.parquet")
 
 
 async def test_operate_without_the_extra_names_the_install_and_spares_the_other_tools(
@@ -425,20 +425,26 @@ async def test_a_source_past_the_documented_deadline_is_named_no_answer_within_2
     assert exc.value.down is True
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="tool_specs.py:228 tells the model understand=true applies LLM-extracted "
-    "organism/…/kind as params; router.search_page only echoes them (as reference.md says)",
-)
 async def test_understand_description_matches_what_search_applies(monkeypatch) -> None:
     desc = _tool("search").input_schema["properties"]["understand"]["description"]
-    assert "rewritten into a keyword core + structured params" in desc
+    assert "rewritten into a keyword core before fan-out" in desc
+    assert (
+        "Extracted organism/disease/tissue/chemical/assay and kind are echoed in "
+        "query_understanding, not applied" in desc
+    )
+    assert "years it names become published_after/published_before" in desc
     monkeypatch.setattr(
         router.query_understanding_mod,
         "rewrite",
         AsyncMock(
-            return_value=ParsedRewrite(
-                keyword_core="maize rna decay", organism="Zea mays", kind="dataset"
+            return_value=(
+                ParsedRewrite(
+                    keyword_core="maize rna decay",
+                    organism="Zea mays",
+                    kind="dataset",
+                    year_min=2020,
+                ),
+                None,
             )
         ),
     )
@@ -453,7 +459,7 @@ async def test_understand_description_matches_what_search_applies(monkeypatch) -
     )
     sent: list[str] = []
 
-    async def zenodo_search(client, query, *, size=10, offset=0):
+    async def zenodo_search(client, query, *, size=10, offset=0, filters=None):
         sent.append(query)
         return 0, []
 
@@ -469,8 +475,10 @@ async def test_understand_description_matches_what_search_applies(monkeypatch) -
     # Positive control: the keyword core is applied, as both documents say.
     assert qu.applied["keyword_core"] == "maize rna decay"
     assert qu.extracted["organism"] == "Zea mays"
-    # The tool description's claim: the structured params are applied too.
-    assert {"organism", "kind"} <= set(qu.applied)
+    assert qu.extracted["kind"] == "dataset"
+    assert sent and all(q.startswith("(maize rna decay)") for q in sent)
+    assert not any("Zea" in q for q in sent)
+    assert set(qu.applied) == {"keyword_core", "year_min"}
 
 
 def test_reference_understand_text_is_what_search_applies() -> None:
@@ -863,24 +871,18 @@ async def test_ncbi_email_falls_back_to_unpaywall_email(monkeypatch, httpx_mock)
     assert sent == [None, ["fallback@example.org"], ["ncbi@example.org"]]
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="docs/reference.md:309 says DATAVERSE_BASE_URL resolves Dataverse DOIs against "
-    "another installation; dataverse._base_url prefers the record's landing URL over it",
-)
-def test_dataverse_base_url_selects_the_installation(monkeypatch) -> None:
+def test_dataverse_base_url_is_asked_only_without_a_landing_url(monkeypatch) -> None:
     flat = _flat(_REFERENCE)
-    assert (
-        "resolve Dataverse DOIs against a different installation (default `https://dataverse.harvard.edu`)"
-        in flat
-    )
+    assert "for a Dataverse DOI whose record has no landing URL" in flat
+    assert "`https://dataverse.harvard.edu` for Harvard's own DOIs, none for any other" in flat
     landing = "https://dataverse.harvard.edu/dataset.xhtml?persistentId=doi:10.7910/DVN/X"
-    # Positive control: with nothing configured a Harvard DOI goes to the documented default.
+    monkeypatch.delenv("DATAVERSE_BASE_URL", raising=False)
     assert dataverse._base_url("10.7910/DVN/X", None) == "https://dataverse.harvard.edu"
+    assert dataverse._base_url("10.18710/X", None) is None
     monkeypatch.setenv("DATAVERSE_BASE_URL", "https://dataverse.example.org/")
     assert dataverse._base_url("10.7910/DVN/X", None) == "https://dataverse.example.org"
-    # The documented effect for a record DataCite gives a landing URL for (nearly all).
-    assert dataverse._base_url("10.7910/DVN/X", landing) == "https://dataverse.example.org"
+    # A landing URL names the installation that holds the record, so it wins.
+    assert dataverse._base_url("10.7910/DVN/X", landing) == "https://dataverse.harvard.edu"
 
 
 def test_embedding_and_llm_model_defaults(monkeypatch) -> None:

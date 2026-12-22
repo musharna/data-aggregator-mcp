@@ -252,7 +252,8 @@ async def efetch(
     """
     if not ids:
         return ""
-    params = {"db": db, "id": ",".join(ids), "retmode": retmode, **_api_key_params(_api_key())}
+    key = _api_key()
+    params = {"db": db, "id": ",".join(ids), "retmode": retmode, **_api_key_params(key)}
     requester = _http.request_xml if retmode == "xml" else _http.request_with_retry
     resp = await requester(
         client,
@@ -260,5 +261,6 @@ async def efetch(
         f"{BASE_URL}/efetch.fcgi",
         service=f"NCBI efetch ({db})",
         params=params,
+        redact=_redact(key),
     )
     return resp.text

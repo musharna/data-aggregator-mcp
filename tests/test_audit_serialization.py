@@ -515,11 +515,6 @@ async def test_sql_non_finite_floats_are_valid_json_and_agree_across_channels(op
     assert doc == _wire_structured(result)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="operate sql keeps only the last value of duplicate output column names "
-    "(duckquery._records builds a dict); the row has fewer keys than columns",
-)
 @pytest.mark.asyncio
 async def test_sql_duplicate_output_names_keep_every_value(operate_on):
     operate_on("one.csv", "a\n1\n")
@@ -528,10 +523,8 @@ async def test_sql_duplicate_output_names_keep_every_value(operate_on):
     assert distinct["rows"] == [{"x": 1, "y": 2}]
 
     dup = _ok(await _operate("sql", query="SELECT 1 AS x, 2 AS x"))
-    assert [c["name"] for c in dup["columns"]] == ["x", "x"]
-    row = dup["rows"][0]
-    assert len(row) == len(dup["columns"])
-    assert sorted(row.values()) == [1, 2]
+    assert [c["name"] for c in dup["columns"]] == ["x", "x_1"]
+    assert dup["rows"] == [{"x": 1, "x_1": 2}]
 
 
 @pytest.mark.asyncio

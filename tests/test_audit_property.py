@@ -13,6 +13,7 @@ A test marked ``xfail(strict=True)`` reproduces a defect found by this audit; it
 from __future__ import annotations
 
 import asyncio
+import itertools
 import re
 from datetime import UTC, date, datetime
 from typing import Any
@@ -528,17 +529,18 @@ def test_balance_query_is_idempotent_on_queries_without_backslashes(query: str) 
     assert sorted(once.replace(" ", "")) == kept
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="balance_query can drop a mark between a backslash and a quote, leaving an "
-    "unescaped quote unmatched in the query router sends upstream",
-)
-@pytest.mark.parametrize("query", ['\\(""', '\\)"x"', 'C:\\("a" b'])
-def test_balance_query_output_needs_no_second_pass(query: str) -> None:
+def test_balance_query_output_needs_no_second_pass() -> None:
     assert _relevance.balance_query('a (b "c"') == ('a b "c"', ["("])  # control
-    once, dropped = _relevance.balance_query(query)
-    assert dropped  # it did repair something
-    assert _relevance.balance_query(once) == (once, [])
+    # A mark after a backslash is text: dropping it once left the quote behind it escaped.
+    for query in ('\\(""', '\\)"x"', 'C:\\("a" b'):
+        assert _relevance.balance_query(query) == (query, [])
+    repaired = 0
+    for n in range(1, 7):
+        for marks in itertools.product('\\()"a', repeat=n):
+            once, dropped = _relevance.balance_query("".join(marks))
+            repaired += bool(dropped)
+            assert _relevance.balance_query(once) == (once, []), marks
+    assert repaired > 1000
 
 
 def test_with_plurals_leaves_a_balanced_phrase_with_an_escaped_quote_as_written() -> None:
