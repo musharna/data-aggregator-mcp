@@ -113,10 +113,16 @@ ignore = ["E501"]
 
 [tool.mutmut]
 source_paths = ["src"]
-also_copy = [".editorconfig", ".github", ".gitignore", ".mcp.json", ".pre-commit-config.yaml", ".zenodo.json", "CHANGELOG.md", "CITATION.cff", "CLAUDE.md", "CODE_OF_CONDUCT.md", "CONTRIBUTING.md", "LICENSE", "PUBLISH.md", "README.md", "SECURITY.md", "assets", "benchmarks", "docs", "examples", "glama.json", "scripts", "server.json"]
+# mutmut runs the suite inside its own copy, mutants/. Every tracked top-level
+# entry goes into it, so a test that reads one still passes there
+# (tests/test_mutmut_copy.py keeps this list complete).
+also_copy = [".editorconfig", ".github", ".gitignore", ".mcp.json", ".pre-commit-config.yaml", ".zenodo.json", "CHANGELOG.md", "CITATION.cff", "CLAUDE.md", "CODE_OF_CONDUCT.md", "CONTRIBUTING.md", "LESSONS.md", "LICENSE", "PUBLISH.md", "README.md", "REVIEW.md", "SECURITY.md", "assets", "benchmarks", "docs", "examples", "glama.json", "requirements-dev.txt", "scripts", "server.json"]
 # test_entrypoint_smoke drives the stdio server as a subprocess, which the in-process mutmut output capture closes
 # test_search_cli_real_subprocess is a live Zenodo call with a 90 s timeout that flaked two nights in the baseline
 # test_every_request_json_call_names_expect_itself scans src/, which under mutmut is the rewritten copy whose mutants drop expect=
 # test_every_json_call_checks_what_its_reader_reads scans src/ the same way, and its mutants drop check=
 # test_only_the_http_layer_parses_a_json_body scans src/ by function name, which mutmut's copy renames (x_<name>__mutmut_<n>)
-pytest_add_cli_args = ["--ignore=tests/test_entrypoint_smoke.py", "--deselect", "tests/test_search_cli.py::test_search_cli_real_subprocess", "--deselect", "tests/test_expect_required.py::test_every_request_json_call_names_expect_itself", "--deselect", "tests/test_expect_required.py::test_every_json_call_checks_what_its_reader_reads", "--deselect", "tests/test_expect_required.py::test_only_the_http_layer_parses_a_json_body"]
+# test_every_environment_variable_the_server_reads_is_cleared_between_tests scans src/, where mutants hide a variable's name
+# test_extractions_take_turns_placing_their_members_even_with_force finds a function by its name, which mutmut's copy changes
+# test_shared_identifier_output_does_not_depend_on_the_hash_seed starts eight processes; each takes 24 s to load mutmut's copy (0.5 s for src/)
+pytest_add_cli_args = ["--ignore=tests/test_entrypoint_smoke.py", "--deselect", "tests/test_search_cli.py::test_search_cli_real_subprocess", "--deselect", "tests/test_expect_required.py::test_every_request_json_call_names_expect_itself", "--deselect", "tests/test_expect_required.py::test_every_json_call_checks_what_its_reader_reads", "--deselect", "tests/test_expect_required.py::test_only_the_http_layer_parses_a_json_body", "--deselect", "tests/test_audit_sharedstate.py::test_every_environment_variable_the_server_reads_is_cleared_between_tests", "--deselect", "tests/test_fetch_placement.py::test_extractions_take_turns_placing_their_members_even_with_force", "--deselect", "tests/test_relate_observed.py::test_shared_identifier_output_does_not_depend_on_the_hash_seed"]

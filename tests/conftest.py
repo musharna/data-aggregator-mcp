@@ -133,3 +133,14 @@ def _no_text_mining(monkeypatch):
 def text_mining(_no_text_mining, monkeypatch):
     """Opt back in to the real ``europepmc.mined_links``."""
     monkeypatch.setattr(europepmc, "mined_links", _MINED_LINKS)
+
+
+def pytest_configure():
+    """Keep mutmut's statistics mode out of the processes the tests start.
+
+    In that mode every mutated function asks mutmut for its settings, and a
+    process started outside mutants/ has none and dies. Without the variable
+    mutmut uses its own copy of the mode here, and a child runs the plain code.
+    """
+    if os.environ.get("MUTANT_UNDER_TEST") == "stats":
+        del os.environ["MUTANT_UNDER_TEST"]
