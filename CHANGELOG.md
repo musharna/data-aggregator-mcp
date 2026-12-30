@@ -1150,6 +1150,9 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Security
 
+- The lock file now pins pyarrow 26.0.1 (CVE-2026-111497, an out-of-bounds write when
+  decompressing Brotli data; pyarrow comes with the `operate` extra). An install from PyPI
+  resolves its own version within the declared range.
 - **A failed NCBI ID Converter lookup no longer quotes the contact email.** idconv
   echoes the query it was asked, `NCBI_EMAIL` (or `UNPAYWALL_EMAIL`) included, in its
   answer; when that answer held no record, the `idconv failed` warning and the reason
