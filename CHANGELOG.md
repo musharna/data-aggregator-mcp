@@ -56,7 +56,7 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **Zenodo answers again when httpx 0.28.1 is installed.** Since 2026-12-21 Zenodo
   refuses requests named `python-httpx/0.28.1` with HTTP 403, and the server sent httpx's
   own name, so search, resolve, `fetch` and `operate` failed there. Every request now
-  names this server, its version and its repository; it holds nothing about you.
+  names this server, its version and its repository; the name holds nothing about you.
 - **A refused PubMed or taxonomy fetch no longer shows your NCBI API key.** NCBI
   repeats the key when it rejects it, and `efetch` errors carried that text into the
   log, a PubMed record's `errors` and the tool's reply. The key is now
