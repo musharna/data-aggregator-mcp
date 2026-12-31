@@ -12,7 +12,7 @@ from data_aggregator_mcp import _http, anatomy, chemistry
 from data_aggregator_mcp.errors import UpstreamUnavailableError
 from tests.test__ols_answers import ASPIRIN, LIVER
 
-_UA = "data-aggregator-mcp (https://github.com/musharna/data-aggregator-mcp)"
+_UA = _http.USER_AGENT
 _TAIL = (
     "&exact=true&queryFields=label%2Csynonym"
     "&fieldList=obo_id%2Clabel%2Csynonym%2Cis_defining_ontology%2Cis_obsolete&rows=10"

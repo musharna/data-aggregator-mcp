@@ -14,7 +14,7 @@ from urllib.parse import quote
 import httpx
 from defusedxml import ElementTree as ET  # remote XML: entity-expansion safe
 
-from data_aggregator_mcp import _ratelimit
+from data_aggregator_mcp import __version__, _ratelimit
 from data_aggregator_mcp.errors import (
     NotFoundError,
     RateLimitError,
@@ -22,6 +22,12 @@ from data_aggregator_mcp.errors import (
 )
 
 _RAISE = object()
+
+# The name every client in this package sends. httpx's own names a library, not who is
+# asking, and a source that refuses the library refuses this server with it: Zenodo has
+# answered 403 to ``python-httpx/0.28.1`` since 2026-12-21, and its docs ask a client for a
+# name and an address like this one.
+USER_AGENT = f"data-aggregator-mcp/{__version__} (+https://github.com/musharna/data-aggregator-mcp)"
 
 
 def doi_path(doi: str) -> str:

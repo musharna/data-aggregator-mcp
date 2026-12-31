@@ -30,7 +30,7 @@ import httpx
 from data_aggregator_mcp import _http
 
 SEARCH = "https://www.ebi.ac.uk/ols4/api/search"
-_HEADERS = {"User-Agent": "data-aggregator-mcp (https://github.com/musharna/data-aggregator-mcp)"}
+_HEADERS = {"User-Agent": _http.USER_AGENT}
 _GET = "GET"
 _QUERY = {
     "exact": "true",

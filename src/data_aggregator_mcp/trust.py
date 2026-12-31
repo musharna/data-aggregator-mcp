@@ -44,7 +44,7 @@ _RETRACTIONS = frozenset({"retraction", "partial_retraction", "withdrawal", "rem
 _CONCERN = "expression_of_concern"
 # Crossref polite-pool etiquette: identify the client (no personal email).
 _HEADERS = {
-    "User-Agent": "data-aggregator-mcp (+https://github.com/musharna/data-aggregator-mcp)",
+    "User-Agent": _http.USER_AGENT,
     "Accept": "application/json",
 }
 MAX_RETRIES = 2

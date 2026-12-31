@@ -59,9 +59,7 @@ async def test_the_request_is_a_plain_get_of_the_work():
     (req,) = seen
     assert req.method == "GET"
     assert str(req.url) == "https://api.crossref.org/works/10.1038/nature14539"
-    assert req.headers["User-Agent"] == (
-        "data-aggregator-mcp (+https://github.com/musharna/data-aggregator-mcp)"
-    )
+    assert req.headers["User-Agent"] == _http.USER_AGENT
     assert req.headers["Accept"] == "application/json"
 
 
