@@ -249,13 +249,13 @@ def _run(
 ) -> dict:
     con = _connect(url, file, max_bytes, opened)
     try:
-        # The cap is put on the parsed query, not appended to its text: a trailing
-        # ``--`` in the user's SQL commented out an appended ``) LIMIT n``, so a query
-        # ending ``... ) --`` fetched every row of a cross join into Python.
         con.execute(_READ_ONLY)
         rel = con.sql(sql)
         # The query's own names: DuckDB 2's limit() renames repeats, and ``X`` beside ``x``.
         names = _unique_names([d[0] for d in rel.description])
+        # The cap is put on the parsed query, not appended to its text: a trailing
+        # ``--`` in the user's SQL commented out an appended ``) LIMIT n``, so a query
+        # ending ``... ) --`` fetched every row of a cross join into Python.
         rel = rel.limit(row_cap + 1)
         cols = [{"name": n, "type": str(d[1])} for n, d in zip(names, rel.description, strict=True)]
         rows = _as_json(rel).fetchall()

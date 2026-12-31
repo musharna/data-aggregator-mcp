@@ -335,24 +335,39 @@ async def test_a_struct_whose_member_names_differ_only_in_case_does_not_reach_a_
 ) -> None:
     """DuckDB casts a struct with members ``a`` and ``A`` to no type, so one such column
     failed the whole call (review of #433). DuckDB 2 no longer builds one: a Parquet
-    file's second member is renamed, and json_transform, which built them in DuckDB 1,
-    refuses. If it answers here again, ``_wire_type`` needs a form for it."""
+    file's second member is renamed, a struct in a list included, and every SQL form that
+    names members refuses, the JSON ones that built them in DuckDB 1 too. If one answers
+    here again, ``_wire_type`` needs a form for it."""
     import pyarrow as pa
     import pyarrow.parquet as pq
 
     twins = pa.struct([("a", pa.duration("us")), ("A", pa.int32())])
     p = tmp_path / "t.parquet"
-    pq.write_table(pa.table({"s": pa.array([{"a": 1, "A": 2}], type=twins)}), p)
+    row = {"a": 1, "A": 2}
+    columns = {"s": pa.array([row], type=twins), "l": pa.array([[row]], type=pa.list_(twins))}
+    pq.write_table(pa.table(columns), p)
     out = await duckquery.run_head(p.as_uri(), "t.parquet", n=1, columns=None)
-    assert list(out["rows"][0]["s"]) == ["a", "A_1"]
-    query = (
-        """SELECT json_transform('{"a": 1, "%s": 2}', '{"a": "INTERVAL", "%s": "INTEGER"}') AS s"""
-    )
-    # Positive control: the same call with names that differ is answered.
-    out = await duckquery.run_sql(PARQUET_URL, "sample.parquet", query % ("b", "b"))
-    assert out["rows"] == [{"s": {"a": None, "b": 2}}]
-    with pytest.raises(duckdb.InvalidInputException, match="Duplicate keys"):
-        await duckquery.run_sql(PARQUET_URL, "sample.parquet", query % ("A", "A"))
+    assert list(out["rows"][0]["s"]) == list(out["rows"][0]["l"][0]) == ["a", "A_1"]
+    from_json = """('{"a": 1, "NAME": 2}', '{"a": "INTEGER", "NAME": "INTEGER"}')"""
+    for form in (
+        f"json_transform{from_json}",
+        f"json_transform_strict{from_json}",
+        f"from_json{from_json}",
+        f"[from_json{from_json}][1]",
+        """'{"a": 1, "NAME": 2}'::JSON::STRUCT(a INTEGER, NAME INTEGER)""",
+        "(1, 2)::STRUCT(a INTEGER, NAME INTEGER)",
+        "{'a': 1, 'NAME': 2}",
+        "struct_pack(a := 1, NAME := 2)",
+        "struct_insert({'a': 1}, NAME := 2)",
+        "struct_concat({'a': 1}, {'NAME': 2})",
+    ):
+        # Positive control: the same form with names that differ is answered.
+        query = f"SELECT {form.replace('NAME', 'b')} AS s"
+        out = await duckquery.run_sql(PARQUET_URL, "sample.parquet", query)
+        assert out["rows"] == [{"s": {"a": 1, "b": 2}}]
+        query = f"SELECT {form.replace('NAME', 'A')} AS s"
+        with pytest.raises(duckdb.ProgrammingError, match="(?i)duplicate"):
+            await duckquery.run_sql(PARQUET_URL, "sample.parquet", query)
 
 
 async def test_a_query_cannot_change_the_table_it_reads(tmp_path) -> None:
@@ -528,8 +543,9 @@ async def test_peek_scopes_an_out_of_range_statistic_to_its_column(tmp_path) -> 
     as for a DECIMAL(38) column whose sum overflows or a DATE column holding 9999-12-31, a
     common "no end date": one such column failed the peek of every column. That column
     now carries the error in place of its statistics, and every other column is profiled
-    as before, an infinity included; a column named with a quote is summarized too."""
-    from datetime import date
+    as before, an infinity and a timestamp in year 1 or 9999 included; a column named with
+    a quote is summarized too."""
+    from datetime import date, datetime
     from decimal import Decimal
 
     import pyarrow as pa
@@ -541,13 +557,14 @@ async def test_peek_scopes_an_out_of_range_statistic_to_its_column(tmp_path) -> 
         "inf": pa.array([float("inf"), 1.0, None], type=pa.float64()),
         'we"ird': pa.array([Decimal("9" * 38), Decimal(1), None], type=pa.decimal128(38, 0)),
         "until": pa.array([date(2024, 1, 2), date(9999, 12, 31), None]),
+        "at": pa.array([datetime(1, 1, 1), datetime(9999, 12, 31), None], type=pa.timestamp("us")),
         "ok": pa.array([1.0, 2.0, 3.0], type=pa.float64()),
     }
     pq.write_table(pa.table(columns), p)
     out = await duckquery.run_peek(p.as_uri(), "t.parquet")
     assert out["row_count"] == 3
     by_name = {c["column_name"]: c for c in out["columns"]}
-    assert list(by_name) == ["id", "inf", 'we"ird', "until", "ok"]
+    assert list(by_name) == ["id", "inf", 'we"ird', "until", "at", "ok"]
     stats = ("null_percentage", "approx_unique", "min", "max", "avg", "std", "q25", "q50", "q75")
     for name, type_, error in (
         ('we"ird', "DECIMAL(38,0)", "Out of Range Error: Overflow in SUM of DECIMAL"),
@@ -561,6 +578,11 @@ async def test_peek_scopes_an_out_of_range_statistic_to_its_column(tmp_path) -> 
         }
     assert (by_name["inf"]["min"], by_name["inf"]["max"]) == ("1.0", "inf")
     assert "error" not in by_name["inf"]
+    assert (by_name["at"]["min"], by_name["at"]["max"]) == (
+        "0001-01-01 00:00:00",
+        "9999-12-31 00:00:00",
+    )
+    assert "error" not in by_name["at"]
     assert by_name["id"] == {
         "column_name": "id",
         "column_type": "BIGINT",
@@ -582,9 +604,16 @@ async def test_peek_scopes_an_out_of_range_statistic_to_its_column(tmp_path) -> 
     columns["until"] = pa.array([date(2024, 1, 2), date(2024, 1, 3), None])
     pq.write_table(pa.table(columns), p)
     out = await duckquery.run_peek(p.as_uri(), "t.parquet")
-    assert [c["column_name"] for c in out["columns"]] == ["id", "inf", 'we"ird', "until", "ok"]
+    assert [c["column_name"] for c in out["columns"]] == list(columns)
     assert all("error" not in c for c in out["columns"])
-    assert [c["max"] for c in out["columns"]] == ["3", "inf", "2", "2024-01-03", "3.0"]
+    assert [c["max"] for c in out["columns"]] == [
+        "3",
+        "inf",
+        "2",
+        "2024-01-03",
+        "9999-12-31 00:00:00",
+        "3.0",
+    ]
 
 
 async def test_peek_profile_is_mapped_field_by_field() -> None:

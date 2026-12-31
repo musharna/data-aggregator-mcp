@@ -212,8 +212,9 @@ def test_peek_profiles_every_column_and_counts_every_row(table) -> None:
     for profile, values in zip(out["columns"], columns.values(), strict=True):
         nulls = sum(v is None for v in values)
         if "error" in profile:
-            # Only a DATE past what DuckDB's nanoseconds hold fails here, and the column in
-            # error keeps its name and type, with no statistic made up in its place.
+            # Only a DATE past what DuckDB's nanoseconds hold fails here (a timestamp of the
+            # same years does not: test_peek_scopes_an_out_of_range_statistic_to_its_column),
+            # and the column in error keeps its name and type, with no statistic made up.
             assert profile["column_type"] == "DATE"
             assert profile["error"].startswith("Conversion Error: Type INT32 with value ")
             assert {k: v for k, v in profile.items() if k not in _NAMED} == {
