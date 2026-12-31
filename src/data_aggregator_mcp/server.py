@@ -63,6 +63,7 @@ from data_aggregator_mcp import resources as resources_mod
 from data_aggregator_mcp import ro_crate as ro_crate_mod
 from data_aggregator_mcp import skills as skills_mod
 from data_aggregator_mcp import trust as trust_mod
+from data_aggregator_mcp._http import USER_AGENT
 from data_aggregator_mcp.errors import (
     DataAggregatorError,
     FetchNotSupportedError,
@@ -102,6 +103,16 @@ TOOLS: list[types.Tool] = tool_specs.TOOLS
 _SHARED_CLIENT: httpx.AsyncClient | None = None
 
 
+def _new_client() -> httpx.AsyncClient:
+    return httpx.AsyncClient(
+        follow_redirects=True,
+        headers={"User-Agent": USER_AGENT},
+        # Every hop is validated, redirects included: checking only the URL a caller
+        # hands us is defeated by a public URL that 302s into private space.
+        event_hooks={"request": [egress.enforce_on_request]},
+    )
+
+
 @contextlib.asynccontextmanager
 async def shared_http_client() -> AsyncGenerator[None]:
     """Install one HTTP client for the enclosing serve session (both transports).
@@ -112,12 +123,7 @@ async def shared_http_client() -> AsyncGenerator[None]:
     global _SHARED_CLIENT
     if _SHARED_CLIENT is not None:
         raise RuntimeError("shared_http_client is already active")
-    async with httpx.AsyncClient(
-        follow_redirects=True,
-        # Every hop is validated, redirects included: checking only the URL a caller
-        # hands us is defeated by a public URL that 302s into private space.
-        event_hooks={"request": [egress.enforce_on_request]},
-    ) as client:
+    async with _new_client() as client:
         _SHARED_CLIENT = client
         try:
             yield
@@ -132,12 +138,7 @@ async def _http_client() -> AsyncGenerator[httpx.AsyncClient]:
     if _SHARED_CLIENT is not None:
         yield _SHARED_CLIENT
         return
-    async with httpx.AsyncClient(
-        follow_redirects=True,
-        # Every hop is validated, redirects included: checking only the URL a caller
-        # hands us is defeated by a public URL that 302s into private space.
-        event_hooks={"request": [egress.enforce_on_request]},
-    ) as client:
+    async with _new_client() as client:
         yield client
 
 

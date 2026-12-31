@@ -4,9 +4,19 @@ from __future__ import annotations
 
 import os
 
+import httpx
 import pytest
 
-from data_aggregator_mcp import _ratelimit, egress, europepmc, massive, router, taxonomy, zenodo
+from data_aggregator_mcp import (
+    _http,
+    _ratelimit,
+    egress,
+    europepmc,
+    massive,
+    router,
+    taxonomy,
+    zenodo,
+)
 from tests._live_deadline import (  # noqa: F401 - registered by name: stop before the job limit
     pytest_runtest_protocol,
     pytest_sessionstart,
@@ -95,6 +105,22 @@ def _isolate_app_env(monkeypatch, tmp_path):
     # since its requests do reach NCBI.
     if os.environ.get("DATA_AGGREGATOR_MCP_LIVE") != "1":
         monkeypatch.setenv(_ratelimit.STATE_DIR_ENV, str(tmp_path))
+
+
+@pytest.fixture(autouse=True)
+def _live_clients_send_the_servers_name(monkeypatch):
+    """A live test asks its source as the server does, by name. Most open a client of their
+    own, which sent httpx's name: Zenodo refuses one version of that, so 22 of them failed
+    every night from 2026-12-21, on requests the server no longer sends."""
+    if os.environ.get("DATA_AGGREGATOR_MCP_LIVE") != "1":
+        return
+    real = httpx.AsyncClient.__init__
+
+    def init(self, *args, headers=None, **kwargs):
+        named = {"User-Agent": _http.USER_AGENT, **dict(headers or {})}
+        real(self, *args, headers=named, **kwargs)
+
+    monkeypatch.setattr(httpx.AsyncClient, "__init__", init)
 
 
 @pytest.fixture

@@ -42,6 +42,7 @@ from pathlib import Path
 import httpx
 
 from data_aggregator_mcp import router
+from data_aggregator_mcp._http import USER_AGENT
 from data_aggregator_mcp.models import SearchResult
 
 _FIXTURE = Path(__file__).with_name("eval_multi_query_fixture.json")
@@ -132,7 +133,9 @@ async def main() -> int:
     print(f"{'off':>6}  {'on':>6}  {'lift':>6}  query")
     print("-" * 72)
 
-    async with httpx.AsyncClient(follow_redirects=True) as client:
+    async with httpx.AsyncClient(
+        follow_redirects=True, headers={"User-Agent": USER_AGENT}
+    ) as client:
         for entry in queries:
             # One query's failure is that query's row: each is its own live measurement,
             # and the rest of the set is still worth reporting.

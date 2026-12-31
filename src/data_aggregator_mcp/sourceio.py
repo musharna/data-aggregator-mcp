@@ -41,6 +41,7 @@ from urllib.request import url2pathname
 import httpx
 
 from data_aggregator_mcp import egress
+from data_aggregator_mcp._http import USER_AGENT
 from data_aggregator_mcp.errors import (
     NotFoundError,
     OperateNotSupportedError,
@@ -55,7 +56,7 @@ SOURCE_BYTE_CEILING = 100_000_000
 _TIMEOUT_S = 30.0
 # The bytes as stored: under gzip transfer coding the declared length and every Range
 # offset would count compressed bytes, not the file's.
-_HEADERS = {"Accept-Encoding": "identity"}
+_HEADERS = {"Accept-Encoding": "identity", "User-Agent": USER_AGENT}
 # Named once: httpx upper-cases a method and header names are case-insensitive, so a
 # spelling inline would be an equivalent mutant at every use.
 _GET = "GET"
