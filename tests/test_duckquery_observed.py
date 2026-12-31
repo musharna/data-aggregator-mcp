@@ -292,12 +292,6 @@ async def test_every_value_reaches_the_caller_as_json() -> None:
     json.loads(json.dumps(out, allow_nan=False))
 
 
-# A struct whose two member names differ only in case: ``a`` holds the JSON value ``v`` as
-# type ``a``, ``A`` holds 1 as type ``A``. DuckDB's own struct syntax refuses such names
-# (and refuses them in a UNION outright); json_transform builds them.
-_CASE_TWINS = 'json_transform(\'{{"a": {v}, "A": 1}}\', \'{{"a": "{a}", "A": "{A}"}}\')'
-
-
 @pytest.mark.parametrize(
     ("expr", "wire"),
     [
@@ -323,53 +317,83 @@ _CASE_TWINS = 'json_transform(\'{{"a": {v}, "A": 1}}\', \'{{"a": "{a}", "A": "{A
         ("MAP {1: INTERVAL 1 DAY}", "MAP(INTEGER, VARCHAR)"),
         ("{'a': INTERVAL 1 DAY, 'b c': 1}", 'STRUCT(a VARCHAR, "b c" INTEGER)'),
         ("1::UNION(i INTEGER, d INTERVAL)", "UNION(i INTEGER, d VARCHAR)"),
-        ("(1, 2)", "STRUCT(INTEGER, INTEGER)"),
-        ("(1, DATE '2024-01-02')", "STRUCT(INTEGER, DATE)"),
-        # An unnamed struct has no names to rebuild it with: the whole value is text.
+        ("(1, 2)", "TUPLE(INTEGER, INTEGER)"),
+        ("(1, DATE '2024-01-02')", "TUPLE(INTEGER, DATE)"),
+        # A tuple has no member names to rebuild it with: the whole value is text.
         ("(1, INTERVAL 1 DAY)", "VARCHAR"),
-        # A struct whose names differ only in case is one name twice to DuckDB's binder,
-        # which casts it to no type at all: None, written by to_json, and so is anything
-        # holding one. Left as it is when nothing in it needs a cast.
-        (_CASE_TWINS.format(v='"1 day"', a="INTERVAL", A="INTEGER"), None),
-        ("[" + _CASE_TWINS.format(v='"1 day"', a="INTERVAL", A="INTEGER") + "]", None),
-        (
-            _CASE_TWINS.format(v='"2024-01-02"', a="DATE", A="INTEGER"),
-            "STRUCT(a DATE, A INTEGER)",
-        ),
-        (_CASE_TWINS.format(v="2", a="INTEGER", A="INTEGER"), "STRUCT(a INTEGER, A INTEGER)"),
     ],
 )
 def test_wire_type_casts_each_leaf_json_cannot_hold_and_keeps_the_shape(expr, wire) -> None:
     [t] = duckdb.sql(f"SELECT {expr}").types
     w = duckquery._wire_type(t)
-    assert (None if w is None else str(w)) == wire
+    assert str(w) == wire
     assert (w == t) is (str(t) == wire)
 
 
-async def test_a_struct_whose_member_names_differ_only_in_case_is_answered() -> None:
-    """The rebuilt type of a struct with members ``a`` and ``A`` was refused by DuckDB's
-    binder ("Duplicate STRUCT type argument name"), which compares names without case,
-    so one such column failed the whole call (review of #433); a cast to VARCHAR is
-    refused too. Such a struct, and a list of them, is now written as DuckDB's JSON text
-    for it; one that needs no cast, and one whose names are distinct, keep their shape."""
-    spanned = _CASE_TWINS.format(v='"1 day"', a="INTERVAL", A="INTEGER")
-    dated = _CASE_TWINS.format(v='"2024-01-02"', a="DATE", A="INTEGER")
-    plain = _CASE_TWINS.format(v="2", a="INTEGER", A="INTEGER")
-    query = (
-        f"SELECT {spanned} AS spanned, [{spanned}] AS listed, {plain} AS plain, "
-        f"{dated} AS dated, {{'a': INTERVAL 1 DAY, 'b': 1}} AS distinct_names"
+async def test_a_struct_whose_member_names_differ_only_in_case_does_not_reach_a_cast(
+    tmp_path,
+) -> None:
+    """DuckDB casts a struct with members ``a`` and ``A`` to no type, so one such column
+    failed the whole call (review of #433). DuckDB 2 no longer builds one: a Parquet
+    file's second member is renamed, a struct in a list included, and every SQL form that
+    names members refuses, the JSON ones that built them in DuckDB 1 too. If one answers
+    here again, ``_wire_type`` needs a form for it."""
+    import pyarrow as pa
+    import pyarrow.parquet as pq
+
+    twins = pa.struct([("a", pa.duration("us")), ("A", pa.int32())])
+    p = tmp_path / "t.parquet"
+    row = {"a": 1, "A": 2}
+    columns = {"s": pa.array([row], type=twins), "l": pa.array([[row]], type=pa.list_(twins))}
+    pq.write_table(pa.table(columns), p)
+    out = await duckquery.run_head(p.as_uri(), "t.parquet", n=1, columns=None)
+    assert list(out["rows"][0]["s"]) == list(out["rows"][0]["l"][0]) == ["a", "A_1"]
+    from_json = """('{"a": 1, "NAME": 2}', '{"a": "INTEGER", "NAME": "INTEGER"}')"""
+    for form in (
+        f"json_transform{from_json}",
+        f"json_transform_strict{from_json}",
+        f"from_json{from_json}",
+        f"[from_json{from_json}][1]",
+        """'{"a": 1, "NAME": 2}'::JSON::STRUCT(a INTEGER, NAME INTEGER)""",
+        "(1, 2)::STRUCT(a INTEGER, NAME INTEGER)",
+        "{'a': 1, 'NAME': 2}",
+        "struct_pack(a := 1, NAME := 2)",
+        "struct_insert({'a': 1}, NAME := 2)",
+        "struct_concat({'a': 1}, {'NAME': 2})",
+    ):
+        # Positive control: the same form with names that differ is answered.
+        query = f"SELECT {form.replace('NAME', 'b')} AS s"
+        out = await duckquery.run_sql(PARQUET_URL, "sample.parquet", query)
+        assert out["rows"] == [{"s": {"a": 1, "b": 2}}]
+        query = f"SELECT {form.replace('NAME', 'A')} AS s"
+        with pytest.raises(duckdb.ProgrammingError, match="(?i)duplicate"):
+            await duckquery.run_sql(PARQUET_URL, "sample.parquet", query)
+
+
+async def test_a_query_cannot_change_the_table_it_reads(tmp_path) -> None:
+    """DuckDB 2 takes INSERT, UPDATE, DELETE and COPY inside a WITH and calls the whole a
+    SELECT statement, so the statement check passes it: a query answered from rows it had
+    just written, not from the file's. The transaction it runs in is read-only."""
+    target = tmp_path / "out.csv"
+    for change in (
+        "INSERT INTO data VALUES (9, 'new', 1.5) RETURNING id",
+        "UPDATE data SET id = 9 RETURNING id",
+        "DELETE FROM data RETURNING id",
+    ):
+        with pytest.raises(duckdb.TransactionException, match="read-only mode"):
+            await duckquery.run_sql(
+                PARQUET_URL, "sample.parquet", f"WITH t AS ({change}) SELECT * FROM t"
+            )
+    with pytest.raises(duckdb.PermissionException):
+        await duckquery.run_sql(
+            PARQUET_URL, "sample.parquet", f"WITH t AS (COPY data TO '{target}') SELECT * FROM t"
+        )
+    assert not target.exists()
+    # Positive control: a WITH that only reads is answered.
+    out = await duckquery.run_sql(
+        PARQUET_URL, "sample.parquet", "WITH t AS (SELECT id FROM data) SELECT count(*) AS n FROM t"
     )
-    out = await duckquery.run_sql(PARQUET_URL, "sample.parquet", query)
-    assert out["rows"] == [
-        {
-            "spanned": '{"a":"1 day","A":1}',
-            "listed": '[{"a":"1 day","A":1}]',
-            "plain": {"a": 2, "A": 1},
-            "dated": {"a": "2024-01-02", "A": 1},
-            "distinct_names": {"a": "1 day", "b": 1},
-        }
-    ]
-    json.loads(json.dumps(out, allow_nan=False))
+    assert out["rows"] == [{"n": 3}]
 
 
 async def test_a_union_an_array_and_an_unnamed_struct_reach_the_caller_as_json() -> None:
@@ -515,11 +539,15 @@ async def test_a_local_source_path_with_a_quote_stays_inside_the_sql_string(tmp_
 
 
 async def test_peek_scopes_an_out_of_range_statistic_to_its_column(tmp_path) -> None:
-    """DuckDB's SUMMARIZE fails as a whole when one column's standard deviation is out
-    of range, as it is for any column holding an infinity (``log(0)``, a CSV ``inf``) or
-    values whose squares overflow a DOUBLE: one such column failed the peek of every
-    column. That column now carries the error in place of its statistics, and every
-    other column is profiled as before; a column named with a quote is summarized too."""
+    """DuckDB's SUMMARIZE fails as a whole when it cannot compute one column's statistic,
+    as for a DECIMAL(38) column whose sum overflows or a DATE column holding 9999-12-31, a
+    common "no end date": one such column failed the peek of every column. That column
+    now carries the error in place of its statistics, and every other column is profiled
+    as before, an infinity and a timestamp in year 1 or 9999 included; a column named with
+    a quote is summarized too."""
+    from datetime import date, datetime
+    from decimal import Decimal
+
     import pyarrow as pa
     import pyarrow.parquet as pq
 
@@ -527,22 +555,34 @@ async def test_peek_scopes_an_out_of_range_statistic_to_its_column(tmp_path) -> 
     columns = {
         "id": pa.array([1, 2, 3], type=pa.int64()),
         "inf": pa.array([float("inf"), 1.0, None], type=pa.float64()),
-        'we"ird': pa.array([0.0, 1.9e154, 0.0], type=pa.float64()),
+        'we"ird': pa.array([Decimal("9" * 38), Decimal(1), None], type=pa.decimal128(38, 0)),
+        "until": pa.array([date(2024, 1, 2), date(9999, 12, 31), None]),
+        "at": pa.array([datetime(1, 1, 1), datetime(9999, 12, 31), None], type=pa.timestamp("us")),
         "ok": pa.array([1.0, 2.0, 3.0], type=pa.float64()),
     }
     pq.write_table(pa.table(columns), p)
     out = await duckquery.run_peek(p.as_uri(), "t.parquet")
     assert out["row_count"] == 3
     by_name = {c["column_name"]: c for c in out["columns"]}
-    assert list(by_name) == ["id", "inf", 'we"ird', "ok"]
+    assert list(by_name) == ["id", "inf", 'we"ird', "until", "at", "ok"]
     stats = ("null_percentage", "approx_unique", "min", "max", "avg", "std", "q25", "q50", "q75")
-    for name in ("inf", 'we"ird'):
+    for name, type_, error in (
+        ('we"ird', "DECIMAL(38,0)", "Out of Range Error: Overflow in SUM of DECIMAL"),
+        ("until", "DATE", "Conversion Error: Type INT32 with value 9999-12-31 can't be cast"),
+    ):
+        assert by_name[name].pop("error").startswith(error)
         assert by_name[name] == {
             "column_name": name,
-            "column_type": "DOUBLE",
+            "column_type": type_,
             **dict.fromkeys(stats),
-            "error": "Out of Range Error: STDDEV_SAMP is out of range!",
         }
+    assert (by_name["inf"]["min"], by_name["inf"]["max"]) == ("1.0", "inf")
+    assert "error" not in by_name["inf"]
+    assert (by_name["at"]["min"], by_name["at"]["max"]) == (
+        "0001-01-01 00:00:00",
+        "9999-12-31 00:00:00",
+    )
+    assert "error" not in by_name["at"]
     assert by_name["id"] == {
         "column_name": "id",
         "column_type": "BIGINT",
@@ -560,13 +600,20 @@ async def test_peek_scopes_an_out_of_range_statistic_to_its_column(tmp_path) -> 
     assert "error" not in by_name["ok"]
     # Positive control: the same file with every value in range is profiled whole, by
     # the one SUMMARIZE, with no column in error.
-    columns["inf"] = pa.array([4.0, 1.0, None], type=pa.float64())
-    columns['we"ird'] = pa.array([0.0, 1.5, 0.0], type=pa.float64())
+    columns['we"ird'] = pa.array([Decimal(2), Decimal(1), None], type=pa.decimal128(38, 0))
+    columns["until"] = pa.array([date(2024, 1, 2), date(2024, 1, 3), None])
     pq.write_table(pa.table(columns), p)
     out = await duckquery.run_peek(p.as_uri(), "t.parquet")
-    assert [c["column_name"] for c in out["columns"]] == ["id", "inf", 'we"ird', "ok"]
+    assert [c["column_name"] for c in out["columns"]] == list(columns)
     assert all("error" not in c for c in out["columns"])
-    assert [c["max"] for c in out["columns"]] == ["3", "4.0", "1.5", "3.0"]
+    assert [c["max"] for c in out["columns"]] == [
+        "3",
+        "inf",
+        "2",
+        "2024-01-03",
+        "9999-12-31 00:00:00",
+        "3.0",
+    ]
 
 
 async def test_peek_profile_is_mapped_field_by_field() -> None:
@@ -837,7 +884,8 @@ async def test_a_limit_reached_before_the_connection_opens_still_stops_it() -> N
 
 
 # 3000**3 joined rows: many times the 2 s limit (the old code ran it to the end, ~15 s).
-_ENDLESS = "SELECT count(*) FROM data a, data b, data c WHERE a.i + b.i + c.i = -1"
+# hash(): DuckDB 2 answers a filter its column statistics rule out without a scan.
+_ENDLESS = "SELECT count(*) FROM data a, data b, data c WHERE hash(a.i, b.i, c.i) = 0"
 
 
 async def test_a_query_past_the_wall_clock_limit_is_interrupted(
@@ -901,7 +949,7 @@ async def test_live_a_query_past_the_wall_clock_limit_is_interrupted(worker, mon
         await worker.wait_for_end()
         monkeypatch.setattr(operate, "WALL_TIMEOUT_S", 3.0)
         endless = (
-            "FROM data a, data b, data c SELECT count(*) WHERE a.label + b.label + c.label = -1"
+            "FROM data a, data b, data c SELECT count(*) WHERE hash(a.label, b.label, c.label) = 0"
         )
         with pytest.raises(OperateNotSupportedError, match=r"exceeded 3\.0s wall-clock limit$"):
             await operate.run(c, "hf:live", "sql", query=endless)

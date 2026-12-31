@@ -1150,6 +1150,14 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Security
 
+- **The `operate` extra now requires DuckDB 2.0.1 or later.** DuckDB reads the file for
+  `head`, `sql` and `peek`, and earlier versions bundle a Brotli decoder open to
+  CVE-2026-111497, which a crafted Parquet file could reach. DuckDB 2 also takes INSERT,
+  UPDATE and DELETE inside a `WITH`; `sql` refuses them, as it did before. Two answers
+  change: the type of a value like `(1, 2)` reads `TUPLE(...)`, not `STRUCT(...)`, and
+  `peek` profiles a column holding an infinity. Until DuckDB 2.1, `peek` gives an error
+  instead of statistics for a DATE column with a day before 1677-09-22 or after
+  2262-04-11; the other columns are profiled.
 - The lock file now pins pyarrow 26.0.1 (CVE-2026-111497, an out-of-bounds write when
   decompressing Brotli data; pyarrow comes with the `operate` extra). An install from PyPI
   resolves its own version within the declared range.
