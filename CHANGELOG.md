@@ -6,6 +6,8 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.77.0] - 2026-12-31
+
 ### Added
 
 - **A `find-datasets` Agent Skill, served over MCP.** Clients that support the
@@ -54,7 +56,7 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **Zenodo answers again when httpx 0.28.1 is installed.** Since 2026-12-21 Zenodo
   refuses requests named `python-httpx/0.28.1` with HTTP 403, and the server sent httpx's
   own name, so search, resolve, `fetch` and `operate` failed there. Every request now
-  names this server, its version and its repository; it holds nothing about you.
+  names this server, its version and its repository; the name holds nothing about you.
 - **A refused PubMed or taxonomy fetch no longer shows your NCBI API key.** NCBI
   repeats the key when it rejects it, and `efetch` errors carried that text into the
   log, a PubMed record's `errors` and the tool's reply. The key is now
@@ -368,12 +370,12 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   limit. Neighbouring columns are now read together: 3 for the same file, and still
   only the row groups the rows lie in. The short gaps some writers leave between
   columns are read too, and count toward the operate ceiling.
-- **`operate` peek profiles a file with an infinity in a numeric column.** DuckDB
-  fails a whole `SUMMARIZE` when one column's standard deviation is out of range,
-  as it is for any DOUBLE column holding `inf` or values whose squares overflow, so
-  one such column failed the peek of every column. That column now carries DuckDB's
-  message in a new `error` field, its statistics `null`; every other column is
-  profiled as before, and a file with no such column is answered exactly as before.
+- **`operate` peek profiles a file with a column DuckDB cannot summarize.** DuckDB
+  fails a whole `SUMMARIZE` when it cannot compute one column's statistic, as for a
+  DECIMAL(38) column whose sum overflows, so one such column failed the peek of every
+  column. That column now carries DuckDB's message in a new `error` field, its
+  statistics `null`; every other column is profiled as before. A numeric column holding
+  an infinity, which failed the same way, is profiled.
 - **Search no longer drops hits whose identity link names no DOI.** A DataCite
   record whose `IsVersionOf` or `IsIdenticalTo` relation held a blank identifier
   or a bare resolver URL (`https://doi.org/`) was keyed as the deposit `doi:`, so
