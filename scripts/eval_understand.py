@@ -43,6 +43,7 @@ from pathlib import Path
 import httpx
 
 from data_aggregator_mcp import router, sources
+from data_aggregator_mcp._http import USER_AGENT
 from data_aggregator_mcp.models import SearchResult
 
 _FIXTURE = Path(__file__).with_name("eval_understand_fixture.json")
@@ -136,7 +137,9 @@ async def main() -> int:
     print(f"{'off':>6}  {'on':>6}  {'lift':>6}  query")
     print("-" * 72)
 
-    async with httpx.AsyncClient(follow_redirects=True) as client:
+    async with httpx.AsyncClient(
+        follow_redirects=True, headers={"User-Agent": USER_AGENT}
+    ) as client:
         for n, q in enumerate(queries, 1):
             problem = _entry_problem(q)
             if problem is not None:

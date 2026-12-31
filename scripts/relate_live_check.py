@@ -5,6 +5,7 @@ import sys
 import httpx
 
 from data_aggregator_mcp import router
+from data_aggregator_mcp._http import USER_AGENT
 
 # Discover live: search omics for a topic, resolve the top hits, and relate them. We
 # look for a GEO/SRA pair that shares a BioProject accession OR a record that links to
@@ -26,7 +27,9 @@ async def main() -> int:
     if os.environ.get("DATA_AGGREGATOR_MCP_LIVE") != "1":
         print("SKIP: set DATA_AGGREGATOR_MCP_LIVE=1 to run the live check.")
         return 0
-    async with httpx.AsyncClient(follow_redirects=True) as client:
+    async with httpx.AsyncClient(
+        follow_redirects=True, headers={"User-Agent": USER_AGENT}
+    ) as client:
         res = await router.search_page(client, query="RNA-seq", size=10, sources=["omics"])
         ids = [r.id for r in res.results][:6]
         print("candidate ids:", ids)
