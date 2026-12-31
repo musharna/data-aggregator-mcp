@@ -212,10 +212,10 @@ def test_peek_profiles_every_column_and_counts_every_row(table) -> None:
     for profile, values in zip(out["columns"], columns.values(), strict=True):
         nulls = sum(v is None for v in values)
         if "error" in profile:
-            # Only a DOUBLE's standard deviation goes out of range here, and the column
-            # in error keeps its name and type, with no statistic made up in its place.
-            assert profile["column_type"] == "DOUBLE"
-            assert profile["error"] == "Out of Range Error: STDDEV_SAMP is out of range!"
+            # Only a DATE past what DuckDB's nanoseconds hold fails here, and the column in
+            # error keeps its name and type, with no statistic made up in its place.
+            assert profile["column_type"] == "DATE"
+            assert profile["error"].startswith("Conversion Error: Type INT32 with value ")
             assert {k: v for k, v in profile.items() if k not in _NAMED} == {
                 **dict.fromkeys(duckquery._PROFILE_STATS),
                 "error": profile["error"],

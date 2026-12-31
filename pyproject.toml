@@ -69,7 +69,7 @@ dev = [
     "roc-validator>=0.12",
 ]
 operate = [
-    "duckdb>=1.1",
+    "duckdb>=2.0.1",  # earlier ones bundle a Brotli decoder open to CVE-2026-111497
     "pyarrow>=17",
     "fsspec>=2024.6",
     "aiohttp>=3.9",
