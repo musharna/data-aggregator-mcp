@@ -8,6 +8,17 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **Most Dataverse sites are now recognized, so `resolve` lists their files.** A site was
+  known only by a DataCite client named for Dataverse or its consortium (`gdcc`), and most
+  sites register under their institution: Borealis, DaRUS, bonndata, GEUS and some 100
+  more, about 2.0 million of the 3.1 million Dataverse records at DataCite. Their records
+  carried the raw client id as `source` (`ocul.spdv`) and resolved with no files and no
+  warning, and `fetch` refused them. They are now told by their landing page. When such a
+  site does not answer, `resolve` now fails, as it does for other Dataverse records.
+- **A Dataverse that is strict about capitals in a DOI finds its record.** DataCite gives
+  every DOI in lowercase, and 18 of the 75 clients whose site answered (the University of
+  Chile, already recognized, among them) know it only as first written. The DOI is now
+  asked for as the record's landing page spells it.
 - **A Dataverse site that blocks this server is named, not quoted.** Since 2026-12-23
   Harvard Dataverse answers some networks, GitHub's runners among them, with an HTML
   "403 Forbidden" page, and `resolve` showed that page as the error. It now says
