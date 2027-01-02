@@ -6,6 +6,14 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+
+- **A Dataverse site that blocks this server is named, not quoted.** Since 2026-12-23
+  Harvard Dataverse answers some networks, GitHub's runners among them, with an HTML
+  "403 Forbidden" page, and `resolve` showed that page as the error. It now says
+  "refused this client" and names the site. Harvard's datasets still cannot be listed
+  from a blocked network.
+
 ## [0.77.0] - 2026-12-31
 
 ### Added
