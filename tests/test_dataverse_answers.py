@@ -384,6 +384,45 @@ async def test_a_block_page_is_a_refusal_naming_the_installation(routes, service
     assert err.value.down is False
 
 
+_LOWER, _SPELLED = "10.22008/fk2/u1ayhj", "10.22008/FK2/U1AYHJ"
+
+
+@pytest.mark.parametrize(
+    ("doi", "landing", "asked"),
+    [
+        # The landing page's spelling, plain or percent-encoded, whatever the caller's
+        (_LOWER, f"citation?persistentId=doi:{_SPELLED}", _SPELLED),
+        (_LOWER, "citation?v=1&persistentId=doi%3A10.22008%2FFK2%2FU1AYHJ", _SPELLED),
+        ("10.22008/FK2/u1ayhj", f"citation?persistentId=doi:{_SPELLED}", _SPELLED),
+        # Controls: a page that names another record, or none, does not change what is asked
+        (_LOWER, "citation?persistentId=doi:10.22008/FK2/OTHER", _LOWER),
+        (_LOWER, "citation?persistentId=perma:FK2.U1AYHJ", _LOWER),
+        (_LOWER, "dataverse/geus", _LOWER),
+    ],
+)
+async def test_the_doi_is_asked_for_as_its_landing_page_spells_it(doi, landing, asked):
+    """DataCite lowercases a DOI, and an older Dataverse looks it up by exact spelling:
+    GEUS, Liège, CUHK and 15 more answered 404 to the lowercase one (2027-01-02)."""
+    sent: list[httpx.Request] = []
+    routes = {_DATASETS: (404, _NO_DATASET), _FILES: (200, _FILE_ANSWER)}
+    async with _serving(routes, sent) as c:
+        assert await dataverse.files(c, doi, landing_url=f"https://dv.example/{landing}")
+    assert [(r.url.path, r.url.params["persistentId"]) for r in sent] == [
+        (_DATASETS, f"doi:{asked}"),
+        (_FILES, f"doi:{asked}"),
+    ]
+
+
+async def test_a_malformed_landing_page_leaves_the_doi_as_given():
+    sent: list[httpx.Request] = []
+    async with _serving({_DATASETS: (200, _dataset(_README))}, sent) as c:
+        got = await dataverse.files(
+            c, "10.7910/dvn/x", landing_url="https://[::1/citation?persistentId=doi:10.7910/DVN/X"
+        )
+    assert [f.name for f in got] == ["README.txt"]
+    assert [str(r.url.params["persistentId"]) for r in sent] == ["doi:10.7910/dvn/x"]
+
+
 async def test_a_404_page_is_a_missing_doi_not_a_refusal():
     """DataverseNO answers a DOI it does not hold with an HTML page, as a gateway does."""
     page = _BLOCK_PAGE.replace("403 Forbidden", "404 Not Found")

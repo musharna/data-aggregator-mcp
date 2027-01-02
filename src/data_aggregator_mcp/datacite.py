@@ -123,12 +123,27 @@ _FIGSHARE_PAGE = re.compile(
 )
 
 
+# A Dataverse installation's landing page, on any host: ``/citation``, ``/dataset.xhtml`` or
+# ``/file.xhtml`` with the DOI as ``persistentId``. An installation mints its DOIs under its
+# institution's client (``ocul.spdv`` is Borealis, ``tib.ubs`` both DaRUS and Stuttgart's
+# thesis server): 111 clients ``_SOURCE_RULES`` does not name, some 2.0 million records,
+# had this shape, and 15 that it does, 1.05 million (2027-01-02).
+_DATAVERSE_PAGE = re.compile(
+    r"^https?://[^/\s]+/+(?:citation|dataset\.xhtml|file\.xhtml)\?persistentId="
+)
+
+# landing-page shape → friendly source name, for a client ``_SOURCE_RULES`` does not name.
+_PAGE_RULES = ((_FIGSHARE_PAGE, "figshare"), (_DATAVERSE_PAGE, "dataverse"))
+
+
 def _source_for(client_id: str, landing: str | None) -> str:
     """The repository holding the record: by its DataCite client, else, for a client no
-    rule names, Figshare when its landing page is a Figshare portal's."""
+    rule names, by the shape of its landing page."""
     source = _source_for_client(client_id)
-    if source == client_id and landing and _FIGSHARE_PAGE.match(landing):
-        return "figshare"
+    if source == client_id and landing:
+        for page, name in _PAGE_RULES:
+            if page.match(landing):
+                return name
     return source
 
 

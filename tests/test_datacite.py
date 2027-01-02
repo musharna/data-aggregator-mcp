@@ -108,6 +108,48 @@ def test_a_figshare_portal_page_names_figshare_for_a_client_no_rule_names(
     assert datacite._normalize(item).source == source
 
 
+@pytest.mark.parametrize(
+    ("client_id", "url", "source"),
+    [
+        # Dataverse sites under clients not named for it (DataCite, 2027-01-02)
+        (
+            "ocul.spdv",
+            "https://borealisdata.ca/citation?persistentId=doi:10.5683/SP3/AAQUUG",
+            "dataverse",
+        ),
+        (
+            "tib.ubs",
+            "https://darus.uni-stuttgart.de/file.xhtml?persistentId=doi:10.18419/darus-458/6",
+            "dataverse",
+        ),
+        (
+            "coss.bigdata",
+            "https://snu.dataverse.ac.kr/dataset.xhtml?persistentId=doi:10.22711/IDR/922",
+            "dataverse",
+        ),
+        (
+            "ubcs.xftqdr",
+            "https://dataverse.dipc.org//citation?persistentId=doi:10.82518/SWXNVR",
+            "dataverse",
+        ),
+        # Positive controls: other pages of those clients and of other repositories, and a
+        # client a rule names
+        ("tib.ubs", "https://elib.uni-stuttgart.de/handle/11682/11044", "tib.ubs"),
+        ("x.y", "https://example.org/view?next=/citation?persistentId=doi:10.1/x", "x.y"),
+        ("x.y", "https://example.org/citation?id=10.1/x", "x.y"),
+        ("dryad.dryad", "https://datadryad.org/citation?persistentId=doi:10.1/x", "dryad"),
+        ("ocul.spdv", None, "ocul.spdv"),
+    ],
+)
+def test_a_dataverse_page_names_dataverse_for_a_client_no_rule_names(
+    client_id: str, url: str | None, source: str
+) -> None:
+    item = _item()
+    item["relationships"]["client"]["data"]["id"] = client_id
+    item["attributes"]["url"] = url
+    assert datacite._normalize(item).source == source
+
+
 def test_source_for_client_maps_gdcc_to_dataverse() -> None:
     from data_aggregator_mcp.datacite import _source_for_client
 
@@ -668,6 +710,20 @@ async def test_live_resolve_another_dataverse_doi_attaches_files() -> None:
         r = await datacite.resolve(client, "datacite:10.21950/5SCIIO")
     assert r.source == "dataverse"
     assert r.files
+
+
+@live_only
+async def test_live_dataverse_sites_under_other_clients_list_their_files() -> None:
+    async with httpx.AsyncClient(follow_redirects=True) as client:
+        borealis = await datacite.resolve(client, "10.5683/SP3/AAQUUG")
+        darus = await datacite.resolve(client, "10.18419/DARUS-458")
+        # GEUS knows its DOI only as 10.22008/FK2/U1AYHJ; DataCite gives it in lowercase.
+        geus = await datacite.resolve(client, "10.22008/fk2/u1ayhj")
+        # Positive control: another record of DaRUS's client, not held in a Dataverse.
+        elib = await datacite.resolve(client, "10.18419/opus-20593")
+    assert (borealis.source, darus.source, geus.source) == ("dataverse",) * 3
+    assert borealis.files and darus.files and geus.files
+    assert (elib.source, elib.files) == ("tib.ubs", [])
 
 
 async def test_resolve_zenodo_doi_skips_datacite_and_goes_straight_to_zenodo(

@@ -1,6 +1,7 @@
 """Dataverse file-manifest resolver — the record's OWN Dataverse installation.
 
-Native API: GET <base>/api/datasets/:persistentId/?persistentId=doi:<doi> →
+Native API: GET <base>/api/datasets/:persistentId/?persistentId=doi:<doi> (the DOI as the
+record's landing page spells it: ``_persistent_id``) →
 data.latestVersion.files[] (an anonymous caller gets the latest RELEASED version; a
 deaccessioned dataset answers with no ``latestVersion``). Dataverse also mints a DOI for
 each file, which the dataset endpoint answers with 404; GET
@@ -25,7 +26,7 @@ import os
 from collections.abc import Mapping
 from datetime import date
 from typing import Any
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlsplit
 
 import httpx
 
@@ -101,6 +102,21 @@ def _base_url(doi: str, landing_url: str | None) -> str | None:
     if doi.startswith(_HARVARD_DOI_PREFIX):  # digits, "." and "/": no case to fold
         return DEFAULT_BASE_URL
     return None
+
+
+def _persistent_id(doi: str, landing_url: str | None) -> str:
+    """The ``persistentId`` to ask for: as the record's landing page spells it, when that
+    is this DOI, else ``doi:<doi>``. DataCite lowercases every DOI, and an older Dataverse
+    looks one up by its exact spelling: of 75 DataCite clients whose installation answered
+    on 2027-01-02, 18 had no record of the lowercase DOI and held the landing page's."""
+    asked = f"doi:{doi}"
+    if landing_url is None:
+        return asked
+    try:
+        spelled = parse_qs(urlsplit(landing_url).query).get("persistentId", [])
+    except ValueError:  # malformed; `_base_url` has logged it
+        return asked
+    return next((s for s in spelled if s.lower() == asked.lower()), asked)
 
 
 def _opt(value: object, kind: type) -> bool:
@@ -222,7 +238,7 @@ async def files(
             doi,
         )
         return []
-    params = {"persistentId": f"doi:{doi}"}
+    params = {"persistentId": _persistent_id(doi, landing_url)}
     body = await _http.request_json(
         client,
         _GET,
