@@ -8,6 +8,9 @@ import pytest
 from data_aggregator_mcp import dataverse
 
 LIVE = os.environ.get("DATA_AGGREGATOR_MCP_LIVE") == "1"
+# The live tests ask DaRUS (Stuttgart): Harvard has refused GitHub's runners since
+# 2026-12-23. `test_live_resolve_dataverse_doi_attaches_files` still asks Harvard.
+_DARUS = "https://darus.uni-stuttgart.de/dataset.xhtml"
 live_only = pytest.mark.skipif(not LIVE, reason="set DATA_AGGREGATOR_MCP_LIVE=1 to run")
 
 _DATASET = {
@@ -100,7 +103,7 @@ async def test_dataverse_malformed_body_raises_upstream(httpx_mock, monkeypatch)
 @live_only
 async def test_live_dataverse_files_have_md5() -> None:
     async with httpx.AsyncClient(follow_redirects=True, timeout=60) as client:
-        files = await dataverse.files(client, "10.7910/DVN/TJCLKP")
+        files = await dataverse.files(client, "10.18419/DARUS-458", landing_url=_DARUS)
     assert files
     assert all(f.checksum and f.checksum.startswith("md5:") for f in files)
 
@@ -170,8 +173,8 @@ async def test_live_ingested_file_md5_matches_the_bytes_at_its_url() -> None:
     import hashlib
 
     async with httpx.AsyncClient(follow_redirects=True, timeout=60) as client:
-        files = await dataverse.files(client, "10.7910/DVN/GSRD3R")
-        f = next(f for f in files if f.name == "Soil properties.xlsx")
+        files = await dataverse.files(client, "10.18419/DARUS-458", landing_url=_DARUS)
+        f = next(f for f in files if f.name == "APAP.csv")  # served by default as APAP.tab
         body = (await client.get(f.url)).content
     assert len(body) == f.size
     assert f.checksum == f"md5:{hashlib.md5(body).hexdigest()}"  # nosec B324 - md5 is the upstream's checksum algorithm, compared not trusted

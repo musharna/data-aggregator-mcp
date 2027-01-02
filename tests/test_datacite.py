@@ -660,6 +660,16 @@ async def test_live_resolve_dataverse_doi_attaches_files() -> None:
     assert r.files
 
 
+@live_only
+async def test_live_resolve_another_dataverse_doi_attaches_files() -> None:
+    # The same fan-out on e-cienciaDatos (gdcc.consorcio): Harvard has refused GitHub's
+    # runners since 2026-12-23.
+    async with httpx.AsyncClient(follow_redirects=True) as client:
+        r = await datacite.resolve(client, "datacite:10.21950/5SCIIO")
+    assert r.source == "dataverse"
+    assert r.files
+
+
 async def test_resolve_zenodo_doi_skips_datacite_and_goes_straight_to_zenodo(
     httpx_mock: HTTPXMock,
 ) -> None:

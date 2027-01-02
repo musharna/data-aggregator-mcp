@@ -163,6 +163,15 @@ def _check_file(body: dict) -> None:
         raise _http.UpstreamEnvelopeError(f"no Dataverse file in {body!r:.200}")
 
 
+def _refused(resp: httpx.Response) -> bool | str:
+    """A 403 from a gateway in front of the installation, not from Dataverse, whose own
+    errors are JSON objects. Harvard's has sent GitHub's runners an HTML page for every
+    DOI since 2026-12-23."""
+    if resp.status_code != 403 or resp.text.startswith("{"):
+        return False
+    return f"{resp.url.host} answered with a block page, not from its Dataverse API"
+
+
 def _downloadable(f: dict[str, Any]) -> bool:
     """False for a restricted file, a file under an embargo that has not ended, and a
     file past its retention period: Dataverse answers their download with 403
@@ -223,6 +232,7 @@ async def files(
         expect=dict,
         check=_check_dataset,
         not_found_returns=None,
+        refused=_refused,
     )
     if body is not None:
         listed = (body["data"].get("latestVersion") or {}).get("files") or []
@@ -238,6 +248,7 @@ async def files(
             expect=dict,
             check=_check_file,
             not_found_returns=None,
+            refused=_refused,
         )
         if body is None:
             logger.warning(

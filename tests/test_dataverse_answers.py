@@ -42,6 +42,10 @@ live_only = pytest.mark.skipif(not LIVE, reason="set DATA_AGGREGATOR_MCP_LIVE=1 
 
 _H = "https://dataverse.harvard.edu"
 _DL = f"{_H}/api/access/datafile"
+# The live tests ask these two, which answered all five GitHub runners that asked on
+# 2027-01-02. Harvard, DataverseNO, KU Leuven and Jülich answered none or one of the five.
+_DARUS = "https://darus.uni-stuttgart.de"
+_BOREALIS = "https://borealisdata.ca"
 
 
 @pytest.fixture(autouse=True)
@@ -340,6 +344,53 @@ async def test_a_sha1_checksum_is_listed_as_sha1():
     ]
 
 
+# Harvard's answer to GitHub's runners, from the nightly log of 2027-01-01.
+_BLOCK_PAGE = (
+    "<html>\n<head><title>403 Forbidden</title></head>\n<body>\n"
+    "<center><h1>403 Forbidden</h1></center>\n</body>\n</html>"
+)
+
+
+@pytest.mark.parametrize(
+    ("routes", "service", "asked"),
+    [
+        ({_DATASETS: (403, _BLOCK_PAGE)}, "Dataverse dataset", [_DATASETS]),
+        (
+            {_DATASETS: (404, _NO_DATASET), _FILES: (403, _BLOCK_PAGE)},
+            "Dataverse file",
+            [_DATASETS, _FILES],
+        ),
+    ],
+    ids=["dataset", "file"],
+)
+async def test_a_block_page_is_a_refusal_naming_the_installation(routes, service, asked):
+    """A 403 page from the gateway in front of an installation says nothing about the
+    DOI: it is that host refusing this client, asked once and reported as down."""
+    sent: list[httpx.Request] = []
+    async with _serving(routes, sent) as c:
+        with pytest.raises(UpstreamUnavailableError) as err:
+            await dataverse.files(c, "10.7910/DVN/BQFSOS/LVIXTT")
+    assert str(err.value) == (
+        f"[UpstreamUnavailableError] {service} refused this client (HTTP 403): "
+        "dataverse.harvard.edu answered with a block page, not from its Dataverse API"
+    )
+    assert err.value.down is True
+    assert [r.url.path for r in sent] == asked
+    # Negative control: Dataverse's own 403 is an answer to the request, not an outage.
+    own_403 = {**routes, asked[-1]: (403, {"status": "ERROR", "message": "no"})}
+    async with _serving(own_403, []) as c:
+        with pytest.raises(UpstreamUnavailableError, match=f"{service} → HTTP 403: ") as err:
+            await dataverse.files(c, "10.7910/DVN/BQFSOS/LVIXTT")
+    assert err.value.down is False
+
+
+async def test_a_404_page_is_a_missing_doi_not_a_refusal():
+    """DataverseNO answers a DOI it does not hold with an HTML page, as a gateway does."""
+    page = _BLOCK_PAGE.replace("403 Forbidden", "404 Not Found")
+    async with _serving({_DATASETS: (404, page), _FILES: (404, page)}, []) as c:
+        assert await dataverse.files(c, "10.18710/X", landing_url="https://dataverse.no/") == []
+
+
 _DATASET_BROKEN = (
     r"^\[UpstreamUnavailableError\] Dataverse dataset returned an unparseable 200 body "
     r"after 3 tries: UpstreamEnvelopeError\([\"']no Dataverse dataset in "
@@ -524,31 +575,39 @@ async def test_live_a_file_doi_lists_its_file():
     async with httpx.AsyncClient(follow_redirects=True, timeout=60) as c:
         got = await dataverse.files(
             c,
-            "10.7910/DVN/BQFSOS/LVIXTT",
-            landing_url=f"{_H}/file.xhtml?persistentId=doi:10.7910/DVN/BQFSOS/LVIXTT",
+            "10.18419/DARUS-458/6",
+            landing_url=f"{_DARUS}/file.xhtml?persistentId=doi:10.18419/darus-458/6",
         )
     assert [(f.name, f.size, f.url, f.checksum) for f in got] == [
-        ("A16_32702.jpg", 5528970, f"{_DL}/5116805", "md5:691b099e64c9ea5061ef92d140422854")
+        (
+            "APAP.csv",
+            10961,
+            f"{_DARUS}/api/access/datafile/392?format=original",
+            "md5:e95930933cc66cd833d869877ead0422",
+        )
     ]
 
 
 @live_only
 async def test_live_gone_and_deaccessioned_datasets_list_no_files():
     async with httpx.AsyncClient(follow_redirects=True, timeout=60) as c:
-        assert await dataverse.files(c, "10.7910/DVN/SJNBKL/MY5LEP") == []
-        assert await dataverse.files(c, "10.7910/DVN/P7UKWR") == []
-        assert await dataverse.files(c, "10.7910/DVN/18ERYS")  # positive control
+        # Never minted: 404 on both endpoints, as a dataset the site no longer holds.
+        assert await dataverse.files(c, "10.5683/SP3/NONE", landing_url=_BOREALIS) == []
+        # Deaccessioned, and still findable at DataCite.
+        assert await dataverse.files(c, "10.5683/SP/1TIVHU", landing_url=_BOREALIS) == []
+        # Positive control: a dataset the same site holds.
+        assert await dataverse.files(c, "10.5683/SP3/AAQUUG", landing_url=_BOREALIS)
 
 
 @live_only
 async def test_live_an_embargoed_file_is_not_listed_and_its_download_is_refused():
     async with httpx.AsyncClient(follow_redirects=True, timeout=60) as c:
-        got = await dataverse.files(c, "10.7910/DVN/18ERYS")
-        refused = await c.get(f"{_DL}/14242078?format=original")
-    names = {f.name for f in got}
-    assert "README.txt" in names  # positive control
-    assert not names & {"Study2_populism.sav", "Study2_populism.tab"}
-    assert refused.status_code == 403
+        got = await dataverse.files(c, "10.5683/SP3/AAQUUG", landing_url=_BOREALIS)
+        served = await c.get(got[0].url)
+        refused = await c.get(f"{_BOREALIS}/api/access/datafile/1020025")
+    # Its other five files, 1020025 among them, open on 2031-01-07.
+    assert [f.name for f in got] == ["README.txt.txt"]
+    assert (served.status_code, refused.status_code) == (200, 403)
 
 
 @live_only
@@ -566,10 +625,8 @@ async def test_live_a_sha1_checksum_matches_the_bytes_at_its_url():
 @live_only
 async def test_live_files_in_folders_keep_their_folders():
     async with httpx.AsyncClient(follow_redirects=True, timeout=60) as c:
-        got = await dataverse.files(
-            c, "10.48804/OJUPQB", landing_url="https://rdr.kuleuven.be/dataset.xhtml"
-        )
+        got = await dataverse.files(c, "10.18419/DARUS-5670", landing_url=f"{_DARUS}/dataset.xhtml")
     names = [f.name for f in got]
     assert len(names) == len(set(names))
-    assert "Bootstrapping_BGV_BFV-main/Digit extraction/Arithmetic.m" in names
-    assert "Bootstrapping_BGV_BFV-traces/Digit extraction/Arithmetic.m" in names
+    assert "ua-sabi-paper-main/abi/co2.py" in names
+    assert "ua-sabi-paper-main/simulation_models/co2.py" in names
